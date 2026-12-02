@@ -12,11 +12,13 @@
     "test": "node --test tests/*.test.js",
     "test:ui": "node scripts/ui-test.js ui-shots",
     "icons": "node scripts/make-icons.js",
-    "dist:win": "electron-builder --win nsis portable --x64 --publish never"
+    "dist:win": "electron-builder --win dir portable --x64 --publish never && node scripts/make-installer.js"
   },
   "devDependencies": {
     "electron": "^33.4.11",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "pe-library": "^1.0.1",
+    "resedit": "^2.0.3"
   },
   "build": {
     "appId": "com.lkmr.surfbar",
@@ -35,30 +37,18 @@
     ],
     "win": {
       "target": [
-        "nsis",
+        "dir",
         "portable"
       ],
       "icon": "build/icon.ico",
       "artifactName": "SurfBar-${version}-${arch}.${ext}",
-      "requestedExecutionLevel": "asInvoker"
+      "requestedExecutionLevel": "asInvoker",
+      "signAndEditExecutable": false
     },
     "portable": {
       "artifactName": "SurfBar-Portable-${version}.exe"
     },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "SurfBar",
-      "runAfterFinish": true,
-      "artifactName": "SurfBar-Setup-${version}.exe",
-      "include": "build/installer.nsh",
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "deleteAppDataOnUninstall": false
-    }
+    "afterPack": "build/after-pack.js"
   },
   "repository": {
     "type": "git",

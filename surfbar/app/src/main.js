@@ -488,7 +488,11 @@ async function boot() {
   files = new FileIndex();
   web = createWeb((url, opts) => net.fetch(url, opts));
 
-  if (restoreOnly) { await platform.start().catch(() => {}); await restoreTaskbar(); platform.stop(); app.exit(0); return; }
+  if (restoreOnly) {
+    // Only undo what SurfBar did: if it never hid the taskbar there is nothing to restore.
+    if (isWin && store.data.taskbar) { await platform.start().catch(() => {}); await restoreTaskbar(); platform.stop(); }
+    app.exit(0); return;
+  }
 
   ipc();
   createWindow();
