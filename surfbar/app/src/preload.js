@@ -1,0 +1,26 @@
+'use strict';
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const inv = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
+const on = (ch) => (cb) => { const f = (_e, v) => cb(v); ipcRenderer.on(ch, f); return () => ipcRenderer.removeListener(ch, f); };
+
+contextBridge.exposeInMainWorld('surf', {
+  demo: false,
+  getState: inv('state:get'),
+  setSettings: inv('settings:set'),
+  resetSettings: inv('settings:reset'),
+  setData: inv('data:set'),
+  onSettings: on('settings'), onTick: on('tick'), onMedia: on('media'), onPanel: on('panel:open'), onPanelToggle: on('panel:toggle'),
+  onBlur: on('win:blur'), onToast: on('toast'), onHotkey: on('hotkey'),
+  ignoreMouse: (v) => ipcRenderer.send('mouse:ignore', !!v),
+  focus: () => ipcRenderer.send('win:focus'),
+  release: () => ipcRenderer.send('win:release'),
+  ready: () => ipcRenderer.send('renderer:ready'),
+  reportError: (m) => ipcRenderer.send('renderer:error', String(m)),
+  apps: { list: inv('apps:list'), launch: inv('apps:launch'), icon: inv('apps:icon'), focus: inv('apps:focus'), close: inv('apps:close'), fromPath: inv('apps:fromPath'), pick: inv('apps:pick') },
+  files: { search: inv('files:search'), thumb: inv('files:thumb'), open: inv('files:open'), reveal: inv('files:reveal'), pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } } },
+  sys: { volume: inv('sys:volume'), mute: inv('sys:mute'), media: inv('sys:media'), toggles: inv('sys:toggles'), toggle: inv('sys:toggle'), command: inv('sys:command') },
+  net: { weather: inv('net:weather'), geocode: inv('net:geocode'), rates: inv('net:rates'), update: inv('net:update') },
+  openUrl: inv('open:url'), copy: inv('clip:write'), notify: inv('notify'), importCalendar: inv('calendar:import'),
+  menuApp: inv('menu:app'), menuDock: inv('menu:dock'), hide: inv('app:hide'),
+});

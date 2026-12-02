@@ -1,0 +1,76 @@
+name: SurfBar · compilar instalador de Windows
+
+on:
+  push:
+    paths:
+      - 'surfbar/app/**'
+      - '.github/workflows/surfbar.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: surfbar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: surfbar/app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: surfbar/app/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Pruebas del intérprete
+        run: npm test
+
+      - name: Compilar instalador y portable
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Autoprueba en Windows real (PowerShell, audio, ventanas, iconos, interfaz)
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'dist\win-unpacked\SurfBar.exe'
+          $out = Join-Path $PWD 'dist\selftest.json'
+          $p = Start-Process -FilePath $exe -ArgumentList "--self-test=$out" -PassThru -Wait
+          Get-Content $out
+          if ($p.ExitCode -ne 0) { throw "La autoprueba falló (código $($p.ExitCode))" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: surfbar-windows
+          path: |
+            surfbar/app/dist/*.exe
+            surfbar/app/dist/selftest.json
+            surfbar/app/dist/selftest.png
+          if-no-files-found: warn
+
+      - name: Publicar versión en GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="surfbar-v$VERSION"
+          cd dist
+          FILES="SurfBar-Setup-$VERSION.exe SurfBar-Portable-$VERSION.exe"
+          NOTES="SurfBar $VERSION para Windows 10/11 (64 bits). Descarga **SurfBar-Setup-$VERSION.exe** para instalar, o la versión portable para usarla sin instalar. Windows SmartScreen puede avisar porque el instalador aún no está firmado: Más información → Ejecutar de todas formas."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" $FILES --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SurfBar $VERSION" --notes "$NOTES" --latest=false
+          fi

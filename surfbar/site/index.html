@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SurfBar — tu barra de tareas, reinventada</title>
+<meta name="description" content="SurfBar reemplaza la barra de tareas de Windows: búsqueda que entiende lo que le dices, apps con magnificación, interruptores rápidos, calendario y 18 widgets. Gratis para Windows 10 y 11.">
+<meta property="og:title" content="SurfBar — tu barra de tareas, reinventada">
+<meta property="og:description" content="Dile «ponlo rosa», «volumen 30» o «hora en tokio». Apps, archivos, cuentas y widgets en una sola barra.">
+<link rel="icon" href="demo/logo.svg">
+<style>
+:root {
+  --bg: #050816; --bg2: #0a1230; --text: #eef2f8; --muted: #93a0bb; --line: rgba(255,255,255,.09); --card: rgba(255,255,255,.04);
+  --accent: #3d8bff; --accent2: #7b5cff; --pink: #ff3d7f; --yellow: #ffd23f;
+  --font: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 var(--font); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+a { color: inherit; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+nav.top { position: fixed; inset: 0 0 auto 0; z-index: 20; display: flex; align-items: center; gap: 14px; padding: 12px 22px; backdrop-filter: blur(14px); background: rgba(5,8,22,.55); border-bottom: 1px solid transparent; transition: border-color .3s, background .3s; }
+nav.top.scrolled { border-color: var(--line); background: rgba(5,8,22,.8); }
+nav.top .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 18px; text-decoration: none; }
+nav.top .brand img { width: 30px; height: 30px; }
+nav.top .links { margin-left: auto; display: flex; gap: 22px; font-size: 14px; color: var(--muted); }
+nav.top .links a { text-decoration: none; transition: color .2s; }
+nav.top .links a:hover { color: var(--text); }
+.btn { display: inline-flex; align-items: center; gap: 9px; padding: 12px 22px; border-radius: 999px; font-weight: 700; font-size: 15px; text-decoration: none; border: 1px solid var(--line); background: var(--card); transition: transform .3s cubic-bezier(.2,1.35,.35,1), box-shadow .3s, background .2s; cursor: pointer; color: var(--text); }
+.btn:hover { transform: translateY(-2px); }
+.btn.pri { background: #fff; color: #0a1230; border-color: #fff; box-shadow: 0 10px 40px rgba(61,139,255,.35); }
+.btn.sm { padding: 8px 16px; font-size: 13.5px; }
+.btn svg { width: 18px; height: 18px; }
+
+/* hero */
+.hero { position: relative; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 110px 20px 40px; overflow: hidden; }
+.waves { position: absolute; inset: 0; z-index: 0; }
+.waves svg { position: absolute; width: 140%; left: -20%; height: 100%; }
+.waves path { fill: none; stroke-width: 2.2; }
+.hero::after { content: ""; position: absolute; inset: auto 0 0 0; height: 40%; background: linear-gradient(transparent, var(--bg)); z-index: 1; pointer-events: none; }
+.hero > * { position: relative; z-index: 2; }
+.eyebrow { display: inline-flex; gap: 8px; align-items: center; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.05); font-size: 13.5px; color: var(--muted); margin-bottom: 24px; }
+.eyebrow b { color: var(--text); }
+h1 { font-size: clamp(42px, 8vw, 96px); line-height: .98; letter-spacing: -.04em; margin: 0 0 18px; font-weight: 800; }
+h1 .l2 { display: block; color: transparent; background: linear-gradient(90deg, #8fb8ff, #ffffff 40%, #9d8bff); -webkit-background-clip: text; background-clip: text; }
+.swap { display: inline-block; position: relative; }
+.swap span { display: inline-block; }
+.lead { font-size: clamp(17px, 2.2vw, 21px); color: var(--muted); max-width: 640px; margin: 0 auto 30px; }
+.cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.meta { margin-top: 14px; font-size: 13px; color: var(--muted); }
+
+/* demo */
+.demo { position: relative; margin: 60px auto 0; width: min(1180px, calc(100vw - 24px)); border-radius: 28px; padding: 1px; background: linear-gradient(140deg, rgba(120,160,255,.5), rgba(255,255,255,.06) 40%, rgba(160,110,255,.45)); box-shadow: 0 40px 120px rgba(30,70,255,.25); }
+.demo .screen { position: relative; border-radius: 27px; overflow: hidden; height: 640px; background: radial-gradient(90% 80% at 28% 20%, #2d64ff 0%, #10249a 40%, #050a26 80%); }
+.demo .screen .blob { position: absolute; border-radius: 50%; filter: blur(60px); opacity: .55; animation: drift 18s ease-in-out infinite alternate; }
+@keyframes drift { to { transform: translate(60px, -40px) scale(1.15); } }
+.demo iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+.demo .hint { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); z-index: 2; font-size: 13px; color: rgba(255,255,255,.8); background: rgba(0,0,0,.28); padding: 6px 14px; border-radius: 999px; backdrop-filter: blur(8px); pointer-events: none; white-space: nowrap; }
+.tryrow { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 22px auto 0; max-width: 900px; }
+.tryrow button { font: 600 14px var(--font); color: var(--text); background: var(--card); border: 1px solid var(--line); padding: 8px 14px; border-radius: 999px; cursor: pointer; transition: background .2s, transform .25s cubic-bezier(.2,1.35,.35,1), border-color .2s; }
+.tryrow button:hover { background: rgba(61,139,255,.15); border-color: rgba(61,139,255,.5); transform: translateY(-2px); }
+.tryrow button:active { transform: scale(.95); }
+
+/* features */
+section.feat { padding: 120px 0 40px; }
+.sec-head { text-align: center; margin-bottom: 56px; }
+.sec-head .kick { font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.sec-head h2 { font-size: clamp(32px, 5vw, 56px); letter-spacing: -.03em; line-height: 1.04; margin: 10px 0 12px; }
+.sec-head p { color: var(--muted); max-width: 620px; margin: 0 auto; font-size: 18px; }
+.hl { color: var(--yellow); }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.card { position: relative; padding: 24px; border-radius: 22px; background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.02)); border: 1px solid var(--line); overflow: hidden; transition: transform .45s cubic-bezier(.2,1.35,.35,1), border-color .3s; }
+.card:hover { transform: translateY(-4px); border-color: rgba(120,160,255,.35); }
+.card .k { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.card h3 { margin: 8px 0 6px; font-size: 21px; letter-spacing: -.01em; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+.pill { display: inline-flex; align-items: center; gap: 8px; margin-top: 16px; padding: 9px 16px; border-radius: 14px; background: rgba(10,18,48,.9); border: 1px solid var(--line); font-weight: 700; font-size: 18px; }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--pink); }
+.ok { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-weight: 650; font-size: 15px; }
+.ok::before { content: "✓"; color: #31d07c; font-weight: 800; }
+.card.wide { grid-column: span 2; }
+.card .try { position: absolute; right: 16px; top: 16px; font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.04); color: var(--muted); cursor: pointer; font-family: inherit; transition: color .2s, background .2s; }
+.card .try:hover { color: var(--text); background: rgba(61,139,255,.2); }
+
+/* widgets cloud */
+.cloud { position: relative; height: 340px; border-radius: 26px; border: 1px solid var(--line); background: radial-gradient(60% 80% at 50% 0%, rgba(61,139,255,.25), transparent 70%), #070c22; overflow: hidden; }
+.chip { position: absolute; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.06); border: 1px solid var(--line); font-size: 13px; font-weight: 650; white-space: nowrap; transition: transform 1.2s cubic-bezier(.2,1,.3,1), opacity .8s; }
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--accent)); box-shadow: 0 0 12px var(--c, var(--accent)); }
+
+/* download */
+section.dl { padding: 120px 0; text-align: center; }
+.dlbox { max-width: 760px; margin: 0 auto; padding: 44px 28px; border-radius: 30px; border: 1px solid var(--line); background: radial-gradient(80% 100% at 50% 0%, rgba(61,139,255,.22), transparent 70%), rgba(255,255,255,.03); }
+.dlbox img { width: 88px; height: 88px; animation: float 5s ease-in-out infinite; }
+@keyframes float { 50% { transform: translateY(-8px) rotate(-3deg); } }
+.dlbox h2 { font-size: 44px; margin: 12px 0 4px; letter-spacing: -.03em; }
+.dlbox .muted { color: var(--muted); }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 30px 0 0; text-align: left; }
+.steps div { padding: 16px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.steps b { color: var(--text); display: block; margin-bottom: 4px; font-size: 15px; }
+details { max-width: 760px; margin: 12px auto 0; text-align: left; border: 1px solid var(--line); border-radius: 16px; padding: 14px 18px; background: var(--card); }
+details summary { cursor: pointer; font-weight: 700; }
+details p { color: var(--muted); margin: 10px 0 2px; font-size: 15px; }
+footer { padding: 40px 20px 60px; text-align: center; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
+
+/* reveal */
+.rv { opacity: 0; transform: translateY(28px); transition: opacity .9s cubic-bezier(.2,.8,.2,1), transform .9s cubic-bezier(.2,.8,.2,1); }
+.rv.in { opacity: 1; transform: none; }
+@media (max-width: 900px) {
+  .grid { grid-template-columns: 1fr; } .card.wide { grid-column: auto; }
+  .steps { grid-template-columns: 1fr; }
+  nav.top .links { display: none; }
+  .demo .screen { height: 520px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .rv { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<nav class="top" id="nav">
+  <a class="brand" href="#"><img src="demo/logo.svg" alt="">SurfBar</a>
+  <div class="links"><a href="#demo">Pruébalo</a><a href="#funciones">Funciones</a><a href="#widgets">Widgets</a><a href="#descargar">Descargar</a></div>
+  <a class="btn sm pri dl-link" href="#descargar">Descargar gratis</a>
+</nav>
+
+<header class="hero">
+  <div class="waves" aria-hidden="true"><svg viewBox="0 0 1400 800" preserveAspectRatio="none" id="waves"></svg></div>
+  <div class="eyebrow">Para Windows 10 y 11 · <b>Gratis</b></div>
+  <h1><span class="swap" id="swap">Tu barra de tareas.</span><span class="l2" id="l2">Reinventada.</span></h1>
+  <p class="lead">SurfBar reemplaza la barra de Windows con una que te entiende: dile <b>«ponlo rosa»</b>, <b>«volumen 30»</b> o <b>«hora en tokio»</b>. Apps, archivos, cuentas y widgets en un solo lugar.</p>
+  <div class="cta">
+    <a class="btn pri dl-link" href="#descargar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 16v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V16"/></svg>Descargar para Windows</a>
+    <a class="btn" href="#demo">Pruébalo aquí mismo</a>
+  </div>
+  <div class="meta" id="meta">Instalador de 1 clic · Se desinstala limpio · Sin cuentas ni anuncios</div>
+
+  <div class="demo rv" id="demo">
+    <div class="screen">
+      <div class="blob" style="width:420px;height:420px;left:8%;top:6%;background:#4b7dff"></div>
+      <div class="blob" style="width:360px;height:360px;right:6%;top:24%;background:#7b4dff;animation-delay:-6s"></div>
+      <div class="hint">Demo en vivo · pasa el ratón por las apps · haz clic en cualquier cosa</div>
+      <iframe id="frame" src="demo/index.html" title="Demo interactiva de SurfBar" loading="lazy" allowtransparency="true"></iframe>
+    </div>
+  </div>
+  <div class="tryrow" id="tryrow"></div>
+</header>
+
+<section class="feat" id="funciones">
+  <div class="wrap">
+    <div class="sec-head rv"><div class="kick">Habla con tu dock</div><h2>Dilo con tus palabras.<br><span class="hl">Él lo hace.</span></h2><p>Un intérprete que corre en tu PC —sin nube, sin cuentas— entiende español e inglés y cambia ajustes, enciende interruptores o te responde mientras escribes.</p></div>
+    <div class="grid">
+      <div class="card rv"><button class="try" data-q="ponlo rosa">Probar</button><div class="k">Cualquier ajuste</div><h3>Solo di lo que quieres</h3><p>Colores, esquinas, tamaño, magnificación, posición, tema.</p><div class="pill">ponlo rosa</div><div class="ok">Color de acento: Rosa</div></div>
+      <div class="card rv"><button class="try" data-q="radio de esquinas 100">Probar</button><div class="k">Con un número</div><h3>Y con precisión</h3><p>«dock size 70», «lupa 2.5x», «opacidad 60». Y de vuelta, igual de fácil.</p><div class="pill">radio de esquinas 100</div><div class="ok">Radio de esquinas 100%</div></div>
+      <div class="card rv"><button class="try" data-q="vsc">Probar</button><div class="k">Apps</div><h3>Cualquier app con unas letras</h3><p>«vsc» encuentra Visual Studio Code. Si ya está abierta, te cambia a ella.</p><div class="pill">vsc</div></div>
+      <div class="card rv wide"><button class="try" data-q="holiday">Probar</button><div class="k">Archivos</div><h3>Archivos, carpetas y videos — con vista previa</h3><p>SurfBar indexa tu Escritorio, Documentos, Descargas, Imágenes y Videos. Enter abre, Ctrl + Enter muestra en la carpeta, Tab abre más acciones.</p><div class="pill">vacaciones</div></div>
+      <div class="card rv"><button class="try" data-q="12*8.5">Probar</button><div class="k">Cuentas</div><h3>Respuestas mientras escribes</h3><p>Porcentajes, potencias, raíces y paréntesis. Enter copia el resultado.</p><div class="pill">12*8.5</div><div class="ok">102</div></div>
+      <div class="card rv"><button class="try" data-q="100 usd a mxn">Probar</button><div class="k">Conversiones</div><h3>Dinero, unidades y husos</h3><p>Más de 40 monedas al tipo de cambio del día, kilómetros, libras, grados…</p><div class="pill">100 usd a mxn</div></div>
+      <div class="card rv"><button class="try" data-q="hora en tokio">Probar</button><div class="k">Zonas horarias</div><h3>Cualquier ciudad, al instante</h3><p>Con la diferencia horaria contigo.</p><div class="pill">hora en tokio</div></div>
+      <div class="card rv"><button class="try" data-q="evento mañana 5pm dentista">Probar</button><div class="k">Calendario</div><h3>Agenda sin abrir nada</h3><p>«evento mañana 5pm dentista» queda en tu calendario. Importa tus .ics.</p><div class="pill">evento mañana 5pm dentista</div></div>
+      <div class="card rv wide"><button class="try" data-q="clima">Probar</button><div class="k">Widgets</div><h3>Los widgets funcionan dentro de la búsqueda</h3><p>Escribe «clima» y agrégalo al dock con un clic. O «temporizador 10», «nota comprar leche», «wifi off», «siguiente canción», «bloquear».</p><div class="pill">clima</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="feat" style="padding-top:60px">
+  <div class="wrap">
+    <div class="sec-head rv"><div class="kick">Todo a la mano</div><h2>Tus apps, con <span class="hl">magnificación estilo Mac</span>.</h2><p>Ancla lo que quieras, arrastra para ordenar, suelta un .exe para agregarlo. Los puntos te dicen qué está abierto; un clic cambia de ventana, otro la minimiza.</p></div>
+    <div class="grid">
+      <div class="card rv"><button class="try" data-panel="toggles">Abrir</button><div class="k">Interruptores rápidos</div><h3>Elige los tuyos</h3><p>Wi-Fi, Bluetooth, modo avión, micrófono, silencio, mantener despierto, iconos del escritorio y modo oscuro — de verdad, no atajos.</p></div>
+      <div class="card rv"><button class="try" data-panel="calendar">Abrir</button><div class="k">Calendario</div><h3>Clic en la hora: toda la agenda</h3><p>Mes completo, eventos por color y el día a la derecha.</p></div>
+      <div class="card rv"><button class="try" data-panel="system">Abrir</button><div class="k">Tu PC en vivo</div><h3>Rendimiento y tiempo en pantalla</h3><p>CPU, memoria, red y disco con gráficas. Y cuántas horas llevas hoy frente a la pantalla.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="feat" id="widgets">
+  <div class="wrap">
+    <div class="sec-head rv"><div class="kick">18 widgets</div><h2>Elige los tuyos.<br>Ponlos en el orden que quieras.</h2></div>
+    <div class="cloud rv" id="cloud"></div>
+  </div>
+</section>
+
+<section class="dl" id="descargar">
+  <div class="wrap">
+    <div class="dlbox rv">
+      <img src="demo/logo.svg" alt="">
+      <h2>SurfBar</h2>
+      <p class="muted" id="ver">Versión 1.0.0 · Windows 10 y 11 (64 bits)</p>
+      <div class="cta" style="margin-top:22px">
+        <a class="btn pri" id="dl-setup" href="https://github.com/LukOffMon/LKMLPR/releases/download/surfbar-v1.0.0/SurfBar-Setup-1.0.0.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 16v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V16"/></svg>Descargar instalador (.exe)</a>
+        <a class="btn" id="dl-portable" href="https://github.com/LukOffMon/LKMLPR/releases/download/surfbar-v1.0.0/SurfBar-Portable-1.0.0.exe">Versión portable</a>
+      </div>
+      <div class="steps">
+        <div><b>1 · Instala</b>Abre <i>SurfBar-Setup.exe</i>. Si Windows SmartScreen avisa: «Más información» → «Ejecutar de todas formas».</div>
+        <div><b>2 · Empieza</b>El dock aparece abajo. Pulsa <b>Alt + Espacio</b> desde cualquier app para buscar.</div>
+        <div><b>3 · Hazla tuya</b>Clic derecho en el dock → Ajustes. Activa «Ocultar la barra de Windows» si quieres que la reemplace.</div>
+      </div>
+    </div>
+    <details class="rv"><summary>¿Por qué SmartScreen me avisa?</summary><p>Porque el instalador todavía no tiene una firma digital comprada. El código está en GitHub y cada versión se compila automáticamente en un Windows limpio, que además la prueba antes de publicarla.</p></details>
+    <details class="rv"><summary>¿Puedo volver a la barra de Windows?</summary><p>Sí. Desactiva «Ocultar la barra de Windows» o sal de SurfBar desde el icono de la bandeja: la barra original vuelve al instante. El desinstalador también la restaura.</p></details>
+    <details class="rv"><summary>¿Necesita internet o una cuenta?</summary><p>No. Solo el clima y el tipo de cambio consultan servicios gratuitos (Open-Meteo y ExchangeRate-API) cuando los usas. Tus notas, eventos y ajustes se guardan en tu PC.</p></details>
+  </div>
+</section>
+
+<footer>SurfBar · hecho por LKM'r Company · <a href="https://github.com/LukOffMon/LKMLPR/tree/main/surfbar">Código</a></footer>
+
+<script>
+(() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // nav border on scroll
+  const nav = document.getElementById('nav');
+  addEventListener('scroll', () => nav.classList.toggle('scrolled', scrollY > 10), { passive: true });
+
+  // animated waves
+  const svg = document.getElementById('waves');
+  const lines = [];
+  for (let i = 0; i < 9; i++) {
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('stroke', `hsla(${220 + i * 6}, 95%, ${55 + i * 3}%, ${0.12 + i * 0.04})`);
+    svg.appendChild(p); lines.push(p);
+  }
+  let t0 = performance.now();
+  function frame(t) {
+    const tt = (t - t0) / 1000;
+    lines.forEach((p, i) => {
+      let d = '';
+      for (let x = 0; x <= 1400; x += 35) {
+        const y = 470 + i * 26 + Math.sin(x / 210 + tt * 0.5 + i * 0.5) * (40 + i * 6) + Math.sin(x / 90 - tt * 0.8 + i) * 10;
+        d += (x ? 'L' : 'M') + x + ' ' + y.toFixed(1);
+      }
+      p.setAttribute('d', d);
+    });
+    if (!reduce) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // headline swap: "Tu barra de tareas." -> "Ya no es la de siempre." loop like a story
+  const swap = document.getElementById('swap');
+  const phrases = ['Tu barra de tareas.', 'Te entiende.', 'Se ve increíble.', 'Tu barra de tareas.'];
+  let pi = 0;
+  if (!reduce) setInterval(() => {
+    pi = (pi + 1) % phrases.length;
+    swap.animate([{ opacity: 1, filter: 'blur(0)', transform: 'none' }, { opacity: 0, filter: 'blur(10px)', transform: 'translateY(-14px)' }], { duration: 380, easing: 'ease-in', fill: 'forwards' }).onfinish = () => {
+      swap.textContent = phrases[pi];
+      swap.animate([{ opacity: 0, filter: 'blur(10px)', transform: 'translateY(14px)' }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.2,1,.3,1)', fill: 'forwards' });
+    };
+  }, 3200);
+
+  // reveal on scroll
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.15 });
+  document.querySelectorAll('.rv').forEach((el, i) => { el.style.transitionDelay = `${(i % 3) * 70}ms`; io.observe(el); });
+
+  // live demo control
+  const frameEl = document.getElementById('frame');
+  const ui = () => frameEl.contentWindow && frameEl.contentWindow.SurfUI;
+  async function typeInto(q, noScroll) {
+    if (!noScroll) { document.getElementById('demo').scrollIntoView({ behavior: 'smooth', block: 'center' }); await new Promise((r) => setTimeout(r, 450)); }
+    const u = ui(); if (!u) return;
+    u.openPanel('search', null, { force: true, query: '' });
+    await new Promise((r) => setTimeout(r, 300));
+    const input = frameEl.contentDocument.querySelector('.search input');
+    if (!input) return;
+    input.value = '';
+    for (const ch of q) { input.value += ch; input.dispatchEvent(new Event('input')); await new Promise((r) => setTimeout(r, 55)); }
+    input.focus();
+  }
+  function openDemoPanel(name) {
+    document.getElementById('demo').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => { const u = ui(); if (u) u.openPanel(name, frameEl.contentDocument.querySelector(`.seg.${name === 'calendar' ? 'clock' : name}`), { force: true }); }, 450);
+  }
+  const tries = ['ponlo rosa', 'radio de esquinas 100', 'dock size 60', 'vsc', 'vacaciones', '12*8.5', '100 usd a eur', 'hora en tokio', 'clima', 'wifi off', 'temporizador 5', 'tema claro'];
+  const row = document.getElementById('tryrow');
+  tries.forEach((q) => { const b = document.createElement('button'); b.textContent = q; b.onclick = () => typeInto(q); row.appendChild(b); });
+  document.querySelectorAll('.try').forEach((b) => { b.onclick = () => (b.dataset.panel ? openDemoPanel(b.dataset.panel) : typeInto(b.dataset.q)); });
+  frameEl.addEventListener('load', () => {
+    // the demo opens with the search showing what it can do
+    setTimeout(() => { if (frameEl.getBoundingClientRect().top < innerHeight) typeInto('ponlo rosa', true); }, 1400);
+  });
+
+  // widget cloud -> lines up in order
+  const W = [['Búsqueda', '#3d8bff'], ['Interruptores', '#ff3d7f'], ['Volumen', '#ff3d7f'], ['Inicio', '#e8edf5'], ['Apps', '#22d3ee'], ['Reloj', '#e8edf5'], ['Rendimiento', '#31d07c'], ['Tiempo en pantalla', '#8b5cf6'], ['Clima', '#ffb020'], ['Reproduciendo', '#ff3d7f'], ['Pomodoro', '#ff5a6e'], ['Red', '#22d3ee'], ['Batería', '#31d07c'], ['Fecha', '#3d8bff'], ['Reloj mundial', '#14b8a6'], ['Disco', '#8b5cf6'], ['Notas', '#ffd23f'], ['Próximo evento', '#ff8a1f']];
+  const cloud = document.getElementById('cloud');
+  const chips = W.map(([n, c]) => { const el = document.createElement('div'); el.className = 'chip'; el.innerHTML = `<i style="--c:${c}"></i>${n}`; cloud.appendChild(el); return el; });
+  function scatter() { chips.forEach((el) => { el.style.left = '0'; el.style.top = '0'; el.style.transform = `translate(${Math.random() * (cloud.clientWidth - 160)}px, ${Math.random() * (cloud.clientHeight - 40)}px) rotate(${(Math.random() - .5) * 18}deg)`; }); }
+  function order() {
+    const W2 = cloud.clientWidth; let x = 20, y = 70;
+    chips.forEach((el) => { const w = el.offsetWidth + 10; if (x + w > W2 - 20) { x = 20; y += 50; } el.style.transform = `translate(${x}px, ${y}px)`; x += w; });
+  }
+  scatter();
+  let ordered = false;
+  new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting && !ordered) { ordered = true; setTimeout(order, 500); } }), { threshold: 0.5 }).observe(cloud);
+  cloud.addEventListener('click', () => { ordered = !ordered; ordered ? order() : scatter(); });
+  addEventListener('resize', () => ordered && order());
+
+  // newest release, if published
+  fetch('https://api.github.com/repos/LukOffMon/LKMLPR/releases?per_page=20').then((r) => r.ok ? r.json() : []).then((list) => {
+    const rel = (list || []).find((r) => /^surfbar-v/.test(r.tag_name) && !r.draft);
+    if (!rel) return;
+    const v = rel.tag_name.replace('surfbar-v', '');
+    const setup = rel.assets.find((a) => /Setup.*\.exe$/.test(a.name)), port = rel.assets.find((a) => /Portable.*\.exe$/.test(a.name));
+    if (setup) { document.getElementById('dl-setup').href = setup.browser_download_url; document.getElementById('ver').textContent = `Versión ${v} · Windows 10 y 11 (64 bits) · ${(setup.size / 1048576).toFixed(0)} MB`; }
+    if (port) document.getElementById('dl-portable').href = port.browser_download_url;
+  }).catch(() => {});
+})();
+</script>
+</body>
+</html>

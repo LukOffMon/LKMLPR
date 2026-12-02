@@ -1,0 +1,26 @@
+# SurfBar
+
+Una barra de tareas nueva para Windows 10/11: búsqueda que entiende lo que le dices («ponlo rosa», «volumen 30», «hora en tokio»), apps con magnificación estilo Mac, interruptores rápidos reales, calendario, notas, temporizador y 18 widgets que eliges y ordenas.
+
+- `app/` — la aplicación de escritorio (Electron).
+  - `src/main.js` — ventana del dock, bandeja, atajo global (Alt+Espacio), tiempo en pantalla, índice de archivos, autoprueba `--self-test=<archivo.json>`.
+  - `src/platform/helper.ps1` — puente nativo de Windows (C# vía PowerShell): volumen y micrófono (Core Audio), Wi-Fi/Bluetooth (radios de WinRT), ventanas abiertas y cambio de ventana, iconos y miniaturas de alta resolución, multimedia (GSMTC), ocultar/restaurar la barra de Windows, iconos del escritorio, modo oscuro.
+  - `src/renderer/` — la interfaz (sin dependencias). `core.js` es el intérprete de lenguaje natural, cuentas, conversiones y zonas horarias; `mock.js` da datos de ejemplo cuando se abre en un navegador (es la demo del sitio).
+  - `--restore-taskbar` — devuelve la barra de Windows (lo usa el desinstalador).
+- `site/index.html` — sitio de descarga con demo en vivo (la misma interfaz, en `/surfbar/demo/`).
+
+## Desarrollo
+
+```bash
+cd surfbar/app
+npm install
+npm test                       # intérprete, cuentas, conversiones, fechas
+npm run test:ui                # recorre la interfaz en un navegador y guarda capturas
+npm start                      # abre SurfBar
+npm run dist:win               # instalador + portable (en Windows)
+```
+
+## Publicación
+
+- **Instalador**: `.github/workflows/surfbar.yml` compila en Windows real, ejecuta la autoprueba nativa y sube `SurfBar-Setup-<versión>.exe` y `SurfBar-Portable-<versión>.exe` a la Release `surfbar-v<versión>`. Para sacar una versión nueva, sube `version` en `app/package.json`.
+- **Sitio**: `pages.yml` lo publica en https://lukoffmon.github.io/LKMLPR/surfbar/ con cada push a `main`.

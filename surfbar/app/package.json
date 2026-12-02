@@ -1,0 +1,58 @@
+{
+  "name": "surfbar",
+  "productName": "SurfBar",
+  "version": "1.0.0",
+  "description": "SurfBar — tu barra de tareas, reinventada.",
+  "main": "src/main.js",
+  "author": "LKM'r Company",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.js",
+    "test:ui": "node scripts/ui-test.js ui-shots",
+    "icons": "node scripts/make-icons.js",
+    "dist:win": "electron-builder --win dir portable --x64 --publish never && node scripts/make-installer.js"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "pe-library": "^1.0.1",
+    "resedit": "^2.0.3"
+  },
+  "build": {
+    "appId": "com.lkmr.surfbar",
+    "productName": "SurfBar",
+    "copyright": "© 2026 LKM'r Company",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "src/platform/helper.ps1"
+    ],
+    "win": {
+      "target": [
+        "dir",
+        "portable"
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "SurfBar-${version}-${arch}.${ext}",
+      "requestedExecutionLevel": "asInvoker",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "SurfBar-Portable-${version}.exe"
+    },
+    "afterPack": "build/after-pack.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LukOffMon/LKMLPR.git"
+  },
+  "homepage": "https://lukoffmon.github.io/LKMLPR/surfbar/"
+}

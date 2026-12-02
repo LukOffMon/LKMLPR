@@ -1,0 +1,536 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, nativeImage, shell, powerMonitor, powerSaveBlocker, Notification, dialog, clipboard, net } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const { createStore } = require('./store');
+const { createPlatform, isWin } = require('./platform');
+const { FileIndex } = require('./files');
+const { createWeb } = require('./web');
+
+const REPO = 'LukOffMon/LKMLPR';
+const ASSETS = path.join(__dirname, 'assets');
+const argv = process.argv.slice(1);
+const selfTestOut = (argv.find((a) => a.startsWith('--self-test=')) || '').split('=').slice(1).join('=');
+const restoreOnly = argv.includes('--restore-taskbar');
+
+app.setAppUserModelId('com.lkmr.surfbar');
+if (!isWin) app.commandLine.appendSwitch('enable-transparent-visuals');
+
+let store, platform, win, tray, files, web;
+let quitting = false;
+let awakeId = null;
+let lastTick = null, lastMedia = null;
+let cpuPrev = os.cpus();
+const history = { cpu: [], mem: [], rx: [], tx: [] };
+let netPrev = null;
+let taskbarApplied = false;
+let hotkeyRegistered = '';
+let screenLocked = false;
+let iconDir;
+
+// ---------------------------------------------------------------- helpers
+const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); };
+const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+function barMetrics(s) {
+  const bar = Math.round(30 + 34 * s.dockSize / 100);
+  return { bar, reserve: bar + 14 };
+}
+
+function targetDisplay() { return screen.getPrimaryDisplay(); }
+
+function layoutWindow() {
+  if (!win) return;
+  const s = store.settings;
+  const d = targetDisplay();
+  const area = s.hideTaskbar && isWin ? d.bounds : d.workArea;
+  const h = Math.min(780, area.height - 10);
+  const y = s.position === 'top' ? area.y : area.y + area.height - h;
+  win.setBounds({ x: area.x, y, width: area.width, height: h });
+}
+
+// ---------------------------------------------------------------- Windows taskbar
+async function applyTaskbar() {
+  if (!isWin) return;
+  const s = store.settings;
+  try {
+    if (s.hideTaskbar) {
+      if (!store.data.taskbar) {
+        const st = await platform.taskbarGet();
+        store.data.taskbar = { state: st.state, work: st.work };
+        store.saveData(true);
+      }
+      const d = targetDisplay();
+      const { reserve } = barMetrics(s);
+      const phys = screen.dipToScreenRect(null, d.bounds);
+      const r = Math.round(reserve * d.scaleFactor);
+      const work = s.position === 'top'
+        ? [phys.x, phys.y + r, phys.x + phys.width, phys.y + phys.height]
+        : [phys.x, phys.y, phys.x + phys.width, phys.y + phys.height - r];
+      await platform.taskbarHide(work);
+      taskbarApplied = true;
+    } else if (taskbarApplied || store.data.taskbar) {
+      await restoreTaskbar();
+    }
+  } catch (e) { console.error('taskbar', e.message); }
+  layoutWindow();
+}
+
+async function restoreTaskbar() {
+  if (!isWin) return;
+  const saved = store.data.taskbar;
+  try { await platform.taskbarRestore(saved ? saved.state : 2, saved ? saved.work : null); } catch (e) { console.error('restore taskbar', e.message); }
+  store.data.taskbar = null; store.saveData(true);
+  taskbarApplied = false;
+}
+
+// ---------------------------------------------------------------- window
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1200, height: 700, show: false, frame: false, transparent: true, resizable: false, movable: false,
+    minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false,
+    alwaysOnTop: true, backgroundColor: '#00000000', title: 'SurfBar', icon: path.join(ASSETS, 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true);
+  win.setIgnoreMouseEvents(true, { forward: true });
+  layoutWindow();
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.once('ready-to-show', () => { win.showInactive(); });
+  win.on('blur', () => send('win:blur'));
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.on('render-process-gone', () => { if (!quitting) setTimeout(() => win && !win.isDestroyed() && win.reload(), 800); });
+}
+
+// ---------------------------------------------------------------- tray
+function createTray() {
+  const img = nativeImage.createFromPath(path.join(ASSETS, 'tray.png'));
+  tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : img);
+  tray.setToolTip('SurfBar');
+  const rebuild = () => tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Buscar…', accelerator: store.settings.hotkey, click: () => openPanel('search') },
+    { label: 'Ajustes de SurfBar', click: () => openPanel('settings') },
+    { type: 'separator' },
+    { label: 'Ocultar la barra de Windows', type: 'checkbox', checked: store.settings.hideTaskbar, enabled: isWin, click: (m) => updateSettings({ hideTaskbar: m.checked }) },
+    { label: 'Mostrar / ocultar SurfBar', click: () => { if (win.isVisible()) win.hide(); else win.showInactive(); } },
+    { label: 'Reiniciar SurfBar', click: () => { app.relaunch(); app.quit(); } },
+    { type: 'separator' },
+    { label: 'Salir', click: () => app.quit() },
+  ]));
+  rebuild();
+  tray.on('click', () => openPanel('search'));
+  return rebuild;
+}
+let rebuildTray = () => {};
+
+function openPanel(name) {
+  if (!win) return;
+  if (!win.isVisible()) win.showInactive();
+  win.focus();
+  send('panel:open', name);
+}
+
+// ---------------------------------------------------------------- settings
+function updateSettings(patch) {
+  const before = store.settings;
+  const s = store.setSettings(patch);
+  if ('hotkey' in patch) registerHotkey();
+  if ('launchAtLogin' in patch) applyLoginItem();
+  if ('hideTaskbar' in patch || ('position' in patch && s.hideTaskbar) || ('dockSize' in patch && s.hideTaskbar && before.dockSize !== s.dockSize)) applyTaskbar();
+  else if ('position' in patch) layoutWindow();
+  rebuildTray();
+  send('settings', s);
+  return s;
+}
+
+function applyLoginItem() {
+  if (!app.isPackaged) return;
+  try { app.setLoginItemSettings({ openAtLogin: store.settings.launchAtLogin, args: [] }); } catch { /* unsupported */ }
+}
+
+function registerHotkey() {
+  if (hotkeyRegistered) { try { globalShortcut.unregister(hotkeyRegistered); } catch { /* ignore */ } hotkeyRegistered = ''; }
+  const tryReg = (acc) => { try { return globalShortcut.register(acc, () => send('panel:toggle', 'search')) ? acc : ''; } catch { return ''; } };
+  hotkeyRegistered = tryReg(store.settings.hotkey) || tryReg('Control+Alt+Space');
+  send('hotkey', hotkeyRegistered);
+}
+
+// ---------------------------------------------------------------- live state
+function cpuUsage() {
+  const now = os.cpus();
+  let idle = 0, total = 0;
+  now.forEach((c, i) => {
+    const p = cpuPrev[i] || c;
+    for (const k of Object.keys(c.times)) total += c.times[k] - p.times[k];
+    idle += c.times.idle - p.times.idle;
+  });
+  cpuPrev = now;
+  return total > 0 ? Math.round(100 * (1 - idle / total)) : 0;
+}
+const pushHist = (arr, v) => { arr.push(v); if (arr.length > 90) arr.shift(); };
+
+function diskInfo() {
+  try {
+    const st = fs.statfsSync(isWin ? (process.env.SystemDrive || 'C:') + '\\' : '/');
+    const total = st.blocks * st.bsize, free = st.bavail * st.bsize;
+    return { total, free };
+  } catch { return null; }
+}
+
+async function tick() {
+  let t = null;
+  try { t = await platform.tick({ taskbar: store.settings.hideTaskbar && taskbarApplied }); } catch (e) { t = null; }
+  const cpu = cpuUsage();
+  const mem = Math.round(100 * (1 - os.freemem() / os.totalmem()));
+  pushHist(history.cpu, cpu); pushHist(history.mem, mem);
+  let rxs = 0, txs = 0;
+  if (t && t.net) {
+    if (netPrev) { const dt = (Date.now() - netPrev.t) / 1000; rxs = Math.max(0, (t.net.rx - netPrev.rx) / dt); txs = Math.max(0, (t.net.tx - netPrev.tx) / dt); }
+    netPrev = { ...t.net, t: Date.now() };
+  }
+  pushHist(history.rx, rxs); pushHist(history.tx, txs);
+  if (t && store.settings.autoHideFullscreen && win) {
+    if (t.fullscreen && win.isVisible() && !win.isFocused()) win.hide();
+    else if (!t.fullscreen && !win.isVisible() && !manualHidden) win.showInactive();
+  }
+  lastTick = {
+    windows: t ? (Array.isArray(t.windows) ? t.windows : t.windows ? [t.windows] : []) : [],
+    volume: t && typeof t.volume === 'number' ? t.volume : null, muted: !!(t && t.muted),
+    cpu, mem, memTotal: os.totalmem(), rx: rxs, tx: txs, uptime: os.uptime(), awake: awakeId !== null,
+    history, disk: diskInfo(), screen: screenToday(),
+  };
+  send('tick', lastTick);
+}
+let manualHidden = false;
+
+async function mediaTick() {
+  try { lastMedia = await platform.media(); } catch { lastMedia = null; }
+  send('media', lastMedia);
+}
+
+// screen time: count active (non-idle, unlocked) seconds per day and per hour
+function screenToday() {
+  const d = store.data.screen[todayKey()];
+  return d ? { total: d.total, hours: d.hours } : { total: 0, hours: new Array(24).fill(0) };
+}
+function screenTick(step) {
+  let idle = 0; try { idle = powerMonitor.getSystemIdleTime(); } catch { /* unsupported */ }
+  if (screenLocked || idle > 180) return;
+  const k = todayKey();
+  const sc = store.data.screen;
+  if (!sc[k]) sc[k] = { total: 0, hours: new Array(24).fill(0) };
+  sc[k].total += step; sc[k].hours[new Date().getHours()] += step;
+  const keys = Object.keys(sc).sort();
+  while (keys.length > 31) delete sc[keys.shift()];
+  store.saveData();
+}
+
+// ---------------------------------------------------------------- apps & icons
+let appsCache = null;
+async function listApps(refresh) {
+  if (appsCache && !refresh) return appsCache;
+  let list = [];
+  try { list = await platform.apps(); } catch (e) { console.error('apps', e.message); }
+  if (!Array.isArray(list)) list = list ? [list] : [];
+  list = list.filter((a) => a && a.name).map((a) => ({ name: a.name, appId: a.appId || '', lnk: a.lnk || '', target: a.target || '' }));
+  list.sort((a, b) => a.name.localeCompare(b.name));
+  appsCache = list;
+  seedPinned(list);
+  return list;
+}
+
+function seedPinned(list) {
+  const s = store.settings;
+  if (s.pinnedSeeded || !list.length) return;
+  const wanted = [/^(file explorer|explorador de archivos)$/i, /^google chrome$/i, /^microsoft edge$/i, /^(visual studio code)$/i, /^spotify/i, /^discord$/i, /^telegram/i, /^whatsapp$/i, /^steam$/i, /^(notepad|bloc de notas)$/i, /^(settings|configuraci[oó]n)$/i];
+  const pinned = [];
+  for (const re of wanted) {
+    const a = list.find((x) => re.test(x.name));
+    if (a && pinned.length < 9 && !pinned.some((p) => p.name === a.name)) pinned.push(a);
+  }
+  updateSettings({ pinned, pinnedSeeded: true });
+}
+
+function launchApp(a) {
+  if (a.appId && isWin && !a.lnk) { spawn('explorer.exe', [`shell:AppsFolder\\${a.appId}`], { detached: true, stdio: 'ignore' }).unref(); return true; }
+  const p = a.lnk || a.target;
+  if (!p) return false;
+  if (!isWin && p.endsWith('.desktop')) { spawn('gtk-launch', [path.basename(p, '.desktop')], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); return true; }
+  shell.openPath(p).then((err) => { if (err) send('toast', { text: `No se pudo abrir ${a.name}`, error: true }); });
+  return true;
+}
+
+async function iconFor(key) {
+  const k = crypto.createHash('sha1').update(JSON.stringify(key)).digest('hex');
+  const file = path.join(iconDir, k + '.png');
+  try { return 'data:image/png;base64,' + fs.readFileSync(file).toString('base64'); } catch { /* not cached */ }
+  let b64 = null;
+  const cands = [];
+  if (key.target && /\.(exe|ico)$/i.test(key.target) && fs.existsSync(key.target)) cands.push(key.target);
+  if (key.appId && isWin) cands.push(`shell:AppsFolder\\${key.appId}`);
+  if (key.lnk) cands.push(key.lnk);
+  if (key.path) cands.push(key.path);
+  for (const c of cands) {
+    try { b64 = await platform.icon(c, 128, 0x4); } catch { b64 = null; }
+    if (b64) break;
+  }
+  if (!b64) {
+    for (const c of cands) {
+      if (c.startsWith('shell:')) continue;
+      try { const img = await app.getFileIcon(c, { size: 'large' }); if (!img.isEmpty()) { b64 = img.toPNG().toString('base64'); break; } } catch { /* next */ }
+    }
+  }
+  if (!b64) return null;
+  try { fs.writeFileSync(file, Buffer.from(b64, 'base64')); } catch { /* cache is optional */ }
+  return 'data:image/png;base64,' + b64;
+}
+
+// ---------------------------------------------------------------- ICS import
+function parseIcs(text) {
+  const out = [];
+  const unfolded = text.replace(/\r?\n[ \t]/g, '');
+  for (const block of unfolded.split('BEGIN:VEVENT').slice(1)) {
+    const get = (k) => { const m = block.match(new RegExp(`^${k}[^:\\n]*:(.*)$`, 'm')); return m ? m[1].trim() : ''; };
+    const dt = get('DTSTART');
+    const m = dt.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?(Z)?/);
+    if (!m) continue;
+    let date = `${m[1]}-${m[2]}-${m[3]}`, time = m[4] ? `${m[4]}:${m[5]}` : null;
+    if (m[6] && m[4]) { const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])); date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
+    const title = get('SUMMARY').replace(/\\,/g, ',').replace(/\\n/g, ' ').replace(/\\;/g, ';') || 'Evento';
+    out.push({ id: crypto.randomUUID(), date, time, title: title.slice(0, 120), color: 'blue', note: get('LOCATION').replace(/\\,/g, ',').slice(0, 120) });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- IPC
+function ipc() {
+  const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
+  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered }, tick: lastTick, media: lastMedia }));
+  h('settings:set', (patch) => updateSettings(patch || {}));
+  h('settings:reset', () => { const s = store.resetAppearance(); send('settings', s); applyTaskbar(); return s; });
+  h('data:set', (key, value) => {
+    if (key === 'events' && Array.isArray(value)) store.data.events = value.slice(0, 5000);
+    else if (key === 'notes' && typeof value === 'string') store.data.notes = value.slice(0, 100000);
+    else throw new Error('bad key');
+    store.saveData();
+    return true;
+  });
+  ipcMain.on('mouse:ignore', (_e, ignore) => { if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(!!ignore, { forward: true }); });
+  ipcMain.on('win:focus', () => { if (win) { win.focus(); } });
+  ipcMain.on('win:release', () => { if (win && win.isFocused() && isWin) win.blur(); });
+  h('apps:list', (refresh) => listApps(refresh));
+  h('apps:launch', (a) => launchApp(a));
+  h('apps:icon', (key) => iconFor(key || {}));
+  h('apps:focus', (hwnd, toggle) => platform.focus(hwnd, toggle));
+  h('apps:close', (hwnd) => platform.closeWindow(hwnd));
+  h('apps:fromPath', (p) => {
+    if (!p || !fs.existsSync(p)) return null;
+    const ext = path.extname(p);
+    return { name: path.basename(p, ext), appId: '', lnk: /\.lnk$/i.test(p) ? p : '', target: /\.lnk$/i.test(p) ? '' : p };
+  });
+  h('apps:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Anclar una app o archivo', properties: ['openFile'], filters: isWin ? [{ name: 'Apps', extensions: ['exe', 'lnk', 'url', 'bat'] }, { name: 'Todo', extensions: ['*'] }] : [] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const p = r.filePaths[0], ext = path.extname(p);
+    return { name: path.basename(p, ext), appId: '', lnk: /\.lnk$/i.test(p) ? p : '', target: /\.lnk$/i.test(p) ? '' : p };
+  });
+  h('files:search', (q) => files.search(q, 7));
+  h('files:thumb', async (p, size) => {
+    if (platform.isWin) { try { const b = await platform.icon(p, size || 320, 0); if (b) return 'data:image/png;base64,' + b; } catch { /* fallthrough */ } }
+    if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(p)) { try { const img = nativeImage.createFromPath(p); if (!img.isEmpty()) return img.resize({ width: Math.min(640, img.getSize().width) }).toDataURL(); } catch { /* none */ } }
+    try { const img = await app.getFileIcon(p, { size: 'large' }); return img.toDataURL(); } catch { return null; }
+  });
+  h('files:open', (p) => shell.openPath(p));
+  h('files:reveal', (p) => { shell.showItemInFolder(p); return true; });
+  h('sys:volume', (v) => platform.setVolume(Math.max(0, Math.min(100, Math.round(v)))));
+  h('sys:mute', (m) => platform.setMute(!!m));
+  h('sys:media', (cmd) => platform.mediaCmd(cmd).then(() => setTimeout(mediaTick, 350)));
+  h('sys:toggles', async () => {
+    let t = {};
+    try { t = (await platform.toggles()) || {}; } catch { t = {}; }
+    t.awake = awakeId !== null;
+    return t;
+  });
+  h('sys:toggle', async (id, value) => {
+    if (id === 'awake') {
+      if (value && awakeId === null) awakeId = powerSaveBlocker.start('prevent-display-sleep');
+      if (!value && awakeId !== null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
+      return { ok: true, value: awakeId !== null };
+    }
+    const settingsUris = { dnd: 'ms-settings:notifications', nightLight: 'ms-settings:nightlight', hotspot: 'ms-settings:network-mobilehotspot' };
+    if (settingsUris[id]) { if (isWin) shell.openExternal(settingsUris[id]); return { ok: true, opened: true }; }
+    await platform.setToggle(id, !!value);
+    return { ok: true, value: !!value };
+  });
+  h('sys:command', async (cmd) => {
+    const home = os.homedir();
+    switch (cmd) {
+      case 'start': return platform.key('start');
+      case 'showDesktop': return platform.key('showDesktop');
+      case 'screenshot': return isWin ? shell.openExternal('ms-screenclip:') : false;
+      case 'lock': if (isWin) spawn('rundll32.exe', ['user32.dll,LockWorkStation'], { detached: true, stdio: 'ignore' }).unref(); return true;
+      case 'winSettings': return isWin ? shell.openExternal('ms-settings:') : false;
+      case 'trash': return isWin ? spawn('explorer.exe', ['shell:RecycleBinFolder'], { detached: true, stdio: 'ignore' }).unref() : false;
+      case 'emptyTrash': {
+        if (!isWin) return false;
+        const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Vaciar', 'Cancelar'], defaultId: 1, cancelId: 1, message: '¿Vaciar la papelera?', detail: 'Los archivos se eliminarán para siempre.' });
+        if (r.response === 0) spawn('powershell.exe', ['-NoProfile', '-Command', 'Clear-RecycleBin -Force -ErrorAction SilentlyContinue'], { windowsHide: true });
+        return r.response === 0;
+      }
+      case 'downloads': return shell.openPath(path.join(home, 'Downloads'));
+      case 'documents': return shell.openPath(path.join(home, 'Documents'));
+      case 'desktop': return shell.openPath(path.join(home, 'Desktop'));
+      case 'taskmgr': return isWin ? spawn('taskmgr.exe', [], { detached: true, stdio: 'ignore' }).unref() : false;
+      case 'quit': setTimeout(() => app.quit(), 200); return true;
+      case 'restart': setTimeout(() => { app.relaunch(); app.quit(); }, 200); return true;
+      default: throw new Error('unknown command');
+    }
+  });
+  h('net:weather', () => web.weather(store.settings.city, store.settings.units));
+  h('net:geocode', (q) => web.geocode(q));
+  h('net:rates', (base) => web.rates(base));
+  h('net:update', async () => {
+    const r = await web.latestRelease(REPO);
+    return { current: app.getVersion(), latest: r ? r.version : null, url: r ? r.url : `https://github.com/${REPO}/releases`, newer: !!(r && cmpVer(r.version, app.getVersion()) > 0) };
+  });
+  h('open:url', (url) => { if (/^(https?:|ms-settings:)/.test(url)) return shell.openExternal(url); return false; });
+  h('clip:write', (text) => { clipboard.writeText(String(text)); return true; });
+  h('notify', (title, body) => { if (Notification.isSupported()) new Notification({ title, body, icon: path.join(ASSETS, 'icon.png'), silent: false }).show(); return true; });
+  h('calendar:import', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Importar calendario (.ics)', properties: ['openFile'], filters: [{ name: 'iCalendar', extensions: ['ics'] }] });
+    if (r.canceled || !r.filePaths[0]) return [];
+    return parseIcs(fs.readFileSync(r.filePaths[0], 'utf8'));
+  });
+  h('menu:app', (info) => new Promise((resolve) => {
+    const items = [];
+    if (info.running) items.push({ label: 'Cambiar a la ventana', click: () => resolve('focus') });
+    items.push({ label: info.running ? 'Abrir otra ventana' : 'Abrir', click: () => resolve('launch') });
+    items.push({ type: 'separator' });
+    if (info.pinned) items.push({ label: 'Quitar del dock', click: () => resolve('unpin') });
+    else items.push({ label: 'Anclar al dock', click: () => resolve('pin') });
+    if (info.path) items.push({ label: 'Mostrar en la carpeta', click: () => resolve('reveal') });
+    if (info.running) { items.push({ type: 'separator' }); items.push({ label: 'Cerrar ventana', click: () => resolve('close') }); }
+    Menu.buildFromTemplate(items).popup({ window: win, callback: () => setTimeout(() => resolve(null), 50) });
+  }));
+  h('menu:dock', () => new Promise((resolve) => {
+    const s = store.settings;
+    Menu.buildFromTemplate([
+      { label: 'Ajustes de SurfBar…', click: () => resolve('settings') },
+      { label: 'Widgets…', click: () => resolve('widgets') },
+      { label: 'Anclar una app…', click: () => resolve('pick') },
+      { type: 'separator' },
+      { label: 'Ocultar la barra de Windows', type: 'checkbox', checked: s.hideTaskbar, enabled: isWin, click: (m) => { updateSettings({ hideTaskbar: m.checked }); resolve(null); } },
+      { label: 'Dock arriba', type: 'checkbox', checked: s.position === 'top', click: (m) => { updateSettings({ position: m.checked ? 'top' : 'bottom' }); resolve(null); } },
+      { type: 'separator' },
+      { label: 'Salir de SurfBar', click: () => app.quit() },
+    ]).popup({ window: win, callback: () => setTimeout(() => resolve(null), 50) });
+  }));
+  h('app:hide', () => { manualHidden = true; win.hide(); setTimeout(() => { manualHidden = false; }, 1000 * 60 * 60); return true; });
+  ipcMain.on('renderer:ready', () => { rendererReady = true; });
+  ipcMain.on('renderer:error', (_e, msg) => { rendererErrors.push(String(msg).slice(0, 500)); });
+}
+let rendererReady = false;
+const rendererErrors = [];
+
+function cmpVer(a, b) {
+  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0); }
+  return 0;
+}
+
+// ---------------------------------------------------------------- self-test (CI on real Windows)
+async function selfTest(outFile) {
+  const report = { platform: process.platform, version: app.getVersion(), steps: {} };
+  const step = async (name, fn) => {
+    const t0 = Date.now();
+    try { const v = await fn(); report.steps[name] = { ok: true, ms: Date.now() - t0, info: v }; } catch (e) { report.steps[name] = { ok: false, ms: Date.now() - t0, error: String(e && e.message || e) }; }
+  };
+  await step('helper.start', () => platform.start().then(() => 'started'));
+  await step('tick', async () => { const t = await platform.tick({}); return { windows: Array.isArray(t.windows) ? t.windows.length : t.windows ? 1 : 0, volume: t.volume, fullscreen: t.fullscreen, net: !!t.net }; });
+  await step('apps', async () => { const a = await listApps(true); if (!a.length) throw new Error('no apps'); return { count: a.length, sample: a.slice(0, 5).map((x) => x.name) }; });
+  await step('icon', async () => { const a = (appsCache || []).find((x) => x.appId || x.lnk); const d = await iconFor(a || {}); if (!d) throw new Error('no icon'); return { app: a && a.name, bytes: d.length }; });
+  await step('toggles', () => platform.toggles());
+  await step('taskbar.get', () => platform.taskbarGet());
+  await step('media', () => platform.media());
+  await step('files', async () => { await files.build(5000); return { indexed: files.items.length }; });
+  await step('renderer', async () => {
+    const t0 = Date.now();
+    while (!rendererReady && Date.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 200));
+    if (!rendererReady) throw new Error('renderer not ready');
+    if (rendererErrors.length) throw new Error(rendererErrors.join(' | '));
+    return 'ready';
+  });
+  await step('capture', async () => {
+    await new Promise((r) => setTimeout(r, 2500));
+    const img = await win.webContents.capturePage();
+    fs.writeFileSync(outFile.replace(/\.json$/i, '') + '.png', img.toPNG());
+    if (rendererErrors.length) throw new Error(rendererErrors.join(' | '));
+    return img.getSize();
+  });
+  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer'];
+  report.ok = critical.every((k) => report.steps[k] && report.steps[k].ok);
+  fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
+  quitting = true;
+  app.exit(report.ok ? 0 : 1);
+}
+
+// ---------------------------------------------------------------- boot
+async function boot() {
+  store = createStore(app.getPath('userData'));
+  iconDir = path.join(app.getPath('userData'), 'icons');
+  fs.mkdirSync(iconDir, { recursive: true });
+  platform = createPlatform();
+  files = new FileIndex();
+  web = createWeb((url, opts) => net.fetch(url, opts));
+
+  if (restoreOnly) {
+    // Only undo what SurfBar did: if it never hid the taskbar there is nothing to restore.
+    if (isWin && store.data.taskbar) { await platform.start().catch(() => {}); await restoreTaskbar(); platform.stop(); }
+    app.exit(0); return;
+  }
+
+  ipc();
+  createWindow();
+  if (selfTestOut) { selfTest(selfTestOut); return; }
+
+  rebuildTray = createTray();
+  registerHotkey();
+  applyLoginItem();
+  platform.start().then(() => { applyTaskbar(); listApps(); }).catch((e) => { console.error('helper', e.message); listApps(); });
+  setInterval(tick, 1000);
+  setInterval(mediaTick, 2000);
+  setInterval(() => screenTick(10), 10000);
+  setTimeout(() => files.build(), 4000);
+  setInterval(() => files.build(), 20 * 60 * 1000);
+
+  powerMonitor.on('lock-screen', () => { screenLocked = true; });
+  powerMonitor.on('unlock-screen', () => { screenLocked = false; });
+  powerMonitor.on('resume', () => { applyTaskbar(); });
+  screen.on('display-metrics-changed', () => { layoutWindow(); if (store.settings.hideTaskbar) applyTaskbar(); });
+  screen.on('display-added', layoutWindow);
+  screen.on('display-removed', layoutWindow);
+}
+
+if (!restoreOnly && !selfTestOut && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => openPanel('search'));
+  app.whenReady().then(boot);
+  app.on('window-all-closed', () => { /* the dock lives in the tray */ });
+  app.on('before-quit', async (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    quitting = true;
+    try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
+    try { if (store && store.settings.hideTaskbar) await Promise.race([restoreTaskbar(), new Promise((r) => setTimeout(r, 3000))]); } catch { /* ignore */ }
+    if (store) store.flush();
+    if (platform) platform.stop();
+    app.exit(0);
+  });
+  process.on('uncaughtException', (e) => { console.error('uncaught', e); });
+}

@@ -1,0 +1,101 @@
+/* Demo backend: used only when SurfBar runs in a plain browser (website demo, UI tests).
+   Inside the real app, preload.js provides window.surf and this file does nothing. */
+(function () {
+  if (window.surf) return;
+  const listeners = {};
+  const on = (ch) => (cb) => { (listeners[ch] = listeners[ch] || []).push(cb); return () => {}; };
+  const emit = (ch, v) => (listeners[ch] || []).forEach((cb) => cb(v));
+  const params = new URLSearchParams(location.search);
+
+  const letterIcon = (txt, c1, c2) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="15" fill="url(#g)"/><text x="32" y="42" font-family="Segoe UI,Arial" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">${txt}</text></svg>`);
+  const APPS = [
+    ['Explorador de archivos', 'EA', '#ffcf4a', '#f0a020'], ['Navegador', 'N', '#4f8dff', '#1f4fe0'], ['Visual Studio Code', '{ }', '#3aa0ff', '#1567c4'],
+    ['Música', '♪', '#34d27a', '#0f9a4f'], ['Chat', 'C', '#7b6cff', '#4b3fd6'], ['Mensajes', 'M', '#3cc6ff', '#1590d0'],
+    ['Fotos', 'F', '#ff7ab0', '#d93f7a'], ['Notas', 'N', '#ffd75a', '#e6a800'], ['Terminal', '>_', '#3a3f4b', '#14161c'], ['Calculadora', '=', '#8590a6', '#4d566b'],
+  ].map(([name, t, a, b], i) => ({ name, appId: 'demo.' + i, lnk: '', target: `C:\\Apps\\${name.replace(/\s/g, '')}.exe`, icon: letterIcon(t, a, b) }));
+
+  const store = { settings: null };
+  const defaults = {
+    accent: '#3d8bff', radius: 60, dockSize: 80, magnification: 1.8, opacity: 86, theme: 'dark', position: 'bottom', showSeconds: true, clock24: false,
+    widgets: ['search', 'toggles', 'volume', 'start', 'apps', 'clock', 'system', 'screentime', 'weather', 'media'],
+    dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
+    city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
+    autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,
+  };
+  try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
+  if (params.has('reset')) store.settings = { ...defaults };
+  const save = () => { try { localStorage.setItem('surfbar-demo', JSON.stringify(store.settings)); } catch { /* private mode */ } };
+  const clampS = (s) => ({ ...s, dockSize: Math.min(100, Math.max(40, s.dockSize)), radius: Math.min(100, Math.max(0, s.radius)), magnification: Math.min(3, Math.max(1, s.magnification)), opacity: Math.min(100, Math.max(30, s.opacity)) });
+  const data = { events: [], notes: 'Ideas para el fin de semana\n- Surf en Puerto Escondido' };
+  const today = new Date();
+  const d = (n) => { const x = new Date(today); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  data.events = [
+    { id: 'a', date: d(0), time: '09:30', title: 'Standup', color: 'blue', note: 'Equipo · Meet' },
+    { id: 'b', date: d(0), time: '12:00', title: 'Pago recibido $2,310', color: 'green', note: 'Cliente Northwind' },
+    { id: 'c', date: d(0), time: '16:05', title: 'Revisión de diseño', color: 'purple', note: 'Sala 4' },
+    { id: 'd', date: d(0), time: '19:00', title: 'Gimnasio', color: 'red', note: '' },
+    { id: 'e', date: d(2), time: '11:00', title: 'Renovación de dominio', color: 'orange', note: '' },
+    { id: 'f', date: d(5), time: null, title: 'Cumpleaños de Ana', color: 'pink', note: '' },
+  ];
+  const tog = { wifi: true, bluetooth: true, airplane: false, mic: true, mute: false, desktopIcons: true, darkMode: true, awake: false };
+  let vol = 62;
+  const hist = { cpu: [], mem: [], rx: [], tx: [] };
+  const hours = Array.from({ length: 24 }, (_, h) => (h >= 8 && h <= today.getHours() ? 1200 + ((h * 997) % 2200) : 0));
+  const tickData = () => {
+    const cpu = Math.round(14 + Math.random() * 22), mem = 58 + Math.round(Math.random() * 3);
+    const rx = 80000 + Math.random() * 2.3e6, tx = 20000 + Math.random() * 3e5;
+    for (const [k, v] of [['cpu', cpu], ['mem', mem], ['rx', rx], ['tx', tx]]) { hist[k].push(v); if (hist[k].length > 90) hist[k].shift(); }
+    const running = [0, 1, 2, 3].map((i, j) => ({ hwnd: 100 + i, pid: 10 + i, title: APPS[i].name, path: APPS[i].target, minimized: false, active: j === 2 }));
+    return { windows: running, volume: vol, muted: tog.mute, cpu, mem, memTotal: 16e9, rx, tx, uptime: 3600 * 5 + 1234, history: hist, disk: { total: 512e9, free: 171e9 }, screen: { total: hours.reduce((a, b) => a + b, 0), hours } };
+  };
+  let media = { title: 'Golden Hour Drive', artist: 'Nova Lane', album: 'Coastline', app: 'Spotify', playing: true, position: 74, duration: 212 };
+  const FILES = [
+    ['Vacaciones 2025.mp4', 'Video', 'C:\\Users\\tú\\Videos'], ['Vacaciones en Lisboa.jpg', 'Imagen', 'C:\\Users\\tú\\Pictures'], ['atardecer-vacaciones.png', 'Imagen', 'C:\\Users\\tú\\Pictures\\Viajes'],
+    ['fotos-vacaciones', 'Carpeta', 'C:\\Users\\tú\\Pictures'], ['Presupuesto vacaciones.xlsx', 'Hoja de cálculo', 'C:\\Users\\tú\\Documents'], ['boletos-vacaciones.pdf', 'PDF', 'C:\\Users\\tú\\Downloads'],
+    ['Informe trimestral.docx', 'Documento', 'C:\\Users\\tú\\Documents'], ['Facturas 2026', 'Carpeta', 'C:\\Users\\tú\\Documents'], ['playlist surf.mp3', 'Audio', 'C:\\Users\\tú\\Music'],
+  ].map(([name, kind, folder]) => ({ name, kind, folder, path: folder + '\\' + name, dir: kind === 'Carpeta' }));
+  const scene = (hue) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue},70%,72%)"/><stop offset=".6" stop-color="hsl(${hue + 20},60%,85%)"/></linearGradient><linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue - 20},60%,45%)"/><stop offset="1" stop-color="hsl(${hue - 30},70%,25%)"/></linearGradient></defs><rect width="320" height="180" fill="url(#s)"/><circle cx="230" cy="70" r="22" fill="#fff6d0" opacity=".9"/><path d="M0 95 70 60l50 30 60-40 60 35 80-25v120H0z" fill="hsl(${hue},25%,40%)" opacity=".55"/><rect y="110" width="320" height="70" fill="url(#w)"/><path d="M0 125c40-8 60 8 100 0s60-8 100 0 80 8 120 0" stroke="#fff" stroke-opacity=".35" fill="none" stroke-width="2"/></svg>`);
+
+  const wx = () => {
+    const now = new Date();
+    return {
+      city: store.settings.city.name, temp: 19, feels: 18, humidity: 52, wind: 9, precip: 0, isDay: now.getHours() > 6 && now.getHours() < 19, label: 'Parcialmente nublado', icon: 'partly', code: 2, hi: 23, lo: 11, units: 'c', at: Date.now(),
+      hourly: Array.from({ length: 12 }, (_, i) => ({ t: new Date(now.getTime() + i * 3600e3).toISOString(), temp: 19 + Math.round(Math.sin(i / 3) * 3), icon: ['partly', 'sun', 'cloud', 'partly', 'rain'][i % 5], pop: [0, 0, 10, 20, 40][i % 5] })),
+      daily: Array.from({ length: 6 }, (_, i) => ({ t: d(i), hi: 21 + (i % 3), lo: 10 + (i % 2), icon: ['partly', 'sun', 'rain', 'cloud', 'sun', 'storm'][i], label: '', pop: [10, 0, 60, 20, 0, 70][i] })),
+    };
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  window.surf = {
+    demo: true,
+    async getState() { return { settings: clampS(store.settings), data, platform: { isWin: true, os: 'demo', version: '1.0.0', hotkey: 'Alt+Space' }, tick: tickData(), media }; },
+    async setSettings(p) { store.settings = clampS({ ...store.settings, ...p }); save(); return store.settings; },
+    async resetSettings() { const keep = { pinned: store.settings.pinned, widgets: store.settings.widgets, recent: store.settings.recent }; store.settings = { ...defaults, ...keep }; save(); return store.settings; },
+    async setData(k, v) { data[k] = v; return true; },
+    onSettings: on('settings'), onTick: on('tick'), onMedia: on('media'), onPanel: on('panel'), onPanelToggle: on('panelToggle'), onBlur: on('blur'), onToast: on('toast'), onHotkey: on('hotkey'),
+    ignoreMouse() {}, focus() {}, release() {}, ready() { window.__surfReady = true; }, reportError(m) { console.error('[surf]', m); },
+    apps: {
+      async list() { return APPS.map(({ icon, ...a }) => a); },
+      async launch(a) { return true; },
+      async icon(k) { const a = APPS.find((x) => x.name === k.name); return a ? a.icon : null; },
+      async focus() { return 'focused'; }, async close() { return true; }, async fromPath() { return null; }, async pick() { return null; },
+    },
+    files: {
+      async search(q) { await sleep(60); const t = q.toLowerCase().replace('holiday', 'vacaciones'); return FILES.filter((f) => f.name.toLowerCase().includes(t)).slice(0, 7); },
+      async thumb(p) { const f = FILES.find((x) => x.path === p); return f && /Video|Imagen/.test(f.kind) ? scene(190 + (p.length % 40)) : null; },
+      async open() { return ''; }, async reveal() { return true; }, pathOf() { return ''; },
+    },
+    sys: {
+      async volume(v) { vol = v; tog.mute = false; return true; }, async mute(m) { tog.mute = m; return true; },
+      async media(cmd) { if (cmd === 'toggle') media.playing = !media.playing; if (cmd === 'next') media = { ...media, title: 'Salt & Static', artist: 'Harbor Kids', position: 0 }; if (cmd === 'prev') media.position = 0; setTimeout(() => emit('media', media), 100); return true; },
+      async toggles() { return { ...tog }; }, async toggle(id, v) { await sleep(120); if (['dnd', 'nightLight', 'hotspot'].includes(id)) return { ok: true, opened: true }; tog[id] = v; return { ok: true, value: v }; },
+      async command() { return true; },
+    },
+    net: { async weather() { return wx(); }, async geocode(q) { return [{ name: q.charAt(0).toUpperCase() + q.slice(1), region: 'Demo', lat: 0, lon: 0 }]; }, async rates(b) { const usd = { USD: 1, EUR: 0.92, MXN: 18.3, GBP: 0.79, JPY: 149.5, ARS: 980, COP: 4050, CLP: 940, BRL: 5.6, CAD: 1.37, PEN: 3.75 }; const base = usd[b] || 1; const rates = {}; for (const [k, v] of Object.entries(usd)) rates[k] = v / base; return { base: b, rates, date: 'demo' }; }, async update() { return { current: '1.0.0', latest: '1.0.0', newer: false, url: '' }; } },
+    async openUrl(u) { window.open(u, '_blank', 'noopener'); return true; }, async copy(t) { try { await navigator.clipboard.writeText(t); } catch { /* ignore */ } return true; }, async notify() { return true; },
+    async importCalendar() { return []; }, async menuApp() { return null; }, async menuDock() { return 'settings'; }, async hide() { return true; },
+  };
+  setInterval(() => emit('tick', tickData()), 1000);
+  setInterval(() => { if (media.playing) { media.position = (media.position + 2) % media.duration; } emit('media', media); }, 2000);
+})();
