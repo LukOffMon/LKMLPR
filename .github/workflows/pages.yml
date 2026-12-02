@@ -33,6 +33,10 @@ jobs:
           cp highlyartmon/site/index.html _site/highlyartmon/index.html
           cp highlyartmon/app/highlyartmon/ui/* _site/highlyartmon/app/
           cp highlyartmon/install.ps1 highlyartmon/install.sh _site/highlyartmon/
+          # SurfBar: sitio + demo en vivo (la misma interfaz de la app, con datos de ejemplo)
+          mkdir -p _site/surfbar/demo
+          cp surfbar/site/index.html _site/surfbar/index.html
+          cp surfbar/app/src/renderer/* _site/surfbar/demo/
           touch _site/.nojekyll
           ls -R _site | head -50
 

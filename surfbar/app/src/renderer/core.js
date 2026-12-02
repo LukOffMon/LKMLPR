@@ -1,0 +1,710 @@
+/* SurfBar core: natural-language intents, math, units, time zones, fuzzy matching.
+   Pure functions (no DOM, no Electron) so they run in the renderer and in node tests. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.SurfCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ---------- text helpers ----------
+  const norm = (s) => String(s || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  // Fuzzy score 0..1: exact > prefix > word prefix > initials > subsequence.
+  function fuzzy(query, target) {
+    const q = norm(query), t = norm(target);
+    if (!q || !t) return 0;
+    if (t === q) return 1;
+    if (t.startsWith(q)) return 0.95 - Math.min(0.15, (t.length - q.length) / 100);
+    const words = t.split(/[\s\-_.()]+/).filter(Boolean);
+    if (words.some((w) => w.startsWith(q))) return 0.85;
+    const initials = words.map((w) => w[0]).join('');
+    if (initials.startsWith(q)) return 0.8;
+    // camelCase-ish initials on the original string (VSCode -> vsc)
+    const caps = String(target).replace(/[^A-Z]/g, '').toLowerCase();
+    if (caps.length > 1 && caps.startsWith(q)) return 0.78;
+    if (t.includes(q)) return 0.7;
+    // subsequence with gap penalty
+    let ti = 0, gaps = 0, last = -1;
+    for (const ch of q) {
+      const idx = t.indexOf(ch, ti);
+      if (idx < 0) return 0;
+      if (last >= 0) gaps += idx - last - 1;
+      last = idx; ti = idx + 1;
+    }
+    const score = 0.6 - gaps / (t.length * 2);
+    return q.length >= 2 ? Math.max(0.05, score) : 0;
+  }
+
+  // Levenshtein for typo-tolerant keyword matching.
+  function lev(a, b) {
+    if (a === b) return 0;
+    const m = a.length, n = b.length;
+    if (!m) return n; if (!n) return m;
+    let prev = Array.from({ length: n + 1 }, (_, i) => i);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev[n];
+  }
+
+  // ---------- math ----------
+  const FUNCS = {
+    sqrt: Math.sqrt, raiz: Math.sqrt, sin: Math.sin, sen: Math.sin, cos: Math.cos, tan: Math.tan,
+    log: Math.log10, ln: Math.log, abs: Math.abs, round: Math.round, redondear: Math.round,
+    floor: Math.floor, ceil: Math.ceil, exp: Math.exp,
+  };
+  const CONSTS = { pi: Math.PI, e: Math.E };
+
+  function tokenize(src) {
+    let s = String(src).toLowerCase().replace(/×|·/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi').replace(/\s+/g, '');
+    s = s.replace(/(\d),(\d{3})(?!\d)/g, '$1$2'); // thousands separator
+    s = s.replace(/(\d),(\d)/g, '$1.$2'); // decimal comma
+    const out = [];
+    let i = 0;
+    while (i < s.length) {
+      const c = s[i];
+      if (/[0-9.]/.test(c)) {
+        let j = i; while (j < s.length && /[0-9.]/.test(s[j])) j++;
+        const num = s.slice(i, j);
+        if ((num.match(/\./g) || []).length > 1) return null;
+        out.push({ t: 'n', v: parseFloat(num) }); i = j; continue;
+      }
+      if (/[a-z]/.test(c)) {
+        let j = i; while (j < s.length && /[a-z]/.test(s[j])) j++;
+        const w = s.slice(i, j);
+        if (w === 'x' ) { out.push({ t: 'o', v: '*' }); i = j; continue; }
+        if (w === 'de' || w === 'of') { out.push({ t: 'o', v: 'of' }); i = j; continue; }
+        if (w === 'mod') { out.push({ t: 'o', v: 'mod' }); i = j; continue; }
+        if (FUNCS[w]) { out.push({ t: 'f', v: w }); i = j; continue; }
+        if (w in CONSTS) { out.push({ t: 'n', v: CONSTS[w] }); i = j; continue; }
+        return null;
+      }
+      if ('+-*/^%()'.includes(c)) {
+        if (c === '*' && s[i + 1] === '*') { out.push({ t: 'o', v: '^' }); i += 2; continue; }
+        out.push({ t: c === '(' || c === ')' ? c : 'o', v: c }); i++; continue;
+      }
+      return null;
+    }
+    return out;
+  }
+
+  // Recursive-descent parser: expr := term (('+'|'-') term)*
+  function evalMath(src) {
+    const toks = tokenize(src);
+    if (!toks || !toks.length) return null;
+    let p = 0;
+    const peek = () => toks[p];
+    const eat = () => toks[p++];
+    function primary() {
+      const t = eat();
+      if (!t) throw 0;
+      if (t.t === 'n') return t.v;
+      if (t.t === '(') { const v = expr(); if (!peek() || peek().t !== ')') throw 0; eat(); return v; }
+      if (t.t === 'f') {
+        let v;
+        if (peek() && peek().t === '(') { eat(); v = expr(); if (!peek() || peek().t !== ')') throw 0; eat(); }
+        else v = unary();
+        return FUNCS[t.v](v);
+      }
+      if (t.t === 'o' && (t.v === '-' || t.v === '+')) { const v = unary(); return t.v === '-' ? -v : v; }
+      throw 0;
+    }
+    function postfix() {
+      let v = primary();
+      while (peek() && peek().t === 'o' && peek().v === '%') {
+        // "20%" -> 0.2 unless it's a binary modulo (followed by a number/paren)
+        const nx = toks[p + 1];
+        if (nx && (nx.t === 'n' || nx.t === '(' || nx.t === 'f')) break;
+        eat(); v = v / 100;
+      }
+      return v;
+    }
+    function power() {
+      const b = postfix();
+      if (peek() && peek().t === 'o' && peek().v === '^') { eat(); return Math.pow(b, unary()); }
+      return b;
+    }
+    function unary() {
+      const t = peek();
+      if (t && t.t === 'o' && (t.v === '-' || t.v === '+')) { eat(); const v = unary(); return t.v === '-' ? -v : v; }
+      return power();
+    }
+    function term() {
+      let v = unary();
+      for (;;) {
+        const t = peek();
+        if (t && t.t === 'o' && (t.v === '*' || t.v === '/' || t.v === 'mod' || t.v === '%' || t.v === 'of')) {
+          eat();
+          const r = unary();
+          if (t.v === '*' || t.v === 'of') v *= r;
+          else if (t.v === '/') v /= r;
+          else v = v % r;
+        } else if (t && (t.t === '(' || t.t === 'f')) { v *= unary(); } // implicit multiply 2(3)
+        else return v;
+      }
+    }
+    function expr() {
+      let v = term();
+      for (;;) {
+        const t = peek();
+        if (t && t.t === 'o' && (t.v === '+' || t.v === '-')) {
+          eat();
+          const r = term();
+          // "200 + 15%" -> 230 (percent of left side), like calculators
+          const prevTok = toks[p - 1];
+          const isPct = prevTok && prevTok.t === 'o' && prevTok.v === '%';
+          const rv = isPct ? v * r : r;
+          v = t.v === '+' ? v + rv : v - rv;
+        } else return v;
+      }
+    }
+    try {
+      const v = expr();
+      if (p !== toks.length || !isFinite(v)) return null;
+      return v;
+    } catch (_) { return null; }
+  }
+
+  function looksLikeMath(q) {
+    const s = String(q).trim();
+    if (!/\d|pi|π/.test(s)) return false;
+    if (/^[-+]?[\d.,]+$/.test(s)) return false; // a bare number isn't a question
+    return /[+\-*/^%×÷()x]|sqrt|raiz|sin|sen|cos|tan|log|ln|abs|\bde\b|\bof\b|mod/.test(s.toLowerCase());
+  }
+
+  function fmtNum(v, max = 10) {
+    if (Math.abs(v) >= 1e15 || (Math.abs(v) < 1e-9 && v !== 0)) return v.toExponential(6);
+    const r = parseFloat(v.toPrecision(12));
+    return r.toLocaleString('en-US', { maximumFractionDigits: max, useGrouping: Math.abs(r) >= 10000 });
+  }
+
+  // ---------- units & currency ----------
+  const UNITS = {
+    length: { m: 1, mm: 0.001, cm: 0.01, km: 1000, in: 0.0254, ft: 0.3048, yd: 0.9144, mi: 1609.344, nmi: 1852 },
+    mass: { kg: 1, g: 0.001, mg: 1e-6, t: 1000, lb: 0.45359237, oz: 0.028349523125, st: 6.35029318 },
+    volume: { l: 1, ml: 0.001, gal: 3.785411784, qt: 0.946352946, pt: 0.473176473, cup: 0.2365882365, floz: 0.0295735295625, m3: 1000 },
+    data: { b: 1, kb: 1e3, mb: 1e6, gb: 1e9, tb: 1e12, kib: 1024, mib: 1048576, gib: 1073741824 },
+    speed: { kmh: 1, mph: 1.609344, ms: 3.6, kn: 1.852 },
+    time: { s: 1, min: 60, h: 3600, d: 86400, wk: 604800, ms_: 0.001 },
+    area: { m2: 1, km2: 1e6, ha: 1e4, ft2: 0.09290304, acre: 4046.8564224 },
+    temp: { c: 1, f: 1, k: 1 },
+  };
+  const UNIT_ALIASES = {
+    m: 'm', meter: 'm', meters: 'm', metre: 'm', metres: 'm', metro: 'm', metros: 'm',
+    mm: 'mm', millimeter: 'mm', millimeters: 'mm', milimetro: 'mm', milimetros: 'mm',
+    cm: 'cm', centimeter: 'cm', centimeters: 'cm', centimetro: 'cm', centimetros: 'cm',
+    km: 'km', kilometer: 'km', kilometers: 'km', kilometro: 'km', kilometros: 'km', kms: 'km',
+    in: 'in', inch: 'in', inches: 'in', pulgada: 'in', pulgadas: 'in', '"': 'in',
+    ft: 'ft', foot: 'ft', feet: 'ft', pie: 'ft', pies: 'ft',
+    yd: 'yd', yard: 'yd', yards: 'yd', yarda: 'yd', yardas: 'yd',
+    mi: 'mi', mile: 'mi', miles: 'mi', milla: 'mi', millas: 'mi',
+    kg: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg', kilogramo: 'kg', kilogramos: 'kg',
+    g: 'g', gram: 'g', grams: 'g', gramo: 'g', gramos: 'g', gr: 'g',
+    mg: 'mg', lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb', libra: 'lb', libras: 'lb',
+    oz: 'oz', ounce: 'oz', ounces: 'oz', onza: 'oz', onzas: 'oz', ton: 't', tons: 't', tonelada: 't', toneladas: 't',
+    l: 'l', liter: 'l', liters: 'l', litre: 'l', litres: 'l', litro: 'l', litros: 'l', lt: 'l',
+    ml: 'ml', milliliter: 'ml', milliliters: 'ml', mililitro: 'ml', mililitros: 'ml',
+    gal: 'gal', gallon: 'gal', gallons: 'gal', galon: 'gal', galones: 'gal',
+    cup: 'cup', cups: 'cup', taza: 'cup', tazas: 'cup', floz: 'floz', qt: 'qt', pt: 'pt',
+    b: 'b', byte: 'b', bytes: 'b', kb: 'kb', mb: 'mb', gb: 'gb', tb: 'tb', kib: 'kib', mib: 'mib', gib: 'gib',
+    'km/h': 'kmh', kmh: 'kmh', kph: 'kmh', mph: 'mph', 'm/s': 'ms', kn: 'kn', knots: 'kn', nudos: 'kn',
+    s: 's', sec: 's', secs: 's', second: 's', seconds: 's', segundo: 's', segundos: 's',
+    min: 'min', mins: 'min', minute: 'min', minutes: 'min', minuto: 'min', minutos: 'min',
+    h: 'h', hr: 'h', hrs: 'h', hour: 'h', hours: 'h', hora: 'h', horas: 'h',
+    d: 'd', day: 'd', days: 'd', dia: 'd', dias: 'd', week: 'wk', weeks: 'wk', semana: 'wk', semanas: 'wk',
+    m2: 'm2', 'm²': 'm2', km2: 'km2', ha: 'ha', hectarea: 'ha', hectareas: 'ha', ft2: 'ft2', acre: 'acre', acres: 'acre',
+    c: 'c', '°c': 'c', celsius: 'c', centigrados: 'c', f: 'f', '°f': 'f', fahrenheit: 'f', k: 'k', kelvin: 'k',
+  };
+  const CURRENCIES = ['USD', 'EUR', 'MXN', 'GBP', 'JPY', 'CNY', 'CAD', 'AUD', 'CHF', 'ARS', 'COP', 'CLP', 'PEN', 'BRL',
+    'UYU', 'BOB', 'PYG', 'VES', 'GTQ', 'CRC', 'DOP', 'HNL', 'NIO', 'PAB', 'KRW', 'INR', 'RUB', 'TRY', 'SEK', 'NOK', 'DKK',
+    'PLN', 'CZK', 'HUF', 'ZAR', 'NZD', 'SGD', 'HKD', 'TWD', 'THB', 'AED', 'SAR', 'ILS', 'BTC'];
+  const CUR_ALIASES = {
+    $: 'USD', dollar: 'USD', dollars: 'USD', dolar: 'USD', dolares: 'USD', 'us$': 'USD',
+    '€': 'EUR', euro: 'EUR', euros: 'EUR', peso: 'MXN', pesos: 'MXN', 'pesos mexicanos': 'MXN',
+    '£': 'GBP', sterling: 'GBP', '¥': 'JPY', yen: 'JPY', yenes: 'JPY', yuan: 'CNY', yuanes: 'CNY',
+    real: 'BRL', reales: 'BRL', franco: 'CHF', francos: 'CHF', rupia: 'INR', rupias: 'INR', won: 'KRW',
+    bitcoin: 'BTC', btc: 'BTC',
+  };
+  const CUR_SYMBOL = { USD: '$', EUR: '€', GBP: '£', JPY: '¥', MXN: '$', CNY: '¥', KRW: '₩', INR: '₹', BTC: '₿' };
+
+  function unitOf(word) {
+    const w = norm(word).replace(/\.$/, '');
+    if (!w) return null;
+    if (CUR_ALIASES[w]) return { kind: 'currency', code: CUR_ALIASES[w] };
+    if (CURRENCIES.includes(w.toUpperCase()) && w.length === 3) return { kind: 'currency', code: w.toUpperCase() };
+    const u = UNIT_ALIASES[w];
+    if (!u) return null;
+    for (const [dim, table] of Object.entries(UNITS)) if (u in table) return { kind: 'unit', dim, code: u };
+    return null;
+  }
+
+  function convertUnit(v, from, to) {
+    if (from.dim !== to.dim) return null;
+    if (from.dim === 'temp') {
+      const c = from.code === 'c' ? v : from.code === 'f' ? (v - 32) * 5 / 9 : v - 273.15;
+      return to.code === 'c' ? c : to.code === 'f' ? c * 9 / 5 + 32 : c + 273.15;
+    }
+    const t = UNITS[from.dim];
+    return (v * t[from.code]) / t[to.code];
+  }
+
+  const CONV_RE = /^(?:(?:convert|convierte|convertir|cuanto (?:es|son))\s+)?([-+]?[\d.,]+)\s*([^\d\s][^\s]*(?:\s(?:mexicanos))?)\s+(?:to|in|into|en|a|as|->|=|→)\s+([^\s]+)\s*\??$/;
+  const CONV_RE_LEAD = /^([$€£¥])\s*([\d.,]+)\s+(?:to|in|en|a|->|→)\s+([^\s]+)$/;
+
+  function parseConversion(q) {
+    const s = norm(q).replace(/(\d)([a-z$€£¥°])/g, '$1 $2');
+    let m = s.match(CONV_RE), amount, a, b;
+    if (m) { amount = m[1]; a = m[2]; b = m[3]; }
+    else if ((m = String(q).trim().toLowerCase().match(CONV_RE_LEAD))) { a = m[1]; amount = m[2]; b = m[3]; }
+    else return null;
+    const value = parseFloat(String(amount).replace(/,(?=\d{3}\b)/g, '').replace(',', '.'));
+    if (!isFinite(value)) return null;
+    const from = unitOf(a), to = unitOf(b);
+    if (!from || !to) return null;
+    if (from.kind === 'currency' && to.kind === 'currency') return { kind: 'currency', amount: value, from: from.code, to: to.code };
+    if (from.kind === 'unit' && to.kind === 'unit' && from.dim === to.dim) {
+      const r = convertUnit(value, from, to);
+      return { kind: 'unit', amount: value, from: from.code, to: to.code, result: r, dim: from.dim };
+    }
+    return null;
+  }
+
+  function fmtMoney(v, code) {
+    const sym = CUR_SYMBOL[code];
+    const n = v.toLocaleString('en-US', { minimumFractionDigits: code === 'BTC' ? 6 : 2, maximumFractionDigits: code === 'BTC' ? 8 : 2 });
+    return sym ? `${sym}${n}${code === 'MXN' ? ' MXN' : ''}` : `${n} ${code}`;
+  }
+
+  // ---------- time zones ----------
+  const CITIES = {
+    'tokyo': ['Asia/Tokyo', 'Tokio'], 'tokio': ['Asia/Tokyo', 'Tokio'], 'osaka': ['Asia/Tokyo', 'Osaka'],
+    'seoul': ['Asia/Seoul', 'Seúl'], 'seul': ['Asia/Seoul', 'Seúl'], 'beijing': ['Asia/Shanghai', 'Pekín'], 'pekin': ['Asia/Shanghai', 'Pekín'],
+    'shanghai': ['Asia/Shanghai', 'Shanghái'], 'shanghai ': ['Asia/Shanghai', 'Shanghái'], 'hong kong': ['Asia/Hong_Kong', 'Hong Kong'],
+    'singapore': ['Asia/Singapore', 'Singapur'], 'singapur': ['Asia/Singapore', 'Singapur'], 'bangkok': ['Asia/Bangkok', 'Bangkok'],
+    'dubai': ['Asia/Dubai', 'Dubái'], 'delhi': ['Asia/Kolkata', 'Delhi'], 'new delhi': ['Asia/Kolkata', 'Nueva Delhi'], 'mumbai': ['Asia/Kolkata', 'Bombay'],
+    'india': ['Asia/Kolkata', 'India'], 'moscow': ['Europe/Moscow', 'Moscú'], 'moscu': ['Europe/Moscow', 'Moscú'], 'istanbul': ['Europe/Istanbul', 'Estambul'],
+    'estambul': ['Europe/Istanbul', 'Estambul'], 'london': ['Europe/London', 'Londres'], 'londres': ['Europe/London', 'Londres'],
+    'paris': ['Europe/Paris', 'París'], 'madrid': ['Europe/Madrid', 'Madrid'], 'barcelona': ['Europe/Madrid', 'Barcelona'], 'spain': ['Europe/Madrid', 'España'], 'espana': ['Europe/Madrid', 'España'],
+    'berlin': ['Europe/Berlin', 'Berlín'], 'rome': ['Europe/Rome', 'Roma'], 'roma': ['Europe/Rome', 'Roma'], 'lisbon': ['Europe/Lisbon', 'Lisboa'], 'lisboa': ['Europe/Lisbon', 'Lisboa'],
+    'amsterdam': ['Europe/Amsterdam', 'Ámsterdam'], 'zurich': ['Europe/Zurich', 'Zúrich'], 'athens': ['Europe/Athens', 'Atenas'], 'atenas': ['Europe/Athens', 'Atenas'],
+    'cairo': ['Africa/Cairo', 'El Cairo'], 'el cairo': ['Africa/Cairo', 'El Cairo'], 'lagos': ['Africa/Lagos', 'Lagos'], 'johannesburg': ['Africa/Johannesburg', 'Johannesburgo'],
+    'new york': ['America/New_York', 'Nueva York'], 'nueva york': ['America/New_York', 'Nueva York'], 'nyc': ['America/New_York', 'Nueva York'],
+    'miami': ['America/New_York', 'Miami'], 'boston': ['America/New_York', 'Boston'], 'toronto': ['America/Toronto', 'Toronto'],
+    'chicago': ['America/Chicago', 'Chicago'], 'houston': ['America/Chicago', 'Houston'], 'dallas': ['America/Chicago', 'Dallas'], 'denver': ['America/Denver', 'Denver'],
+    'los angeles': ['America/Los_Angeles', 'Los Ángeles'], 'la': ['America/Los_Angeles', 'Los Ángeles'], 'san francisco': ['America/Los_Angeles', 'San Francisco'],
+    'seattle': ['America/Los_Angeles', 'Seattle'], 'vancouver': ['America/Vancouver', 'Vancouver'], 'las vegas': ['America/Los_Angeles', 'Las Vegas'],
+    'mexico': ['America/Mexico_City', 'Ciudad de México'], 'ciudad de mexico': ['America/Mexico_City', 'Ciudad de México'], 'cdmx': ['America/Mexico_City', 'CDMX'],
+    'mexico city': ['America/Mexico_City', 'Ciudad de México'], 'guadalajara': ['America/Mexico_City', 'Guadalajara'], 'monterrey': ['America/Monterrey', 'Monterrey'],
+    'cancun': ['America/Cancun', 'Cancún'], 'tijuana': ['America/Tijuana', 'Tijuana'], 'bogota': ['America/Bogota', 'Bogotá'], 'colombia': ['America/Bogota', 'Colombia'],
+    'lima': ['America/Lima', 'Lima'], 'peru': ['America/Lima', 'Perú'], 'santiago': ['America/Santiago', 'Santiago'], 'chile': ['America/Santiago', 'Chile'],
+    'buenos aires': ['America/Argentina/Buenos_Aires', 'Buenos Aires'], 'argentina': ['America/Argentina/Buenos_Aires', 'Argentina'],
+    'sao paulo': ['America/Sao_Paulo', 'São Paulo'], 'rio': ['America/Sao_Paulo', 'Río de Janeiro'], 'brasil': ['America/Sao_Paulo', 'Brasil'], 'brazil': ['America/Sao_Paulo', 'Brasil'],
+    'caracas': ['America/Caracas', 'Caracas'], 'montevideo': ['America/Montevideo', 'Montevideo'], 'quito': ['America/Guayaquil', 'Quito'],
+    'havana': ['America/Havana', 'La Habana'], 'la habana': ['America/Havana', 'La Habana'], 'panama': ['America/Panama', 'Panamá'],
+    'guatemala': ['America/Guatemala', 'Guatemala'], 'san jose': ['America/Costa_Rica', 'San José'], 'costa rica': ['America/Costa_Rica', 'Costa Rica'],
+    'santo domingo': ['America/Santo_Domingo', 'Santo Domingo'], 'puerto rico': ['America/Puerto_Rico', 'Puerto Rico'], 'san juan': ['America/Puerto_Rico', 'San Juan'],
+    'sydney': ['Australia/Sydney', 'Sídney'], 'sidney': ['Australia/Sydney', 'Sídney'], 'melbourne': ['Australia/Melbourne', 'Melbourne'],
+    'auckland': ['Pacific/Auckland', 'Auckland'], 'honolulu': ['Pacific/Honolulu', 'Honolulu'], 'hawaii': ['Pacific/Honolulu', 'Hawái'],
+    'utc': ['UTC', 'UTC'], 'gmt': ['UTC', 'GMT'],
+  };
+  const TIME_RE = [
+    /^(?:what(?:'s| is)? (?:the )?)?time (?:in|at) (.+?)\??$/,
+    /^(?:que |qué )?hora (?:es )?(?:en|de) (.+?)\??$/,
+    /^(.+?) (?:time|hora)$/,
+    /^hora (.+)$/,
+  ];
+
+  function parseTimeQuery(q) {
+    const s = norm(q).replace(/[¿?]/g, '').trim();
+    for (const re of TIME_RE) {
+      const m = s.match(re);
+      if (m) {
+        const city = m[1].trim();
+        if (CITIES[city]) return { tz: CITIES[city][0], city: CITIES[city][1] };
+        // fuzzy city
+        let best = null, bs = 0;
+        for (const k of Object.keys(CITIES)) { const sc = fuzzy(city, k); if (sc > bs) { bs = sc; best = k; } }
+        if (best && bs >= 0.8) return { tz: CITIES[best][0], city: CITIES[best][1] };
+      }
+    }
+    return null;
+  }
+
+  function tzOffsetMinutes(tz, date) {
+    const d = date || new Date();
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+      .formatToParts(d).reduce((a, p) => (a[p.type] = p.value, a), {});
+    const asUTC = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute);
+    return Math.round((asUTC - Math.floor(d.getTime() / 60000) * 60000) / 60000);
+  }
+
+  function timeIn(tz, date, hour12 = true) {
+    const d = date || new Date();
+    const time = new Intl.DateTimeFormat('es-MX', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12 }).format(d).replace(/\s?a\.?\s?m\.?/i, ' am').replace(/\s?p\.?\s?m\.?/i, ' pm');
+    const day = new Intl.DateTimeFormat('es-MX', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' }).format(d);
+    const diffMin = tzOffsetMinutes(tz, d) - (-d.getTimezoneOffset());
+    const h = diffMin / 60;
+    const rel = diffMin === 0 ? 'misma hora que tú' : `${h > 0 ? '+' : '−'}${fmtNum(Math.abs(h), 2)} h respecto a ti`;
+    return { time, day, rel };
+  }
+
+  // ---------- settings vocabulary ----------
+  const COLORS = {
+    pink: '#ff3d7f', rosa: '#ff3d7f', rosado: '#ff3d7f', magenta: '#e83cf0', red: '#ff3b3b', rojo: '#ff3b3b', roja: '#ff3b3b',
+    orange: '#ff8a1f', naranja: '#ff8a1f', anaranjado: '#ff8a1f', yellow: '#ffcc1f', amarillo: '#ffcc1f', amarilla: '#ffcc1f',
+    green: '#22c55e', verde: '#22c55e', lime: '#9be22d', lima: '#9be22d', teal: '#14b8a6', turquesa: '#14b8a6', cyan: '#22d3ee', cian: '#22d3ee',
+    blue: '#3d8bff', azul: '#3d8bff', navy: '#2848c8', marino: '#2848c8', indigo: '#6366f1', purple: '#8b5cf6', morado: '#8b5cf6', morada: '#8b5cf6',
+    violet: '#a855f7', violeta: '#a855f7', lila: '#c084fc', white: '#e8edf5', blanco: '#e8edf5', blanca: '#e8edf5', gray: '#94a3b8', grey: '#94a3b8', gris: '#94a3b8',
+    gold: '#e8b923', dorado: '#e8b923', dorada: '#e8b923', coral: '#ff6f61', mint: '#3ee6b0', menta: '#3ee6b0', sky: '#38bdf8', celeste: '#38bdf8',
+  };
+  const COLOR_NAME_ES = { '#ff3d7f': 'Rosa', '#e83cf0': 'Magenta', '#ff3b3b': 'Rojo', '#ff8a1f': 'Naranja', '#ffcc1f': 'Amarillo', '#22c55e': 'Verde',
+    '#9be22d': 'Lima', '#14b8a6': 'Turquesa', '#22d3ee': 'Cian', '#3d8bff': 'Azul', '#2848c8': 'Azul marino', '#6366f1': 'Índigo', '#8b5cf6': 'Morado',
+    '#a855f7': 'Violeta', '#c084fc': 'Lila', '#e8edf5': 'Blanco', '#94a3b8': 'Gris', '#e8b923': 'Dorado', '#ff6f61': 'Coral', '#3ee6b0': 'Menta', '#38bdf8': 'Celeste' };
+
+  const SETTINGS = {
+    radius: { label: 'Radio de esquinas', min: 0, max: 100, step: 10, unit: '%', words: ['corner radius', 'radius', 'corners', 'corner', 'rounded', 'roundness', 'radio de esquinas', 'radio', 'esquinas', 'redondez', 'bordes', 'redondeo'] },
+    dockSize: { label: 'Tamaño del dock', min: 40, max: 100, step: 10, unit: '%', words: ['dock size', 'bar size', 'size', 'taskbar size', 'tamano del dock', 'tamano de la barra', 'tamano', 'tamano dock', 'altura'] },
+    magnification: { label: 'Magnificación', min: 1, max: 3, step: 0.2, unit: '×', words: ['magnification', 'magnification size', 'magnify', 'zoom', 'lupa', 'magnificacion', 'ampliacion', 'aumento'] },
+    opacity: { label: 'Opacidad', min: 30, max: 100, step: 10, unit: '%', words: ['opacity', 'transparency', 'opacidad', 'transparencia'] },
+    volume: { label: 'Volumen', min: 0, max: 100, step: 10, unit: '%', system: true, words: ['volume', 'vol', 'volumen', 'sound', 'sonido'] },
+    accent: { label: 'Color de acento', color: true, words: ['accent colour', 'accent color', 'accent', 'colour', 'color', 'color de acento', 'acento'] },
+  };
+
+  function matchSettingName(text) {
+    const t = norm(text);
+    if (!t || /^(the )?(dock|barra|bar|taskbar)$/.test(t)) return null;
+    let best = null, bs = 0;
+    for (const [key, def] of Object.entries(SETTINGS)) {
+      for (const w of def.words) {
+        let sc = 0;
+        if (t === w) sc = 1;
+        else if (w.startsWith(t) && t.length >= 3) sc = 0.8 + t.length / w.length * 0.15;
+        else if (t.length >= 4 && lev(t, w) <= (w.length > 6 ? 2 : 1)) sc = 0.75;
+        if (sc > bs) { bs = sc; best = key; }
+      }
+    }
+    return bs >= 0.75 ? best : null;
+  }
+
+  const TOGGLES = {
+    wifi: { label: 'Wi-Fi', words: ['wifi', 'wi-fi', 'wi fi', 'wireless', 'red inalambrica'] },
+    bluetooth: { label: 'Bluetooth', words: ['bluetooth', 'bt'] },
+    airplane: { label: 'Modo avión', words: ['airplane', 'airplane mode', 'avion', 'modo avion', 'flight mode'] },
+    mute: { label: 'Silencio', words: ['mute', 'silence', 'silencio', 'silenciar', 'sound off'] },
+    mic: { label: 'Micrófono', words: ['mic', 'microphone', 'microfono', 'micro'] },
+    awake: { label: 'Mantener despierto', words: ['keep awake', 'awake', 'caffeine', 'no dormir', 'mantener despierto', 'despierto', 'cafeina'] },
+    desktopIcons: { label: 'Iconos del escritorio', words: ['desktop icons', 'icons', 'iconos', 'iconos del escritorio', 'escritorio'] },
+    darkMode: { label: 'Modo oscuro', words: ['dark mode', 'modo oscuro', 'dark theme', 'tema oscuro de windows'] },
+    dnd: { label: 'No molestar', words: ['do not disturb', 'dnd', 'no molestar', 'focus'] },
+    nightLight: { label: 'Luz nocturna', words: ['night light', 'luz nocturna', 'night mode', 'modo noche'] },
+    hotspot: { label: 'Zona con cobertura', words: ['hotspot', 'mobile hotspot', 'zona con cobertura', 'punto de acceso', 'compartir internet'] },
+  };
+
+  const WIDGETS = {
+    search: { label: 'Búsqueda', desc: 'Busca apps, archivos, ajustes y respuestas', words: ['search', 'busqueda', 'buscar'] },
+    toggles: { label: 'Interruptores rápidos', desc: 'Wi-Fi, Bluetooth y más en el dock', words: ['toggles', 'quick toggles', 'interruptores', 'switches'] },
+    volume: { label: 'Volumen', desc: 'Control de altavoces con arrastre y rueda', words: ['volume', 'volumen', 'audio'] },
+    apps: { label: 'Apps', desc: 'Tus apps con magnificación estilo Mac', words: ['apps', 'aplicaciones', 'dock apps'] },
+    clock: { label: 'Reloj', desc: 'Hora con segundos y fecha · abre el calendario', words: ['clock', 'reloj', 'hora'] },
+    system: { label: 'Rendimiento', desc: 'CPU y memoria en vivo', words: ['system', 'cpu', 'ram', 'memory', 'memoria', 'rendimiento', 'sistema', 'performance'] },
+    screentime: { label: 'Tiempo en pantalla', desc: 'Cuánto llevas hoy frente a la PC', words: ['screen time', 'tiempo en pantalla', 'screentime', 'uso'] },
+    weather: { label: 'Clima', desc: 'Temperatura y cielo de tu ciudad', words: ['weather', 'clima', 'tiempo', 'temperatura', 'forecast', 'pronostico'] },
+    media: { label: 'Reproduciendo', desc: 'Controla la música de cualquier app', words: ['media', 'music', 'musica', 'player', 'reproductor', 'now playing', 'spotify'] },
+    pomodoro: { label: 'Pomodoro', desc: 'Temporizador de enfoque 25:00', words: ['pomodoro', 'timer', 'temporizador', 'focus timer'] },
+    network: { label: 'Red', desc: 'Velocidad de bajada y subida', words: ['network', 'red', 'internet', 'speed', 'velocidad', 'net'] },
+    battery: { label: 'Batería', desc: 'Carga y estado de la batería', words: ['battery', 'bateria', 'pila', 'carga'] },
+    date: { label: 'Fecha', desc: 'Día y mes grandes', words: ['date', 'fecha', 'dia'] },
+    worldclock: { label: 'Reloj mundial', desc: 'La hora en otra ciudad', words: ['world clock', 'reloj mundial', 'otra ciudad', 'zona horaria'] },
+    disk: { label: 'Disco', desc: 'Espacio libre en tu disco', words: ['disk', 'disco', 'storage', 'almacenamiento', 'espacio'] },
+    notes: { label: 'Notas', desc: 'Una nota rápida siempre a mano', words: ['notes', 'notas', 'nota', 'note', 'apuntes'] },
+    calendar: { label: 'Próximo evento', desc: 'Tu siguiente evento del calendario', words: ['calendar', 'calendario', 'agenda', 'eventos', 'next event', 'proximo evento'] },
+    start: { label: 'Inicio', desc: 'Botón de Inicio de Windows', words: ['start', 'inicio', 'start menu', 'menu inicio'] },
+  };
+
+  function matchWord(text, dict) {
+    const t = norm(text);
+    let best = null, bs = 0;
+    for (const [key, def] of Object.entries(dict)) {
+      for (const w of def.words) {
+        let sc = 0;
+        if (t === w) sc = 1;
+        else if (t.length >= 3 && w.startsWith(t)) sc = 0.75 + (t.length / w.length) * 0.2;
+        else if (t.length >= 5 && lev(t, w) <= 1) sc = 0.72;
+        if (sc > bs) { bs = sc; best = key; }
+      }
+    }
+    return bs >= 0.72 ? { key: best, score: bs } : null;
+  }
+
+  // ---------- natural dates (for "evento mañana 5pm dentista") ----------
+  const WEEKDAYS = { sunday: 0, domingo: 0, monday: 1, lunes: 1, tuesday: 2, martes: 2, wednesday: 3, miercoles: 3, thursday: 4, jueves: 4, friday: 5, viernes: 5, saturday: 6, sabado: 6 };
+
+  function parseWhen(text, now) {
+    const base = now ? new Date(now) : new Date();
+    let s = ' ' + norm(text) + ' ';
+    let date = null, time = null;
+    const take = (re) => { const m = s.match(re); if (m) s = s.replace(m[0], ' '); return m; };
+    let m;
+    if ((m = take(/\s(pasado manana|day after tomorrow)\s/))) date = addDays(base, 2);
+    else if ((m = take(/\s(manana|tomorrow)\s/))) date = addDays(base, 1);
+    else if ((m = take(/\s(hoy|today|tonight|esta noche)\s/))) { date = addDays(base, 0); if (/noche|tonight/.test(m[1])) time = '20:00'; }
+    else if ((m = take(/\s(?:el |next |on |este |proximo )?(domingo|lunes|martes|miercoles|jueves|viernes|sabado|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s/))) {
+      const wd = WEEKDAYS[m[1]];
+      let diff = (wd - base.getDay() + 7) % 7; if (diff === 0) diff = 7;
+      date = addDays(base, diff);
+    } else if ((m = take(/\s(?:el )?(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\s/))) {
+      const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : base.getFullYear();
+      date = new Date(y, +m[2] - 1, +m[1]);
+      if (!m[3] && date < startOfDay(base)) date.setFullYear(y + 1);
+    } else if ((m = take(/\s(?:en |in )(\d+)\s*(dias|days|dia|day)\s/))) date = addDays(base, +m[1]);
+    if ((m = take(/\s(?:a las |at |@ ?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)\s/))) {
+      let h = +m[1] % 12; if (/p/.test(m[3])) h += 12;
+      time = `${String(h).padStart(2, '0')}:${m[2] || '00'}`;
+    } else if ((m = take(/\s(?:a las |at |@ ?)(\d{1,2})(?::(\d{2}))?\s/)) || (m = take(/\s(\d{1,2}):(\d{2})\s/))) {
+      time = `${String(+m[1] % 24).padStart(2, '0')}:${m[2] || '00'}`;
+    }
+    if (!date && !time) return null;
+    if (!date) date = addDays(base, 0);
+    return { date: ymd(date), time, rest: s.replace(/\s+/g, ' ').trim() };
+  }
+  function addDays(d, n) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
+  function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+  function ymd(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+  // ---------- intent engine ----------
+  // Returns { answer?, actions: [...] } where each action is a plain object the renderer can execute.
+  // ctx: { settings, toggles: {id: bool}, volume }
+  function interpret(query, ctx = {}) {
+    const raw = String(query || '').trim();
+    const q = norm(raw).replace(/[¿?¡!.]+$/g, '').replace(/^[¿¡]/, '');
+    const out = { answer: null, actions: [] };
+    if (!q) return out;
+    const S = ctx.settings || {};
+    const push = (a) => { if (!out.actions.some((b) => b.key === a.key)) out.actions.push(a); };
+    const setAct = (key, value, verb) => {
+      const def = SETTINGS[key];
+      let v = value;
+      if (def.color) {
+        const name = COLOR_NAME_ES[v] || v.toUpperCase();
+        return { key: `set:${key}:${v}`, type: 'setting', setting: key, value: v, icon: 'spark', title: `${verb || 'Cambiar'} ${def.label.toLowerCase()} a ${name}`, sub: 'Acción · ajuste del dock', done: `${def.label}: ${name}`, primary: 'Aplicar', swatch: v };
+      }
+      v = clamp(Math.round(v / (def.unit === '×' ? 0.1 : 1)) * (def.unit === '×' ? 0.1 : 1), def.min, def.max);
+      v = def.unit === '×' ? Math.round(v * 10) / 10 : Math.round(v);
+      const shown = def.unit === '×' ? `${fmtNum(v, 1)} ×` : `${v}%`;
+      return { key: `set:${key}:${v}`, type: def.system ? 'volume' : 'setting', setting: key, value: v, icon: 'spark', title: `Poner ${def.label.toLowerCase()} en ${shown}`, sub: def.system ? 'Acción · sistema' : 'Acción · ajuste del dock', done: `${def.label} ${shown}`, primary: 'Aplicar' };
+    };
+    const stepAct = (key, dir) => {
+      const def = SETTINGS[key];
+      const cur = key === 'volume' ? (ctx.volume ?? 50) : (S[key] ?? def.min);
+      const a = setAct(key, cur + dir * def.step);
+      a.key = `step:${key}:${dir}`;
+      a.title = `${dir > 0 ? 'Subir' : 'Bajar'} ${def.label.toLowerCase()}`;
+      return a;
+    };
+
+    // 1. Math
+    if (looksLikeMath(raw)) {
+      const v = evalMath(raw);
+      if (v !== null) out.answer = { type: 'math', value: v, text: fmtNum(v), sub: raw.replace(/\s+/g, ''), icon: 'calc', copy: String(parseFloat(v.toPrecision(12))) };
+    }
+
+    // 2. Conversions
+    const conv = parseConversion(raw);
+    if (conv) {
+      if (conv.kind === 'unit') out.answer = { type: 'unit', value: conv.result, text: `${fmtNum(conv.result, 4)} ${conv.to}`, sub: `${fmtNum(conv.amount)} ${conv.from} = ${fmtNum(conv.result, 6)} ${conv.to}`, icon: 'ruler', copy: fmtNum(conv.result, 6) };
+      else out.answer = { type: 'currency', pending: true, amount: conv.amount, from: conv.from, to: conv.to, icon: 'money' };
+    }
+
+    // 3. Time zones
+    const tq = parseTimeQuery(raw);
+    if (tq) {
+      const t = timeIn(tq.tz, ctx.now, S.clock24 ? false : true);
+      out.answer = { type: 'time', text: t.time, sub: `${tq.city} · ${t.day} · ${t.rel}`, icon: 'clock', copy: t.time, tz: tq.tz, city: tq.city };
+    }
+
+    // 4. Settings & system commands
+    const num = (() => { const m = q.match(/(-?\d+(?:[.,]\d+)?)\s*(%|x|×)?/); return m ? { v: parseFloat(m[1].replace(',', '.')), suf: m[2] } : null; })();
+    const textNoNum = q.replace(/(-?\d+(?:[.,]\d+)?)\s*(%|x|×)?/g, ' ').replace(/\b(set|to|al|a|en|poner|pon|ponlo|ponla|cambia|cambiar|change|make|it|the|el|la|del|de|hazlo|hazla|haz|que|sea|mas|more|bit|un|poco)\b/g, ' ').replace(/\s+/g, ' ').trim();
+
+    // colors: "make it pink", "ponlo rosa", "accent blue", "#ff00aa"
+    const hex = q.match(/#([0-9a-f]{6}|[0-9a-f]{3})\b/);
+    const colorWord = q.split(' ').map((w) => w.replace(/[^a-z]/g, '')).find((w) => COLORS[w]);
+    if (hex || colorWord) {
+      let h = hex ? '#' + hex[1] : COLORS[colorWord];
+      if (h.length === 4) h = '#' + h.slice(1).split('').map((c) => c + c).join('');
+      const a = setAct('accent', h);
+      a.title = `Color de acento: ${COLOR_NAME_ES[h] || h.toUpperCase()}`;
+      push(a);
+    }
+
+    // explicit setting + number: "corner radius 100", "dock size 70", "magnification 3x", "volume 30"
+    let settingKey = matchSettingName(textNoNum) || matchSettingName(q.replace(/[\d.,%x×]+/g, '').trim());
+    if (!settingKey && textNoNum) {
+      // try each word / pair of words
+      const ws = textNoNum.split(' ');
+      for (let i = 0; i < ws.length && !settingKey; i++) {
+        settingKey = matchSettingName(ws.slice(i, i + 2).join(' ')) || matchSettingName(ws[i]);
+      }
+    }
+    if (settingKey === 'accent' && !hex && !colorWord) settingKey = 'accent';
+    const up = /\b(raise|increase|bigger|larger|more|up|sube|subir|aumenta|aumentar|mas grande|agranda|mayor)\b/.test(q);
+    const down = /\b(lower|decrease|smaller|less|down|baja|bajar|reduce|reducir|disminuye|mas pequeno|achica|menor|menos)\b/.test(q);
+    if (settingKey && settingKey !== 'accent') {
+      const def = SETTINGS[settingKey];
+      if (num) {
+        let v = num.v;
+        if (settingKey === 'magnification' && v > 3 && v <= 300) v = v / 100; // "150%" -> 1.5x
+        push(setAct(settingKey, v));
+      }
+      if (up && !num) push(stepAct(settingKey, +1));
+      if (down && !num) push(stepAct(settingKey, -1));
+      if (!num) { push(stepAct(settingKey, +1)); push(stepAct(settingKey, -1)); }
+      if (settingKey === 'dockSize' && num) {
+        const mag = clamp(S.magnification || 1.6, 1, 3);
+        push({ ...setAct('magnification', num.v > 3 ? 3 : mag), key: 'set:magnification:hint' });
+      }
+      if (!def.system) push({ key: `open:${settingKey}`, type: 'openSettings', section: 'appearance', focus: settingKey, icon: 'gear', title: def.label, sub: `Ajustes · dock · ahora ${settingKey === 'magnification' ? fmtNum(S[settingKey] ?? 1, 1) + ' ×' : (S[settingKey] ?? '') + '%'}`, primary: 'Abrir' });
+    } else if (settingKey === 'accent' && !hex && !colorWord) {
+      for (const c of ['#3d8bff', '#ff3d7f', '#22c55e', '#8b5cf6', '#ff8a1f']) push(setAct('accent', c));
+    }
+
+    // size shortcuts without a setting name
+    if (!settingKey) {
+      if (/^(bigger|larger|mas grande|agrandar|agranda)( dock| barra)?$/.test(q)) push(stepAct('dockSize', 1));
+      if (/^(smaller|mas pequeno|mas chico|achicar|achica)( dock| barra)?$/.test(q)) push(stepAct('dockSize', -1));
+      if (/^(rounder|mas redondo|redondo|round|pill|pildora)$/.test(q)) push(setAct('radius', 100));
+      if (/^(square|cuadrado|recto|sharp|sin esquinas)$/.test(q)) push(setAct('radius', 0));
+    }
+
+    // dock theme & position
+    if (/\b(light|claro|clara)\b/.test(q) && /\b(theme|tema|dock|barra|mode|modo)\b/.test(q) && !/windows/.test(q))
+      push({ key: 'theme:light', type: 'setting', setting: 'theme', value: 'light', icon: 'sun', title: 'Tema claro del dock', sub: 'Acción · apariencia', done: 'Tema claro', primary: 'Aplicar' });
+    if (/\b(dark|oscuro|oscura)\b/.test(q) && /\b(theme|tema|dock|barra)\b/.test(q))
+      push({ key: 'theme:dark', type: 'setting', setting: 'theme', value: 'dark', icon: 'moon', title: 'Tema oscuro del dock', sub: 'Acción · apariencia', done: 'Tema oscuro', primary: 'Aplicar' });
+    if (/\b(top|arriba)\b/.test(q) && /\b(dock|barra|bar|move|mueve|mover|pon|position|posicion)\b/.test(q))
+      push({ key: 'pos:top', type: 'setting', setting: 'position', value: 'top', icon: 'up', title: 'Mover el dock arriba', sub: 'Acción · posición', done: 'Dock arriba', primary: 'Aplicar' });
+    if (/\b(bottom|abajo)\b/.test(q) && /\b(dock|barra|bar|move|mueve|mover|pon|position|posicion)\b/.test(q))
+      push({ key: 'pos:bottom', type: 'setting', setting: 'position', value: 'bottom', icon: 'down', title: 'Mover el dock abajo', sub: 'Acción · posición', done: 'Dock abajo', primary: 'Aplicar' });
+    if (/\b(seconds|segundos)\b/.test(q) && !/\d/.test(q)) {
+      const on = !/\b(off|hide|sin|quita|oculta|no)\b/.test(q);
+      push({ key: 'sec', type: 'setting', setting: 'showSeconds', value: on, icon: 'clock', title: on ? 'Mostrar segundos en el reloj' : 'Ocultar segundos del reloj', sub: 'Acción · reloj', done: on ? 'Segundos visibles' : 'Segundos ocultos', primary: 'Aplicar' });
+    }
+    if (/\b(24h|24 h|24 horas|24 hours|military)\b/.test(q)) push({ key: 'c24', type: 'setting', setting: 'clock24', value: true, icon: 'clock', title: 'Reloj de 24 horas', sub: 'Acción · reloj', done: 'Reloj 24 h', primary: 'Aplicar' });
+    if (/\b(12h|12 h|12 horas|am pm|am\/pm)\b/.test(q)) push({ key: 'c12', type: 'setting', setting: 'clock24', value: false, icon: 'clock', title: 'Reloj de 12 horas', sub: 'Acción · reloj', done: 'Reloj 12 h', primary: 'Aplicar' });
+    if (/^(reset|restablecer|restaurar|valores por defecto|default settings|reset dock|reiniciar ajustes)$/.test(q))
+      push({ key: 'reset', type: 'reset', icon: 'undo', title: 'Restablecer el aspecto del dock', sub: 'Acción · vuelve a los valores de fábrica', done: 'Aspecto restablecido', primary: 'Restablecer' });
+
+    // toggles: "wifi off", "apaga el bluetooth", "mute", "keep awake"
+    const offWord = /\b(off|disable|apaga|apagar|desactiva|desactivar|quita|quitar|sin|stop|deten)\b/.test(q);
+    const onWord = /\b(on|enable|enciende|encender|prende|prender|activa|activar|pon|start)\b/.test(q);
+    const tw = textNoNum.replace(/\b(off|on|disable|enable|apaga|apagar|enciende|encender|prende|prender|activa|activar|desactiva|desactivar|turn|el|la|los|las)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const tg = matchWord(tw || q, TOGGLES);
+    if (tg && (tg.score >= 0.9 || offWord || onWord)) {
+      const cur = ctx.toggles ? ctx.toggles[tg.key] : undefined;
+      let target = offWord ? false : onWord ? true : !(cur ?? false);
+      if (tg.key === 'mute' && /\b(unmute|desilenciar|con sonido)\b/.test(q)) target = false;
+      const def = TOGGLES[tg.key];
+      push({ key: `tog:${tg.key}`, type: 'toggle', toggle: tg.key, value: target, icon: 'toggle', title: `${target ? 'Activar' : 'Desactivar'} ${def.label}`, sub: `Interruptor rápido · ahora ${cur === undefined ? '—' : cur ? 'activado' : 'desactivado'}`, done: `${def.label}: ${target ? 'activado' : 'desactivado'}`, primary: target ? 'Activar' : 'Desactivar' });
+    }
+    if (/^(unmute|desilenciar|quitar silencio)$/.test(q)) push({ key: 'tog:mute', type: 'toggle', toggle: 'mute', value: false, icon: 'toggle', title: 'Quitar silencio', sub: 'Sistema · audio', done: 'Sonido activado', primary: 'Aplicar' });
+
+    // media
+    const media = [
+      [/^(play|reproducir|reproduce|resume|continuar|play music|pon musica)$/, 'play', 'Reproducir'],
+      [/^(pause|pausa|pausar|stop music|deten la musica|para la musica)$/, 'pause', 'Pausar'],
+      [/^(play\/pause|play pause|playpause)$/, 'toggle', 'Reproducir / pausar'],
+      [/^(next|siguiente|next song|siguiente cancion|skip|salta|saltar)$/, 'next', 'Siguiente canción'],
+      [/^(previous|prev|anterior|cancion anterior|previous song|back)$/, 'prev', 'Canción anterior'],
+    ];
+    for (const [re, cmd, title] of media) if (re.test(q)) push({ key: `media:${cmd}`, type: 'media', cmd, icon: 'music', title, sub: 'Multimedia · la app que esté sonando', done: title, primary: 'Ejecutar' });
+
+    // widgets: "weather", "add weather widget", "quita el clima"
+    const wAdd = /\b(add|agrega|agregar|anade|anadir|pon|show|muestra|mostrar)\b/.test(q);
+    const wRem = /\b(remove|quita|quitar|elimina|eliminar|hide|oculta|ocultar)\b/.test(q);
+    const ww = q.replace(/\b(add|agrega|agregar|anade|anadir|pon|show|muestra|mostrar|remove|quita|quitar|elimina|eliminar|hide|oculta|ocultar|widget|widgets|el|la|al|del|dock|to|the|from|a|de)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const wm = ww ? matchWord(ww, WIDGETS) : null;
+    if (wm) out.widget = wm.key;
+    if (wm && (wm.score >= 0.8 || wAdd || wRem || /widget/.test(q))) {
+      const on = (S.widgets || []).includes(wm.key);
+      if (!wRem && !on) push({ key: `w:add:${wm.key}`, type: 'widget', widget: wm.key, value: true, icon: 'widget', title: `Agregar ${WIDGETS[wm.key].label} al dock`, sub: `Widget · ${WIDGETS[wm.key].desc}`, done: `${WIDGETS[wm.key].label} en el dock`, primary: 'Agregar al dock' });
+      if (on && !wAdd) push({ key: `w:rem:${wm.key}`, soft: !wRem, type: 'widget', widget: wm.key, value: false, icon: 'widget', title: `Quitar ${WIDGETS[wm.key].label} del dock`, sub: 'Widget · en tu dock', done: `${WIDGETS[wm.key].label} quitado`, primary: 'Quitar' });
+      if (wm.key === 'weather') push({ key: 'panel:weather', type: 'panel', panel: 'weather', icon: 'cloud', title: 'Ver el pronóstico del clima', sub: 'Acción · tarjeta del dock', primary: 'Abrir' });
+      if (wm.key === 'calendar') push({ key: 'panel:calendar', type: 'panel', panel: 'calendar', icon: 'calendar', title: 'Abrir el calendario', sub: 'Acción · agenda', primary: 'Abrir' });
+      if (wm.key === 'notes') push({ key: 'panel:notes', type: 'panel', panel: 'notes', icon: 'note', title: 'Abrir notas', sub: 'Acción · notas rápidas', primary: 'Abrir' });
+      if (wm.key === 'system') push({ key: 'panel:system', type: 'panel', panel: 'system', icon: 'chip', title: 'Ver rendimiento del sistema', sub: 'Acción · CPU, memoria, red, disco', primary: 'Abrir' });
+      if (wm.key === 'screentime') push({ key: 'panel:screentime', type: 'panel', panel: 'screentime', icon: 'hourglass', title: 'Ver tiempo en pantalla', sub: 'Acción · hoy y últimos 7 días', primary: 'Abrir' });
+    }
+
+    // timers: "timer 5", "temporizador 10 min", "pomodoro"
+    let m;
+    if ((m = q.match(/^(?:timer|temporizador|alarma en|alarm in|cuenta regresiva|countdown)\s*(?:de |for |of )?(\d+(?:[.,]\d+)?)\s*(s|sec|seg|segundos|seconds|m|min|mins|minutos|minutes|h|hr|hora|horas|hours)?$/))) {
+      const n = parseFloat(m[1].replace(',', '.'));
+      const u = m[2] || 'min';
+      const secs = Math.round(/^s/.test(u) ? n : /^h/.test(u) ? n * 3600 : n * 60);
+      const lbl = secs % 60 === 0 ? (secs >= 3600 && secs % 3600 === 0 ? `${secs / 3600} h` : `${secs / 60} min`) : `${secs} s`;
+      push({ key: `timer:${secs}`, type: 'timer', seconds: secs, icon: 'timer', title: `Temporizador de ${lbl}`, sub: 'Acción · te aviso al terminar', done: `Temporizador ${lbl}`, primary: 'Iniciar' });
+    } else if (/^(pomodoro|focus|enfoque|concentracion)$/.test(q)) {
+      push({ key: 'timer:1500', type: 'timer', seconds: 1500, pomodoro: true, icon: 'timer', title: 'Pomodoro de 25 min', sub: 'Acción · enfoque sin distracciones', done: 'Pomodoro 25:00', primary: 'Iniciar' });
+    }
+
+    // notes: "nota comprar leche", "note call mom"
+    if ((m = raw.match(/^(?:nota|note|apunta|anota|recuerda|remember)[:\s]+(.{2,})$/i))) {
+      push({ key: 'note', type: 'note', text: m[1].trim(), icon: 'note', title: `Guardar nota: «${m[1].trim()}»`, sub: 'Acción · notas rápidas', done: 'Nota guardada', primary: 'Guardar' });
+    }
+
+    // events: "evento mañana 5pm dentista", "meeting friday 3pm with Ana"
+    if ((m = raw.match(/^(?:evento|event|cita|reunion|reunión|meeting|recordatorio|reminder|agenda|agendar)[:\s]+(.+)$/i))) {
+      const when = parseWhen(m[1], ctx.now);
+      if (when) {
+        const title = when.rest ? when.rest.charAt(0).toUpperCase() + when.rest.slice(1) : (norm(raw).split(' ')[0] === 'cita' ? 'Cita' : 'Evento');
+        const d = new Date(when.date + 'T12:00:00');
+        const dayTxt = new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }).format(d);
+        push({ key: 'event', type: 'event', event: { date: when.date, time: when.time, title }, icon: 'calendar', title: `Agendar «${title}»`, sub: `Calendario · ${dayTxt}${when.time ? ' · ' + when.time : ''}`, done: 'Evento agendado', primary: 'Agendar' });
+      }
+    }
+
+    // system commands
+    const sys = [
+      [/^(lock|lock screen|bloquear|bloquea|bloquear pantalla|bloquear pc)$/, 'lock', 'Bloquear la PC', 'lock'],
+      [/^(screenshot|captura|captura de pantalla|recorte|snip)$/, 'screenshot', 'Captura de pantalla', 'camera'],
+      [/^(settings|ajustes|configuracion|preferencias|preferences|surfbar settings|ajustes de surfbar)$/, 'surfSettings', 'Ajustes de SurfBar', 'gear'],
+      [/^(windows settings|configuracion de windows|ajustes de windows|panel de control)$/, 'winSettings', 'Configuración de Windows', 'gear'],
+      [/^(trash|recycle bin|papelera|papelera de reciclaje)$/, 'trash', 'Abrir la papelera', 'trash'],
+      [/^(downloads|descargas)$/, 'downloads', 'Abrir Descargas', 'folder'],
+      [/^(documents|documentos)$/, 'documents', 'Abrir Documentos', 'folder'],
+      [/^(desktop|escritorio)$/, 'desktop', 'Abrir Escritorio', 'folder'],
+      [/^(task manager|administrador de tareas)$/, 'taskmgr', 'Administrador de tareas', 'chip'],
+      [/^(show desktop|mostrar escritorio|minimizar todo|minimize all)$/, 'showDesktop', 'Mostrar el escritorio', 'desktop'],
+      [/^(calendar|calendario|agenda)$/, 'calendar', 'Abrir el calendario', 'calendar'],
+      [/^(toggles|quick toggles|interruptores)$/, 'toggles', 'Interruptores rápidos', 'toggle'],
+      [/^(empty trash|vaciar papelera|vacia la papelera)$/, 'emptyTrash', 'Vaciar la papelera', 'trash'],
+      [/^(quit surfbar|salir de surfbar|cerrar surfbar)$/, 'quit', 'Salir de SurfBar', 'power'],
+      [/^(restart surfbar|reiniciar surfbar)$/, 'restart', 'Reiniciar SurfBar', 'undo'],
+    ];
+    for (const [re, cmd, title, icon] of sys) if (re.test(q)) push({ key: `sys:${cmd}`, type: 'system', cmd, icon, title, sub: 'Sistema', primary: 'Ejecutar', done: title });
+
+    // Direct commands beat "add widget" suggestions (stable sort).
+    const rank = (a) => (a.soft ? 2 : a.type === 'widget' || a.type === 'panel' ? 1 : 0);
+    out.actions = out.actions.map((a, i) => [a, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map((x) => x[0]);
+    return out;
+  }
+
+  // Suggestions for the empty state (matches the video's "Try" chips).
+  const TRY = ['12*8.5', '100 usd a eur', 'hora en tokio', 'clima', 'bloc de notas', 'radio de esquinas', 'volumen 30', 'ponlo rosa', 'temporizador 5', 'evento mañana 5pm dentista'];
+
+  return {
+    norm, clamp, fuzzy, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
+    parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
+    SETTINGS, TOGGLES, WIDGETS, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd,
+  };
+});

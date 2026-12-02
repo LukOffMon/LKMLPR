@@ -1,0 +1,106 @@
+// Settings + data persistence (atomic JSON writes, validated on load).
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULTS = Object.freeze({
+  accent: '#3d8bff',
+  radius: 60,
+  dockSize: 80,
+  magnification: 1.8,
+  opacity: 82,
+  theme: 'dark',
+  position: 'bottom',
+  showSeconds: true,
+  clock24: false,
+  widgets: ['search', 'toggles', 'volume', 'start', 'apps', 'clock', 'system', 'screentime', 'weather', 'media'],
+  dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'],
+  pinned: [],
+  pinnedSeeded: false,
+  city: { name: 'Ciudad de México', lat: 19.4326, lon: -99.1332 },
+  units: 'c',
+  worldCity: 'tokio',
+  hotkey: 'Alt+Space',
+  hideTaskbar: false,
+  launchAtLogin: true,
+  autoHideFullscreen: true,
+  showRunning: true,
+  searchEngine: 'google',
+  recent: [],
+  firstRun: true,
+});
+
+const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
+
+const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+
+function sanitize(s) {
+  const o = { ...DEFAULTS, ...(s && typeof s === 'object' ? s : {}) };
+  o.accent = /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent.toLowerCase() : DEFAULTS.accent;
+  o.radius = num(o.radius, 0, 100, DEFAULTS.radius);
+  o.dockSize = num(o.dockSize, 40, 100, DEFAULTS.dockSize);
+  o.magnification = num(o.magnification, 1, 3, DEFAULTS.magnification);
+  o.opacity = num(o.opacity, 30, 100, DEFAULTS.opacity);
+  o.theme = ['dark', 'light'].includes(o.theme) ? o.theme : 'dark';
+  o.position = ['bottom', 'top'].includes(o.position) ? o.position : 'bottom';
+  o.units = o.units === 'f' ? 'f' : 'c';
+  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun']) o[k] = !!o[k];
+  o.widgets = Array.isArray(o.widgets) ? [...new Set(o.widgets.filter((w) => typeof w === 'string'))] : DEFAULTS.widgets.slice();
+  o.dockToggles = Array.isArray(o.dockToggles) ? [...new Set(o.dockToggles.filter((w) => typeof w === 'string'))].slice(0, 8) : DEFAULTS.dockToggles.slice();
+  o.pinned = Array.isArray(o.pinned) ? o.pinned.filter((p) => p && typeof p.name === 'string' && (p.lnk || p.appId || p.target)).slice(0, 40) : [];
+  o.recent = Array.isArray(o.recent) ? o.recent.filter((r) => typeof r === 'string').slice(0, 8) : [];
+  if (!o.city || typeof o.city.lat !== 'number' || typeof o.city.lon !== 'number') o.city = { ...DEFAULTS.city };
+  o.hotkey = typeof o.hotkey === 'string' && o.hotkey.length < 40 ? o.hotkey : DEFAULTS.hotkey;
+  o.searchEngine = ['google', 'bing', 'duckduckgo'].includes(o.searchEngine) ? o.searchEngine : 'google';
+  return o;
+}
+
+class JsonFile {
+  constructor(file, fallback) {
+    this.file = file;
+    this.fallback = fallback;
+    this.data = fallback();
+    try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first run or corrupt: defaults */ }
+    this.timer = null;
+  }
+  save(now) {
+    clearTimeout(this.timer);
+    const write = () => {
+      try {
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        const tmp = this.file + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify(this.data, null, 1));
+        fs.renameSync(tmp, this.file);
+      } catch (e) { console.error('save failed', this.file, e.message); }
+    };
+    if (now) write(); else this.timer = setTimeout(write, 400);
+  }
+}
+
+function createStore(dir) {
+  const settingsFile = new JsonFile(path.join(dir, 'settings.json'), () => ({}));
+  settingsFile.data = sanitize(settingsFile.data);
+  const dataFile = new JsonFile(path.join(dir, 'data.json'), () => ({}));
+  const d = dataFile.data;
+  d.events = Array.isArray(d.events) ? d.events : [];
+  d.notes = typeof d.notes === 'string' ? d.notes : '';
+  d.screen = d.screen && typeof d.screen === 'object' ? d.screen : {};
+  d.taskbar = d.taskbar && typeof d.taskbar === 'object' ? d.taskbar : null;
+  return {
+    get settings() { return settingsFile.data; },
+    setSettings(patch) {
+      settingsFile.data = sanitize({ ...settingsFile.data, ...patch });
+      settingsFile.save();
+      return settingsFile.data;
+    },
+    resetAppearance() {
+      const p = {}; for (const k of APPEARANCE_KEYS) p[k] = DEFAULTS[k];
+      return this.setSettings(p);
+    },
+    data: dataFile.data,
+    saveData(now) { dataFile.save(now); },
+    flush() { settingsFile.save(true); dataFile.save(true); },
+  };
+}
+
+module.exports = { createStore, sanitize, DEFAULTS };

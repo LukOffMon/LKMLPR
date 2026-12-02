@@ -1,0 +1,57 @@
+// UI walkthrough of the renderer in demo mode (no Electron needed).
+// Usage: node scripts/ui-test.js <outDir>   -> screenshots + exits 1 on any page error.
+const { chromium } = require('playwright');
+const path = require('path');
+const fs = require('fs');
+
+const OUT = path.resolve(process.argv[2] || 'ui-shots');
+fs.mkdirSync(OUT, { recursive: true });
+const page = path.resolve(__dirname, '../src/renderer/index.html');
+
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1600, height: 760 } });
+  const errs = [];
+  p.on('pageerror', (e) => errs.push('pageerror ' + e.message));
+  p.on('console', (m) => { if (m.type() === 'error') errs.push('console ' + m.text()); });
+  const shot = (name, clip) => p.screenshot({ path: path.join(OUT, name + '.png'), clip });
+  await p.goto('file://' + page + '?reset');
+  await p.addStyleTag({ content: 'html{background:radial-gradient(120% 90% at 30% 20%,#2a5bff 0%,#0b1a6b 45%,#050816 100%)!important}' });
+  await p.waitForFunction(() => window.__surfReady);
+  await p.waitForTimeout(1200);
+  await shot('01-dock');
+
+  const apps = await p.locator('.seg.apps').boundingBox();
+  await p.mouse.move(apps.x + apps.width * 0.45, apps.y + apps.height / 2);
+  await p.waitForTimeout(300);
+  await shot('02-mag', { x: 300, y: 560, width: 1000, height: 200 });
+  await p.mouse.move(10, 10);
+
+  await p.click('.seg.search');
+  await p.waitForTimeout(500);
+  await shot('03-empty');
+  const queries = [['make it pink', '04-pink'], ['corner radius 100', '05-radius'], ['vsc', '06-app'], ['holiday', '07-files'], ['12*8.5', '08-math'],
+    ['100 usd to eur', '09-currency'], ['time in tokyo', '10-time'], ['weather', '11-widget'], ['evento mañana 5pm dentista', '12-event']];
+  for (const [q, name] of queries) {
+    await p.fill('.search input', q);
+    await p.waitForTimeout(450);
+    await shot(name);
+    if (name === '04-pink' || name === '05-radius') { await p.keyboard.press('Enter'); await p.waitForTimeout(600); await shot(name + '-applied'); }
+  }
+  await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  for (const [sel, name] of [['.tg.more', '13-toggles'], ['.seg.clock', '14-calendar'], ['.seg.system', '15-system'], ['.seg.screentime', '16-screen'], ['.seg.weather', '17-weather'], ['.seg.media .info', '18-media']]) {
+    await p.click(sel); await p.waitForTimeout(700);
+    await shot(name);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(250);
+  }
+  await p.evaluate(() => SurfUI.openPanel('settings', null, { tab: 'appearance' })); await p.waitForTimeout(600);
+  await shot('19-settings');
+  for (const t of ['Widgets', 'Apps del dock', 'Sistema', 'Acerca de']) { await p.click(`.tabs button:has-text("${t}")`); await p.waitForTimeout(400); await shot('20-' + t.replace(/\s/g, '')); }
+  await p.evaluate(() => SurfUI.closePanel());
+  await p.evaluate(() => SurfUI.setSettings({ theme: 'light', position: 'top', dockSize: 60, widgets: ['search', 'start', 'apps', 'pomodoro', 'network', 'battery', 'date', 'worldclock', 'disk', 'notes', 'calendar', 'clock'] }));
+  await p.waitForTimeout(900);
+  await shot('21-light-top');
+  await b.close();
+  if (errs.length) { console.error(errs.join('\n')); process.exit(1); }
+  console.log('UI OK ->', OUT);
+})().catch((e) => { console.error(e); process.exit(1); });

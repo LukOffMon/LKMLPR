@@ -1,0 +1,136 @@
+// Platform bridge. On Windows it drives helper.ps1 (Core Audio, radios, windows, shell icons).
+// Elsewhere it degrades gracefully so the UI still runs (used for development and tests).
+'use strict';
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+const isWin = process.platform === 'win32';
+
+function helperPath() {
+  // Inside the packaged app, PowerShell can't read from app.asar: use the unpacked copy.
+  return path.join(__dirname, 'helper.ps1').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
+}
+
+class WinHelper {
+  constructor() { this.seq = 0; this.pending = new Map(); this.proc = null; this.ready = null; this.buf = ''; this.restarts = 0; }
+
+  start() {
+    if (this.ready) return this.ready;
+    this.ready = new Promise((resolve, reject) => {
+      const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const proc = spawn(fs.existsSync(ps) ? ps : 'powershell.exe',
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helperPath()],
+        { windowsHide: true, env: { ...process.env, SURFBAR_PID: String(process.pid) }, stdio: ['pipe', 'pipe', 'pipe'] });
+      this.proc = proc;
+      let started = false;
+      const timer = setTimeout(() => { if (!started) reject(new Error('helper timeout')); }, 30000);
+      proc.stdout.setEncoding('utf8');
+      proc.stdout.on('data', (chunk) => {
+        this.buf += chunk;
+        let i;
+        while ((i = this.buf.indexOf('\n')) >= 0) {
+          const line = this.buf.slice(0, i).trim();
+          this.buf = this.buf.slice(i + 1);
+          if (!line) continue;
+          let msg; try { msg = JSON.parse(line); } catch { continue; }
+          if (msg.ready) { started = true; clearTimeout(timer); resolve(); continue; }
+          const p = this.pending.get(msg.id);
+          if (!p) continue;
+          this.pending.delete(msg.id); clearTimeout(p.timer);
+          msg.ok ? p.resolve(msg.data) : p.reject(new Error(msg.error || 'helper error'));
+        }
+      });
+      proc.stderr.on('data', (d) => { this.lastErr = String(d).slice(-2000); });
+      proc.on('exit', () => {
+        clearTimeout(timer);
+        for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('helper exited')); }
+        this.pending.clear(); this.proc = null; this.ready = null;
+        if (!started) reject(new Error('helper failed to start: ' + (this.lastErr || '')));
+      });
+    });
+    return this.ready;
+  }
+
+  async call(cmd, args = {}, timeoutMs = 8000) {
+    if (!this.proc) {
+      if (this.restarts++ > 20) throw new Error('helper unavailable');
+      await this.start();
+    } else await this.ready;
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`helper timeout: ${cmd}`)); }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      this.proc.stdin.write(JSON.stringify({ id, cmd, args }) + '\n');
+    });
+  }
+
+  stop() { try { this.proc && this.proc.kill(); } catch { /* already gone */ } }
+}
+
+// ---- generic (non-Windows) fallbacks ----
+function linuxApps() {
+  const dirs = ['/usr/share/applications', path.join(os.homedir(), '.local/share/applications')];
+  const out = [];
+  for (const d of dirs) {
+    let files = []; try { files = fs.readdirSync(d); } catch { continue; }
+    for (const f of files) {
+      if (!f.endsWith('.desktop')) continue;
+      try {
+        const t = fs.readFileSync(path.join(d, f), 'utf8');
+        if (/^NoDisplay=true/m.test(t)) continue;
+        const name = (t.match(/^Name=(.+)$/m) || [])[1];
+        const exec = (t.match(/^Exec=(.+)$/m) || [])[1];
+        if (name && exec) out.push({ name, appId: '', lnk: path.join(d, f), target: exec.split(' ')[0] });
+      } catch { /* unreadable */ }
+    }
+  }
+  return out;
+}
+
+function createPlatform() {
+  const helper = isWin ? new WinHelper() : null;
+  let fakeVolume = 62, fakeMuted = false;
+  const call = (cmd, args, t) => helper.call(cmd, args, t);
+  let lastNet = null;
+  function linuxNet() {
+    try {
+      const lines = fs.readFileSync('/proc/net/dev', 'utf8').split('\n').slice(2);
+      let rx = 0, tx = 0;
+      for (const l of lines) { const p = l.trim().split(/[:\s]+/); if (p.length > 9 && p[0] !== 'lo') { rx += +p[1]; tx += +p[9]; } }
+      return { rx, tx };
+    } catch { return { rx: 0, tx: 0 }; }
+  }
+  return {
+    isWin,
+    helper,
+    async start() { if (helper) await helper.start(); },
+    stop() { helper && helper.stop(); },
+    async tick(opts) {
+      if (helper) return call('tick', opts || {}, 6000);
+      return { windows: [], fullscreen: false, volume: fakeVolume, muted: fakeMuted, net: linuxNet() };
+    },
+    async apps() { return helper ? (await call('apps', {}, 60000)) || [] : linuxApps(); },
+    async icon(p, size = 96, flags = 0) { return helper ? call('icon', { path: p, size, flags }, 8000) : null; },
+    async focus(hwnd, toggle) { return helper ? call('focus', { hwnd, toggle }) : 'unsupported'; },
+    async closeWindow(hwnd) { return helper ? call('close', { hwnd }) : false; },
+    async key(name) { return helper ? call('key', { name }) : false; },
+    async setVolume(v) { if (helper) return call('volume.set', { value: v }); fakeVolume = v; return true; },
+    async setMute(m) { if (helper) return call('mute.set', { value: !!m }); fakeMuted = !!m; return true; },
+    async media() { return helper ? call('media.get', {}, 6000) : null; },
+    async mediaCmd(cmd) { return helper ? call('media.cmd', { cmd }) : false; },
+    async toggles() { return helper ? call('toggles.get', {}, 10000) : { mute: fakeMuted }; },
+    async setToggle(id, value) {
+      if (helper) return call('toggle.set', { id, value }, 10000);
+      if (id === 'mute') { fakeMuted = value; return true; }
+      throw new Error('No disponible en este sistema');
+    },
+    async taskbarGet() { return helper ? call('taskbar.get') : null; },
+    async taskbarHide(work) { return helper ? call('taskbar.hide', { work }) : false; },
+    async taskbarRestore(state, work) { return helper ? call('taskbar.restore', { state, work }) : false; },
+    lastNet,
+  };
+}
+
+module.exports = { createPlatform, isWin };
