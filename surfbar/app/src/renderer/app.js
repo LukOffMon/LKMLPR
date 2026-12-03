@@ -54,6 +54,7 @@
   // ------------------------------------------------------------------ toasts
   function toast(text, opts = {}) {
     const t = el('div', 'toast' + (opts.error ? ' err' : ''), `${I(opts.error ? 'x' : (opts.icon || 'check'))}<span>${esc(text)}</span>`);
+    if (opts.onClick) { t.style.cursor = 'pointer'; t.onclick = () => { t.remove(); opts.onClick(); }; }
     toasts.append(t);
     while (toasts.children.length > 3) toasts.firstChild.remove();
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, opts.ms || 2600);
@@ -80,6 +81,8 @@
 
   // ------------------------------------------------------------------ settings -> CSS
   let lastStructure = '';
+  const darkMQ = window.matchMedia('(prefers-color-scheme: dark)');
+  darkMQ.addEventListener('change', () => { if (S && S.theme === 'auto') applySettings(S); });
   function applySettings(next) {
     S = next;
     const bar = Math.round(30 + 34 * S.dockSize / 100);
@@ -92,7 +95,12 @@
     root.setProperty('--pr', Math.round(8 + 14 * S.radius / 100) + 'px');
     root.setProperty('--op', String(S.opacity / 100));
     root.setProperty('--gap', Math.round(bar * 0.1) + 'px');
-    document.body.classList.toggle('theme-light', S.theme === 'light');
+    const dark = S.theme === 'auto' ? darkMQ.matches : S.theme !== 'light';
+    document.body.classList.toggle('theme-light', !dark);
+    document.body.classList.toggle('reduce-motion', !!S.reduceMotion);
+    document.body.classList.toggle('docked', S.dockStyle === 'docked');
+    document.body.classList.toggle('compact', !!S.compact);
+    document.body.classList.toggle('autohide', !!S.autoHideDock);
     document.body.classList.toggle('pos-top', S.position === 'top');
     const structure = JSON.stringify([S.widgets, S.dockToggles, S.pinned.map((p) => p.name), S.showRunning]);
     if (structure !== lastStructure) { lastStructure = structure; buildDock(); }
@@ -132,7 +140,10 @@
   function fitDock() {
     if (dock.matches(':hover')) return;
     dock.style.setProperty('--fit', '1');
-    const avail = window.innerWidth - 16, w = dock.offsetWidth;
+    const docked = document.body.classList.contains('docked');
+    const avail = window.innerWidth - (docked ? 0 : 16);
+    // docked bars span the screen, so measure their contents instead of the bar itself
+    const w = docked ? [...dock.children].reduce((n, c) => n + c.offsetWidth, 0) + (dock.children.length - 1) * parseFloat(getComputedStyle(dock).gap || 0) + 12 : dock.offsetWidth;
     dock.style.setProperty('--fit', String(w > avail ? Math.max(0.25, avail / w) : 1));
   }
   window.addEventListener('resize', () => requestAnimationFrame(fitDock));
@@ -141,6 +152,19 @@
   dock.addEventListener('contextmenu', async (e) => {
     if (e.target.closest('.app')) return;
     e.preventDefault();
+    const seg = e.target.closest('.seg');
+    const w = seg && seg.dataset.w;
+    if (w && C.WIDGETS[w] && api.menuWidget) {
+      const i = S.widgets.indexOf(w);
+      const r = await api.menuWidget({ label: C.WIDGETS[w].label, first: i === 0, last: i === S.widgets.length - 1 });
+      const list = S.widgets.slice();
+      if (r === 'remove') { setSettings({ widgets: list.filter((x) => x !== w) }); toast(`${C.WIDGETS[w].label} quitado · Ajustes → Widgets para volver a agregarlo`, { icon: 'widget' }); }
+      if (r === 'left' && i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; setSettings({ widgets: list }); }
+      if (r === 'right' && i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; setSettings({ widgets: list }); }
+      if (r === 'widgets') openPanel('settings', null, { tab: 'widgets', force: true });
+      if (r === 'settings') openPanel('settings', null, { tab: 'appearance', force: true });
+      return;
+    }
     const r = await api.menuDock();
     if (r === 'settings') openPanel('settings', null, { tab: 'appearance' });
     if (r === 'widgets') openPanel('settings', null, { tab: 'widgets' });
@@ -327,10 +351,19 @@
       iconInto(b, a);
       b.draggable = pinned;
       b.addEventListener('click', () => activate(a, b));
+      const winsOf = () => (pinned ? windowsFor(a) : (T.windows || []).filter((w) => (w.path || '').toLowerCase() === (a.target || '').toLowerCase()));
+      b.addEventListener('auxclick', (ev) => { if (ev.button === 1) { ev.preventDefault(); launch(a, b); } });
+      b.addEventListener('wheel', (ev) => {
+        const wins = winsOf(); if (wins.length < 2) return;
+        ev.preventDefault();
+        const i = Math.max(0, wins.findIndex((w) => w.active));
+        api.apps.focus(wins[(i + (ev.deltaY > 0 ? 1 : wins.length - 1)) % wins.length].hwnd, false);
+      }, { passive: false });
       b.addEventListener('contextmenu', async (ev) => {
         ev.preventDefault(); ev.stopPropagation();
-        const wins = windowsFor(a);
-        const r = await api.menuApp({ pinned, running: wins.length > 0, path: a.target || a.lnk || '', name: a.name });
+        const wins = winsOf();
+        const r = await api.menuApp({ pinned, running: wins.length > 0, path: a.target || a.lnk || '', name: a.name, windows: wins.map((w) => ({ hwnd: w.hwnd, title: w.title })) });
+        if (typeof r === 'string' && r.startsWith('win:')) api.apps.focus(Number(r.slice(4)), false);
         if (r === 'focus' && wins[0]) api.apps.focus(wins[0].hwnd, false);
         if (r === 'launch') launch(a, b);
         if (r === 'pin') pin(a);
@@ -375,6 +408,8 @@
         const wins = it.pinned ? windowsFor(it.app) : (T.windows || []).filter((w) => (w.path || '').toLowerCase() === it.app.target.toLowerCase());
         it.el.classList.toggle('run', wins.length > 0);
         it.el.classList.toggle('active', wins.some((w) => w.active));
+        let badge = it.el.querySelector('.badge');
+        if (wins.length > 1) { if (!badge) { badge = el('span', 'badge'); it.el.append(badge); } badge.textContent = wins.length; } else if (badge) badge.remove();
         if (wins.length) it.el.classList.remove('bounce');
       }
     }
@@ -421,7 +456,10 @@
       rerender: render,
     };
   };
+  const USAGE = {};
+  const bumpUsage = (a) => { if (!a || !a.name) return; USAGE[a.name] = (USAGE[a.name] || 0) + 1; if (api.usageBump) api.usageBump(a.name); };
   async function activate(a, node) {
+    bumpUsage(a);
     const wins = windowsFor(a).length ? windowsFor(a) : (a.running ? (T.windows || []).filter((w) => (w.path || '').toLowerCase() === (a.target || '').toLowerCase()) : []);
     if (wins.length) {
       const activeIdx = wins.findIndex((w) => w.active);
@@ -527,6 +565,7 @@
         const ic = !WX.isDay && (WX.icon === 'sun' || WX.icon === 'partly') ? 'moon' : WX.icon;
         $('.wi', e).innerHTML = I(ic);
         e.style.setProperty('--wx', WX_COLORS[WX.icon] || WX_COLORS.partly);
+        e.title = `${WX.city} · ${WX.label} · sensación ${WX.feels}°\n` + (WX.hourly || []).slice(1, 7).map((h) => `${new Date(h.t).getHours()}:00  ${h.temp}°${h.pop ? `  ☂ ${h.pop}%` : ''}`).join('\n');
       },
     };
   };
@@ -534,6 +573,7 @@
   // ---------- media
   const W_media = () => {
     const e = el('div', '', `<button class="art">${I('music')}</button><button class="stack info"><span class="ttl"></span><span class="art2"></span></button><div class="ctl"><button class="pv" title="Anterior">${I('prev')}</button><button class="pp" title="Reproducir / pausar"></button><button class="nx" title="Siguiente">${I('next')}</button></div>`);
+    e.addEventListener('wheel', (ev) => { ev.preventDefault(); const v = clamp((T.volume ?? 50) + (ev.deltaY < 0 ? 4 : -4), 0, 100); T.volume = v; lastVol = v; segs.volume && segs.volume.update(); api.sys.volume(v); showDone(`Volumen ${v}%`); }, { passive: false });
     $('.pv', e).onclick = () => mediaCmd('prev');
     $('.nx', e).onclick = () => mediaCmd('next');
     $('.pp', e).onclick = () => mediaCmd('toggle');
@@ -587,7 +627,12 @@
       timer.remaining = Math.max(0, (timer.end - Date.now()) / 1000);
       if (timer.remaining <= 0) {
         timer.running = false; timer.remaining = timer.total;
-        beep(); toast(`${timer.label}: ¡tiempo!`, { icon: 'timer', ms: 6000 });
+        beep();
+        if (timer.label === 'Pomodoro') {
+          const k = ymd(new Date()); if (D.focus.date !== k) D.focus = { date: k, count: 0 };
+          D.focus.count++; api.setData('focus', D.focus);
+          toast(`Pomodoro terminado (${D.focus.count} hoy) · clic para una pausa de 5 min`, { icon: 'timer', ms: 12000, onClick: () => startTimer(300, 'Pausa activa') });
+        } else toast(`${timer.label}: ¡tiempo!`, { icon: 'timer', ms: 6000 });
         api.notify('SurfBar', `${timer.label}: ¡tiempo!`);
       }
     }
@@ -668,7 +713,9 @@
       const now = new Date(), today = ymd(now), hm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
       const next = D.events.filter((ev) => ev.date > today || (ev.date === today && (!ev.time || ev.time >= hm))).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))[0];
       $('.t', e).textContent = next ? next.title : 'Sin eventos';
-      $('.w', e).textContent = next ? `${next.date === today ? 'Hoy' : relDay(next.date)}${next.time ? ' · ' + next.time : ''}` : 'Agenda libre';
+      let soon = '';
+      if (next && next.date === today && next.time) { const [hh, mm] = next.time.split(':').map(Number); const mins = hh * 60 + mm - (now.getHours() * 60 + now.getMinutes()); if (mins >= 0 && mins < 120) soon = mins === 0 ? 'ahora' : `en ${mins} min`; }
+      $('.w', e).textContent = next ? (soon ? `Hoy · ${soon}` : `${next.date === today ? 'Hoy' : relDay(next.date)}${next.time ? ' · ' + next.time : ''}`) : 'Agenda libre';
     };
     upd();
     const iv = setInterval(upd, 60000);
@@ -758,7 +805,7 @@
     try { const r = await api.net.rates('BTC'); btcVal = r.rates.USD || null; } catch { /* offline */ }
     segs.fx && segs.fx.update(); segs.crypto && segs.crypto.update();
   }
-  setInterval(loadFx, 30 * 60 * 1000);
+  setInterval(() => { if (S && (S.widgets.includes('fx') || S.widgets.includes('crypto'))) loadFx(); }, 30 * 60 * 1000);
   const W_fx = infoW('money', () => { const [a, b] = S.fxPair.split('-'); return [fxVal ? `$${C.fmtNum(fxVal, 2)}` : '—', `1 ${a} en ${b}`]; }, 0, () => openPanel('search', segs.search && segs.search.el, { force: true, query: `100 ${S.fxPair.split('-')[0].toLowerCase()} a ${S.fxPair.split('-')[1].toLowerCase()}` }));
   const W_crypto = infoW('bitcoin', () => [btcVal ? `$${Math.round(btcVal).toLocaleString('en-US')}` : '—', 'Bitcoin · USD'], 0);
   // calendar-ish
@@ -790,7 +837,7 @@
   const W_wind = infoW('wind', () => (WX ? [`${WX.wind} ${WX.units === 'f' ? 'mph' : 'km/h'}`, `Humedad ${WX.humidity}%`] : ['—', 'Viento']), 600000, (e) => openPanel('weather', e));
   let AIR = null;
   async function loadAir() { try { AIR = await api.net.air(); } catch { AIR = null; } segs.air && segs.air.update(); segs.uv && segs.uv.update(); }
-  setInterval(loadAir, 30 * 60 * 1000);
+  setInterval(() => { if (S && (S.widgets.includes('air') || S.widgets.includes('uv'))) loadAir(); }, 30 * 60 * 1000);
   const uvLabel = (u) => (u < 3 ? 'Bajo' : u < 6 ? 'Moderado' : u < 8 ? 'Alto' : u < 11 ? 'Muy alto' : 'Extremo');
   const W_uv = infoW('sun', () => (AIR && AIR.uv != null ? [`UV ${Math.round(AIR.uv)}`, uvLabel(AIR.uv)] : ['UV —', 'Índice UV']), 0);
   const W_air = infoW('leaf', () => (AIR ? [`AQI ${AIR.aqi}`, AIR.label] : ['AQI —', 'Calidad del aire']), 0);
@@ -832,13 +879,19 @@
       }
       const list = await api.clipHistory();
       clipCount = list.length; segs.clipboard && segs.clipboard.update();
-      body.innerHTML = list.length ? '' : '<div class="empty">Copia algo y aparecerá aquí.</div>';
-      list.forEach((t, i) => {
-        const r = el('button', 'res', `<div class="ico">${I('copy')}</div><div class="tx"><div class="t">${esc(t.replace(/\s+/g, ' ').slice(0, 120))}</div><div class="s">${t.length} caracteres · clic para copiar</div></div>`);
-        r.style.setProperty('--i', i); r.style.width = '100%'; r.style.textAlign = 'left';
+      body.innerHTML = '';
+      const saveSnips = () => { if (api.snippetsSet) api.snippetsSet(D.snippets); };
+      const item = (t, i, pinnedSnip) => {
+        const r = el('div', 'res', `<div class="ico">${I(pinnedSnip ? 'pin' : 'copy')}</div><div class="tx"><div class="t">${esc(t.replace(/\s+/g, ' ').slice(0, 120))}</div><div class="s">${t.length} caracteres · clic para copiar</div></div><button class="iconbtn pn" title="${pinnedSnip ? 'Quitar de fijados' : 'Fijar'}">${I(pinnedSnip ? 'x' : 'pin')}</button>`);
+        r.style.setProperty('--i', i); r.style.cursor = 'pointer';
         r.onclick = () => { api.copy(t); toast('Copiado', { icon: 'copy' }); closePanel(); };
+        $('.pn', r).onclick = (ev) => { ev.stopPropagation(); D.snippets = pinnedSnip ? D.snippets.filter((x) => x !== t) : [t, ...D.snippets.filter((x) => x !== t)].slice(0, 50); saveSnips(); draw(); };
         body.append(r);
-      });
+      };
+      if (D.snippets.length) { body.append(el('div', 'sect', 'Fijados')); D.snippets.forEach((t, i) => item(t, i, true)); }
+      body.append(el('div', 'sect', 'Recientes'));
+      if (!list.length) body.append(el('div', 'empty', 'Copia algo y aparecerá aquí.'));
+      list.forEach((t, i) => item(t, i, false));
       if (list.length) { const c = el('button', 'btn sm', `${I('trash')}Vaciar`); c.style.margin = '8px'; c.onclick = async () => { await api.clipClear(); draw(); }; body.append(c); }
     }
     draw();
@@ -852,7 +905,7 @@
     function draw() {
       tl.innerHTML = D.todos.length ? '' : '<div class="empty">Nada pendiente. ✨</div>';
       [...D.todos.filter((x) => !x.done), ...D.todos.filter((x) => x.done)].forEach((t, i) => {
-        const r = el('div', 'trow' + (t.done ? '' : ' on'), `<button class="sw2${t.done ? ' on' : ''}" style="width:22px;height:22px;border-radius:7px" title="Hecha"></button><div class="tx"><div class="t" style="${t.done ? 'text-decoration:line-through;opacity:.5' : ''}">${esc(t.text)}</div></div><button class="iconbtn del">${I('x')}</button>`);
+        const r = el('div', 'trow' + (t.done ? '' : ' on'), `<button class="sw2${t.done ? ' on' : ''}" style="width:22px;height:22px;border-radius:7px" title="Hecha"></button><div class="tx"><div class="t" style="${t.done ? 'text-decoration:line-through;opacity:.5' : ''}">${esc(t.text)}</div>${t.due ? `<div class="s">${t.due === ymd(new Date()) ? 'Hoy' : t.due < ymd(new Date()) ? 'Vencida · ' + relDay(t.due) : relDay(t.due)}</div>` : ''}</div><button class="iconbtn del">${I('x')}</button>`);
         r.style.setProperty('--i', i);
         const sw2 = $('.sw2', r); sw2.style.setProperty('--x', '0'); sw2.classList.add('chk');
         sw2.onclick = () => { t.done = !t.done; save(); draw(); };
@@ -878,12 +931,12 @@
   function HelpPanel() {
     const groups = [
       ['Ajustes del dock', ['ponlo rosa', 'radio de esquinas 100', 'dock size 70', 'lupa 2.5x', 'opacidad 60', 'tema claro', 'dock arriba', 'reset']],
-      ['Sistema', ['volumen 30', 'wifi off', 'apaga el bluetooth', 'mute', 'modo oscuro', 'bloquear', 'captura', 'apagar', 'reiniciar', 'suspender', 'bandeja', 'importar barra']],
+      ['Sistema', ['brillo 60', 'volumen 30', 'wifi off', 'apaga el bluetooth', 'mute', 'modo oscuro', 'bloquear', 'captura', 'apagar', 'reiniciar', 'suspender', 'bandeja', 'importar barra']],
       ['Configuración de Windows', ['pantalla', 'sonido', 'windows update', 'fondo de pantalla', 'impresoras', 'almacenamiento', 'apps de inicio', 'privacidad']],
-      ['Respuestas', ['12*8.5', '15% de 200', '100 usd a mxn', '10 km a millas', 'hora en tokio', 'días hasta navidad', 'hoy + 30 dias', 'edad 15/06/1990', 'propina 15% de 480', 'dividir 900 entre 4', 'de 80 a 100', '#ff0080 a rgb']],
+      ['Respuestas', ['12*8.5', '15% de 200', '30% de descuento en 500', '100 usd a mxn', '10 km a millas', 'hora en tokio', 'días hasta navidad', 'hoy + 30 dias', 'edad 15/06/1990', 'propina 15% de 480', 'dividir 900 entre 4', 'de 80 a 100', '#ff0080 a rgb']],
       ['Herramientas', ['contraseña 20', 'uuid', 'volado', 'dado', 'aleatorio entre 1 y 50', 'base64 hola', 'mayúsculas hola', 'contar palabras …', 'mi ip', 'ping']],
       ['Web', ['youtube lofi', 'mapa cafeterías', 'wiki surf', 'traduce hola al ingles', 'github electron', 'noticias tecnología', 'amazon audífonos', 'spotify jazz']],
-      ['Productividad', ['tarea pagar la luz', 'nota comprar leche', 'evento mañana 5pm dentista', 'temporizador 10', 'pomodoro', 'cronómetro', 'agua', 'pausa activa', 'portapapeles']],
+      ['Productividad', ['tarea mañana pagar la luz', 'nota comprar leche', 'evento mañana 5pm dentista', 'temporizador 10', 'pomodoro', 'cronómetro', 'agua', 'pausa activa', 'portapapeles']],
       ['Apps y archivos', ['vsc', 'chrome', 'vacaciones', 'descargas', 'papelera']],
     ];
     const e = el('section', 'settings', head('Qué puedes pedirle a SurfBar', 'Haz clic en un ejemplo para probarlo') + `<div class="pbody" style="padding:4px 16px 16px">${groups.map(([g, xs]) => `<div class="sect">${esc(g)}</div><div class="chips">${xs.map((x) => `<button class="chip-btn" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>`).join('')}</div>`);
@@ -902,6 +955,102 @@
     return { el: e, cleanup: () => { if (!S.taskbarAsked) setSettings({ taskbarAsked: true }); } };
   }
 
+  // ---------- what's new after an update
+  function WhatsNewPanel() {
+    const e = el('section', 'data', head(`Novedades de SurfBar ${P.version || ''}`, 'Lo que cambió en esta versión') + '<div class="pbody"><div class="empty">Cargando…</div></div>');
+    wireClose(e);
+    api.changelog().then((c) => {
+      const lines = String(c.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+      const html = lines.map((l) => l.startsWith('### ') ? `<div class="sect">${esc(l.slice(4))}</div>` : /^[-*]\s/.test(l) ? `<div class="trow" style="align-items:flex-start"><span style="color:var(--accent)">${I('check')}</span><div class="tx"><div class="s" style="color:var(--text);font-size:12.5px">${esc(l.slice(2)).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</div></div></div>` : `<p class="muted" style="margin:6px 8px">${esc(l)}</p>`).join('');
+      $('.pbody', e).innerHTML = html || '<div class="empty">Esta versión trae mejoras y correcciones.</div>';
+    }).catch(() => {});
+    return { el: e };
+  }
+
+  // ---------- reminders: events 10 min before, tasks due today
+  const reminded = new Set();
+  function checkReminders() {
+    if (!S) return;
+    const now = new Date(), today = ymd(now), mins = now.getHours() * 60 + now.getMinutes();
+    for (const ev of D.events) {
+      if (ev.date !== today || !ev.time || reminded.has(ev.id)) continue;
+      const [h, m] = ev.time.split(':').map(Number);
+      const left = h * 60 + m - mins;
+      if (left >= 0 && left <= 10) { reminded.add(ev.id); const txt = `${ev.title} ${left ? `en ${left} min` : 'ahora'}`; toast(txt, { icon: 'calendar', ms: 10000, onClick: () => openPanel('calendar', segs.clock && segs.clock.el, { force: true }) }); api.notify('SurfBar · Calendario', txt); }
+    }
+    const dueKey = 'due:' + today;
+    if (!reminded.has(dueKey) && mins >= 9 * 60) {
+      const due = D.todos.filter((t) => !t.done && t.due && t.due <= today);
+      if (due.length) { reminded.add(dueKey); const txt = due.length === 1 ? `Tarea para hoy: ${due[0].text}` : `${due.length} tareas para hoy`; toast(txt, { icon: 'check', ms: 10000, onClick: () => openPanel('todo', null, { force: true }) }); api.notify('SurfBar · Tareas', txt); }
+    }
+  }
+  setInterval(checkReminders, 30000); setTimeout(checkReminders, 8000);
+
+  // ---------- click ripple on dock buttons
+  dock.addEventListener('pointerdown', (ev) => {
+    if (S && S.reduceMotion) return;
+    const t = ev.target.closest('.seg.click, .tg, .app, .ctl button');
+    if (!t) return;
+    const r = t.getBoundingClientRect(), d = Math.max(r.width, r.height) * 1.6;
+    const rip = el('span', 'ripple'); rip.style.cssText = `width:${d}px;height:${d}px;left:${ev.clientX - r.left - d / 2}px;top:${ev.clientY - r.top - d / 2}px`;
+    t.append(rip); setTimeout(() => rip.remove(), 600);
+  });
+
+  // ---------- auto-hide dock: tuck it away, reveal at the screen edge
+  let tuckTimer = null;
+  function setTucked(v) { dock.classList.toggle('tucked', v); }
+  document.addEventListener('mousemove', (ev) => {
+    if (!S || !S.autoHideDock) { setTucked(false); return; }
+    const edge = S.position === 'top' ? ev.clientY < 6 : ev.clientY > window.innerHeight - 6;
+    const r = dock.getBoundingClientRect();
+    const near = ev.clientY >= r.top - 30 && ev.clientY <= r.bottom + 10 && ev.clientX >= r.left - 20 && ev.clientX <= r.right + 20;
+    if (edge || (near && !dock.classList.contains('tucked'))) { clearTimeout(tuckTimer); setTucked(false); if (edge) setIgnore(false); }
+    else if (!current) { clearTimeout(tuckTimer); tuckTimer = setTimeout(() => { if (!current && S.autoHideDock) setTucked(true); }, 1200); }
+  });
+
+  // ---------- in-app update
+  let updState = { busy: false, progress: 0, info: null, error: '' };
+  function UpdatePanel() {
+    const e = el('section', 'data', head('Actualizar SurfBar', `Tienes la versión ${P.version || ''}`) + '<div class="pbody"><div class="ub"></div></div>');
+    wireClose(e);
+    const box = $('.ub', e);
+    function draw() {
+      const u = updState, i = u.info;
+      if (u.busy) {
+        const pct = Math.round(u.progress * 100);
+        box.innerHTML = `<div class="kpi"><div class="k">${pct < 100 ? 'Descargando' : 'Instalando'} SurfBar ${esc(i ? i.latest : '')}</div><div class="v tabnum">${pct}%</div><div class="bar" style="margin-top:10px;height:8px"><i style="width:${pct}%"></i></div><div class="s muted" style="margin-top:10px;font-size:12px">${pct < 100 ? 'No cierres SurfBar.' : i && i.quick ? 'SurfBar se reiniciará en un momento con la versión nueva.' : 'SurfBar se cerrará y se abrirá solo con la versión nueva.'}</div></div>`;
+        return;
+      }
+      if (!i) { box.innerHTML = '<div class="empty">Buscando actualizaciones…</div>'; return; }
+      if (u.error) {
+        box.innerHTML = `<div class="kpi"><div class="k" style="color:#ff5a6e">No se pudo actualizar</div><div class="s" style="margin:6px 0 12px">${esc(u.error)}</div><button class="btn pri sm web">${I('globe')}Descargar desde el sitio</button> <button class="btn sm retry">${I('undo')}Reintentar</button></div>`;
+        $('.web', box).onclick = () => api.openUrl(i.url || 'https://lukoffmon.github.io/LKMLPR/surfbar/');
+        $('.retry', box).onclick = () => { u.error = ''; install(); };
+        return;
+      }
+      if (!i.newer) { box.innerHTML = `<div class="empty">${I('check')}<br>Tienes la versión más reciente (${esc(i.current)}).</div>`; return; }
+      const notes = String(i.notes || '').split('\n').map((l) => l.trim()).filter((l) => /^[-*•]/.test(l)).slice(0, 6).map((l) => `<li>${esc(l.replace(/^[-*•]\s*/, '').replace(/\*\*/g, ''))}</li>`).join('');
+      box.innerHTML = `<div class="kpi"><div class="k">Versión nueva disponible</div><div class="v">SurfBar ${esc(i.latest)}</div>${i.size ? `<div class="s muted" style="font-size:12px">${i.quick ? `Actualización rápida · solo ${fmtBytes(i.size)} · sin reinstalar` : `${fmtBytes(i.size)} · se instala sola`} · conserva tus ajustes</div>` : ''}${notes ? `<ul style="margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:12.5px;line-height:1.5">${notes}</ul>` : ''}<div style="margin-top:14px;display:flex;gap:8px"><button class="btn pri go">${I('import')}${i.canInstall ? 'Instalar ahora' : 'Descargar'}</button></div></div>`;
+      $('.go', box).onclick = install;
+    }
+    async function install() {
+      if (!updState.info || !updState.info.canInstall) { api.openUrl(updState.info ? updState.info.url : 'https://lukoffmon.github.io/LKMLPR/surfbar/'); return; }
+      updState.busy = true; updState.progress = 0; draw();
+      try { await api.installUpdate(); } catch (err) { updState.busy = false; updState.error = String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); draw(); }
+    }
+    draw();
+    if (!updState.busy) api.net.update(true).then((r) => { updState.info = r; draw(); }).catch((err) => { updState.info = { url: '', newer: false }; updState.error = 'Sin conexión: ' + (err.message || ''); draw(); });
+    return { el: e, refresh: draw };
+  }
+  if (api.onUpdateProgress) api.onUpdateProgress((p) => { updState.progress = p; if (current && current.name === 'update') current.refresh(); });
+  async function autoCheckUpdate() {
+    if (api.demo) return;
+    try {
+      const r = await api.net.update(false);
+      if (r && r.newer) { updState.info = r; toast(`SurfBar ${r.latest} está disponible · clic para actualizar`, { icon: 'import', ms: 15000, onClick: () => openPanel('update', null, { force: true }) }); }
+    } catch { /* offline: try later */ }
+  }
+
   // ---------- SurfBar Start (opens with the Windows key)
   function StartPanel() {
     let showAll = false;
@@ -913,7 +1062,18 @@
     $('.set', e).onclick = () => openPanel('settings', null, { force: true });
     $('.pw', e).onclick = () => openPanel('power', $('.pw', e), { force: true });
     input.addEventListener('input', () => { const v = input.value; if (v.trim()) openPanel('search', segs.search && segs.search.el, { force: true, query: v }); });
-    input.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closePanel(); });
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') closePanel();
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); const t = $('.tile', body); if (t) t.focus(); }
+    });
+    // arrows move between tiles (6 per row); typing anywhere goes to the search box
+    body.addEventListener('keydown', (ev) => {
+      const tiles = $$('.tile', body); const i = tiles.indexOf(document.activeElement);
+      if (i < 0) return;
+      const move = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 6, ArrowUp: -6 }[ev.key];
+      if (move) { ev.preventDefault(); const n = i + move; if (n < 0) input.focus(); else if (tiles[n]) tiles[n].focus(); return; }
+      if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey) { input.focus(); }
+    });
     function appTile(a) {
       const b = el('button', 'tile', `<div class="ti"></div><span>${esc(a.name)}</span>`);
       iconInto($('.ti', b), a);
@@ -941,6 +1101,21 @@
         });
         body.append(list);
         return;
+      }
+      const hour = new Date().getHours();
+      const hi = hour < 6 ? 'Buenas noches' : hour < 12 ? 'Buenos días' : hour < 20 ? 'Buenas tardes' : 'Buenas noches';
+      body.append(el('div', 'greet', `<b>${hi}${user && user !== 'tú' ? ', ' + esc(user) : ''}</b><span>${esc(cap(new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })))}</span>`));
+      const quick = el('div', 'quick');
+      [['documents', 'folder', 'Documentos'], ['downloads', 'import', 'Descargas'], ['pictures', 'image', 'Imágenes'], ['desktop', 'desktop', 'Escritorio'], ['winSettings', 'gear', 'Configuración']].forEach(([cmd, ic, label]) => {
+        const b = el('button', 'qbtn', `${I(ic)}<span>${label}</span>`); b.onclick = () => { closePanel(); api.sys.command(cmd); }; quick.append(b);
+      });
+      body.append(quick);
+      const top = APPS.filter((a) => USAGE[a.name]).sort((x, y) => USAGE[y.name] - USAGE[x.name]).slice(0, 6);
+      if (top.length >= 2) {
+        body.append(el('div', 'shead', '<b>Más usadas</b>'));
+        const g2 = el('div', 'tiles');
+        top.forEach((a, i) => { const t = appTile(a); t.style.setProperty('--i', i); g2.append(t); });
+        body.append(g2);
       }
       const h = el('div', 'shead', `<b>Ancladas</b><button class="btn sm all">Todas las apps${I('chevron')}</button>`);
       $('.all', h).onclick = () => { showAll = true; draw(); };
@@ -1040,10 +1215,16 @@
       case 'peek': closePanel(); await api.sys.peekTaskbar(); break;
       case 'importpins': { const n = await api.apps.importTaskbar(); toast(n ? `${n} apps importadas de la barra de Windows` : 'No hay apps nuevas que importar', { icon: 'pin' }); break; }
       case 'clipclear': await api.clipClear(); break;
-      case 'todo': D.todos.unshift({ id: crypto.randomUUID(), text: a.text, done: false, at: Date.now() }); await api.setData('todos', D.todos); segs.todo && segs.todo.update(); if (!S.widgets.includes('todo')) setSettings({ widgets: [...S.widgets, 'todo'] }); break;
+      case 'todo': D.todos.unshift({ id: crypto.randomUUID(), text: a.text, due: a.due || null, done: false, at: Date.now() }); await api.setData('todos', D.todos); segs.todo && segs.todo.update(); if (!S.widgets.includes('todo')) setSettings({ widgets: [...S.widgets, 'todo'] }); break;
       case 'stopwatch': stopwatch.start(); if (!S.widgets.includes('stopwatch')) setSettings({ widgets: [...S.widgets, 'stopwatch'] }); break;
       case 'water': addWater(1); break;
-      case 'note': D.notes = (D.notes ? D.notes.replace(/\s+$/, '') + '\n' : '') + a.text; await api.setData('notes', D.notes); segs.notes && segs.notes.update(); break;
+      case 'brightness': {
+        let v = a.value;
+        if (v == null) { const cur = await api.sys.brightness(); if (cur == null) { toast('Esta pantalla no permite cambiar el brillo desde Windows', { error: true }); return false; } v = Math.max(0, Math.min(100, cur + a.step)); }
+        try { await api.sys.brightness(v); } catch { toast('Esta pantalla no permite cambiar el brillo desde Windows', { error: true }); return false; }
+        a = { ...a, done: `Brillo ${v}%` }; break;
+      }
+      case 'note': D.notes = (D.notes ? D.notes.replace(/\s+$/, '') + '\n' : '') + `[${new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}] ` + a.text; await api.setData('notes', D.notes); segs.notes && segs.notes.update(); break;
       case 'event': D.events.push({ id: crypto.randomUUID(), ...a.event, color: 'blue', note: '' }); await api.setData('events', D.events); segs.calendar && segs.calendar.update(); break;
       case 'reset': applySettings(await api.resetSettings()); break;
       case 'openSettings': openPanel('settings', null, { tab: a.section, focus: a.focus, force: true }); return 'panel';
@@ -1064,11 +1245,12 @@
   function SearchPanel(opts) {
     const e = el('section', 'search', `<div class="results"></div><div class="inputbox"><input type="text" spellcheck="false" placeholder="Apps, archivos, widgets, cuentas… o dile al dock qué hacer"><div class="foot"><div class="hints"></div><button class="btn pri sm go"></button></div></div>`);
     const input = $('input', e), list = $('.results', e), hints = $('.hints', e), go = $('.go', e);
-    let userMoved = false, rows = [], sel = 0, q = '', seq = 0, filesRes = [], filesFor = '', moreEl = null, confirm = '';
+    let histIdx = -1, userMoved = false, rows = [], sel = 0, q = '', seq = 0, filesRes = [], filesFor = '', moreEl = null, confirm = '';
 
     const ctx = () => ({ settings: S, toggles: TOG, volume: T.volume });
     function appRows(query) {
-      const scored = APPS.map((a) => [C.fuzzy(query, a.name), a]).filter(([s]) => s >= 0.5).sort((x, y) => y[0] - x[0]).slice(0, 5);
+      const boost = (a) => Math.min(0.15, Math.log2((USAGE[a.name] || 0) + 1) * 0.04);
+      const scored = APPS.map((a) => { const s = C.fuzzyTypo(query, a.name); return [s, a, s ? s + boost(a) : 0]; }).filter(([s]) => s >= 0.5).sort((x, y) => y[2] - x[2]).slice(0, 5);
       return scored.map(([score, a]) => {
         const wins = windowsFor(a);
         const pinned = S.pinned.some((p) => p.name === a.name);
@@ -1289,7 +1471,8 @@
       if (my !== seq) return;
       filesRes = res; filesFor = query; draw(true);
     }, 110);
-    function onInput() {
+    function onInput(fromHistory) {
+      if (fromHistory !== true) histIdx = -1;
       q = input.value.trim(); confirm = ''; userMoved = false;
       const my = ++seq;
       if (filesFor && !q.toLowerCase().startsWith(filesFor.toLowerCase())) filesRes = [];
@@ -1304,6 +1487,9 @@
         if (ev.key === 'Enter') { ev.preventDefault(); bs[i].click(); return; }
         if (ev.key === 'Tab' || ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeMore(); return; }
       }
+      if (ev.ctrlKey && /^[1-9]$/.test(ev.key)) { ev.preventDefault(); const i = +ev.key - 1; if (rows[i]) { sel = i; paintSel(); execute(i, false); } return; }
+      if (ev.key === 'ArrowUp' && (!input.value || histIdx >= 0) && S.recent.length) { ev.preventDefault(); histIdx = Math.min(S.recent.length - 1, histIdx + 1); input.value = S.recent[histIdx]; onInput(true); input.setSelectionRange(input.value.length, input.value.length); return; }
+      if (ev.key === 'ArrowDown' && histIdx >= 0) { ev.preventDefault(); histIdx--; input.value = histIdx >= 0 ? S.recent[histIdx] : ''; onInput(true); return; }
       if (ev.key === 'ArrowDown') { ev.preventDefault(); userMoved = true; sel = Math.min(rows.length - 1, sel + 1); paintSel(); }
       else if (ev.key === 'ArrowUp') { ev.preventDefault(); userMoved = true; sel = Math.max(0, sel - 1); paintSel(); }
       else if (ev.key === 'Enter') { ev.preventDefault(); execute(sel, ev.ctrlKey); }
@@ -1323,9 +1509,18 @@
 
   // ---------- toggles panel
   function TogglesPanel() {
-    const e = el('section', 'togglesp', head('Interruptores rápidos', 'La estrella los pone en tu dock') + '<div class="pbody"></div>');
+    const e = el('section', 'togglesp', head('Interruptores rápidos', 'La estrella los pone en tu dock') + `<div class="sliders"><label>${I('vol')}<input type="range" class="sv" min="0" max="100" step="1"></label><label class="brow" hidden>${I('sun')}<input type="range" class="sb" min="0" max="100" step="1"></label></div><div class="pbody"></div>`);
     wireClose(e);
     const body = $('.pbody', e);
+    const sv = $('.sv', e), sb = $('.sb', e);
+    const paintR = (r) => r.style.setProperty('--p', r.value + '%');
+    sv.value = T.volume ?? 50; paintR(sv);
+    sv.addEventListener('pointerdown', () => { dragLock = true; }); sv.addEventListener('pointerup', () => { dragLock = false; });
+    sv.addEventListener('input', debounce(() => { paintR(sv); const v = +sv.value; T.volume = v; lastVol = v; segs.volume && segs.volume.update(); api.sys.volume(v); }, 30));
+    api.sys.brightness().then((b) => { if (b == null) return; $('.brow', e).hidden = false; sb.value = b; paintR(sb); }).catch(() => {});
+    sb.addEventListener('pointerdown', () => { dragLock = true; }); sb.addEventListener('pointerup', () => { dragLock = false; });
+    sb.addEventListener('input', () => paintR(sb));
+    sb.addEventListener('change', () => api.sys.brightness(+sb.value).catch(() => toast('Esta pantalla no permite cambiar el brillo', { error: true })));
     function draw() {
       body.innerHTML = '';
       TOGGLE_DEFS.forEach((d, i) => {
@@ -1492,7 +1687,8 @@
     return { el: e, focus: () => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, cleanup: () => { api.setData('notes', ta.value); } };
   }
   function TimerPanel() {
-    const e = el('section', 'data', head('Temporizador', 'Pomodoro y cuentas regresivas') + `<div class="timerbig"><svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="52"/><circle class="fg" cx="60" cy="60" r="52" stroke-dasharray="326.7"/></svg><div class="tt tabnum"></div><div class="presets"></div><div class="presets"><button class="btn pri go"></button><button class="btn rs">${I('undo')}Reiniciar</button></div></div>`);
+    const pomos = D.focus.date === ymd(new Date()) ? D.focus.count : 0;
+    const e = el('section', 'data', head('Temporizador', `Pomodoro y cuentas regresivas · ${pomos} pomodoro${pomos === 1 ? '' : 's'} hoy`) + `<div class="timerbig"><svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="52"/><circle class="fg" cx="60" cy="60" r="52" stroke-dasharray="326.7"/></svg><div class="tt tabnum"></div><div class="presets"></div><div class="presets"><button class="btn pri go"></button><button class="btn rs">${I('undo')}Reiniciar</button></div></div>`);
     wireClose(e);
     [[5, '5 min'], [15, '15 min'], [25, 'Pomodoro 25'], [50, '50 min']].forEach(([m, l]) => {
       const b = el('button', 'chip-btn', l); b.onclick = () => startTimer(m * 60, m === 25 ? 'Pomodoro' : 'Temporizador'); $('.presets', e).append(b);
@@ -1514,7 +1710,7 @@
     let tab = opts.tab || 'appearance';
     const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs"></nav><div class="tabpane"></div></div>`);
     wireClose(e);
-    const tabs = [['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['apps', 'Apps del dock', 'icons'], ['system', 'Sistema', 'gear'], ['about', 'Acerca de', 'wave']];
+    const tabs = [['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['apps', 'Apps del dock', 'icons'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
     const nav = $('.tabs', e), pane = $('.tabpane', e);
     tabs.forEach(([k, l, ic]) => { const b = el('button', k === tab ? 'sel' : '', `${I(ic)}${l}`); b.onclick = () => { tab = k; $$('button', nav).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; nav.append(b); });
     const row = (t, s, ctl, id) => `<div class="srow"${id ? ` data-id="${id}"` : ''}><div class="tx"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>${ctl}</div>`;
@@ -1528,18 +1724,23 @@
       pane.style.animation = 'none'; void pane.offsetWidth; pane.style.animation = '';
       if (tab === 'appearance') {
         pane.innerHTML =
-          row('Color de acento', 'O dilo: «ponlo rosa»', `<div class="swatches">${ACCENTS.map((c) => `<button data-c="${c}" class="${c === S.accent ? 'sel' : ''}" style="background:${c};color:${c}"></button>`).join('')}<input type="color" value="${S.accent}" title="Otro color"></div>`, 'accent') +
+          row('Color de acento', 'O dilo: «ponlo rosa» · <a href="#" class="wacc">usar el de Windows</a>', `<div class="swatches">${ACCENTS.map((c) => `<button data-c="${c}" class="${c === S.accent ? 'sel' : ''}" style="background:${c};color:${c}"></button>`).join('')}<input type="color" value="${S.accent}" title="Otro color"></div>`, 'accent') +
           row('Radio de esquinas', 'De recto a píldora', slider('radius', 0, 100, 1, S.radius, FMT.radius), 'radius') +
           row('Tamaño del dock', 'Altura de la barra y sus iconos', slider('dockSize', 40, 100, 1, S.dockSize, FMT.dockSize), 'dockSize') +
           row('Magnificación', 'Cuánto crecen las apps al pasar el ratón', slider('magnification', 1, 3, 0.1, S.magnification, FMT.magnification), 'magnification') +
           row('Opacidad', 'Qué tanto se ve el fondo a través del dock', slider('opacity', 30, 100, 1, S.opacity, FMT.opacity), 'opacity') +
-          row('Tema', '', segc('theme', [['dark', 'Oscuro'], ['light', 'Claro']], S.theme)) +
+          row('Tema', 'Automático sigue el modo de Windows', segc('theme', [['auto', 'Auto'], ['dark', 'Oscuro'], ['light', 'Claro']], S.theme)) +
+          row('Estilo del dock', 'Flotante o pegado al borde como una barra clásica', segc('dockStyle', [['floating', 'Flotante'], ['docked', 'Pegado']], S.dockStyle)) +
+          row('Ocultar el dock automáticamente', 'Aparece al llevar el ratón al borde', sw('autoHideDock', S.autoHideDock)) +
+          row('Widgets compactos', 'Oculta los textos secundarios', sw('compact', S.compact)) +
+          row('Reducir animaciones', '', sw('reduceMotion', S.reduceMotion)) +
           row('Posición', '', segc('position', [['bottom', 'Abajo'], ['top', 'Arriba']], S.position)) +
           row('Segundos en el reloj', '', sw('showSeconds', S.showSeconds)) +
           row('Reloj de 24 horas', '', sw('clock24', S.clock24)) +
           row('Restablecer aspecto', 'Vuelve a los valores de fábrica', `<button class="btn sm rst">${I('undo')}Restablecer</button>`);
         $$('.swatches button', pane).forEach((b) => { b.onclick = () => setSettings({ accent: b.dataset.c }).then(draw); });
         $('.swatches input', pane).addEventListener('input', debounce((ev) => setSettings({ accent: ev.target.value }), 60));
+        $('.wacc', pane).onclick = async (ev) => { ev.preventDefault(); const c = await api.sys.accent(); if (c) { await setSettings({ accent: c }); draw(); toast('Color de Windows aplicado'); } else toast('Windows no informa un color de acento', { error: true }); };
         $('.rst', pane).onclick = async () => { applySettings(await api.resetSettings()); draw(); toast('Aspecto restablecido', { icon: 'undo' }); };
       } else if (tab === 'widgets') {
         const off = Object.keys(WIDGET_IMPL).filter((w) => !S.widgets.includes(w));
@@ -1576,6 +1777,8 @@
           row('Ocultar la barra de Windows', P.isWin ? 'SurfBar ocupa su lugar. Se restaura al salir.' : 'Solo en Windows', `<button class="sw2${S.hideTaskbar ? ' on' : ''}" data-k="hideTaskbar"${P.isWin ? '' : ' disabled style="opacity:.4"'}></button>`) +
           row('La tecla Windows abre el Inicio de SurfBar', 'Solo mientras SurfBar reemplaza la barra de Windows. Win+E, Win+D… siguen igual.', sw('winKey', S.winKey)) +
           row('Apps ancladas de Windows', 'Copia al dock las apps de tu barra de Windows', `<button class="btn sm imp">${I('pin')}Importar</button>`) +
+          row('Pantalla del dock', 'Con varios monitores', '<select class="field dsp" style="width:200px"><option value="0">Principal</option></select>') +
+          row('Atajos globales', 'Ctrl+Alt+1…9 apps ancladas · Ctrl+Alt+H mostrar/ocultar · Ctrl+Alt+M micrófono', sw('shortcuts', S.shortcuts)) +
           row('Abrir al iniciar sesión', '', sw('launchAtLogin', S.launchAtLogin)) +
           row('Historial del portapapeles', 'Solo texto, en memoria; se borra al cerrar SurfBar', sw('clipboardHistory', S.clipboardHistory)) +
           row('Recordatorio de agua', `Cada ${S.waterEvery} min · meta ${S.waterGoal} vasos`, sw('remindWater', S.remindWater)) +
@@ -1599,6 +1802,7 @@
         }, 300));
         $('.wc', pane).onchange = (ev) => setSettings({ worldCity: ev.target.value });
         $('.imp', pane).onclick = () => runAction({ type: 'importpins' });
+        api.sys.displays().then((ds) => { const sel = $('.dsp', pane); if (!sel) return; sel.innerHTML = '<option value="0">Principal</option>' + ds.map((d) => `<option value="${d.id}"${d.id === S.displayId ? ' selected' : ''}>${esc(d.label)} · ${esc(d.size)}${d.primary ? ' (principal)' : ''}</option>`).join(''); sel.onchange = () => setSettings({ displayId: +sel.value }); }).catch(() => {});
         const cd = () => setSettings({ countdown: { title: $('.cdt', pane).value.trim() || 'Mi fecha', date: $('.cdd', pane).value } }).then(() => segs.countdown && segs.countdown.update());
         $('.cdt', pane).onchange = cd; $('.cdd', pane).onchange = cd;
         $('.fxp', pane).onchange = (ev) => setSettings({ fxPair: ev.target.value }).then(loadFx);
@@ -1617,13 +1821,29 @@
           const finish = () => { window.removeEventListener('keydown', onKey, true); hk.classList.remove('rec'); hk.textContent = S.hotkey.replace('Control', 'Ctrl'); };
           window.addEventListener('keydown', onKey, true);
         };
+      } else if (tab === 'data') {
+        pane.innerHTML =
+          row('Copia de seguridad', 'Ajustes, apps ancladas, eventos, tareas, notas y fijados', `<div style="display:flex;gap:6px"><button class="btn sm exp">${I('import')}Exportar</button><button class="btn sm imp">${I('undo')}Importar</button></div>`) +
+          row('Historial de búsqueda', `${S.recent.length} búsquedas recientes`, `<button class="btn sm clr">${I('trash')}Borrar</button>`) +
+          row('Restablecer todo', 'Vuelve a los valores de fábrica y borra eventos, tareas y notas', `<button class="btn sm rall">${I('undo')}Restablecer…</button>`) +
+          `<div class="sect">Diagnóstico</div><div class="kpis diag"><div class="kpi"><div class="k">Cargando…</div></div></div><div style="padding:6px 0"><button class="btn sm log">${I('file')}Abrir el registro</button></div>`;
+        $('.exp', pane).onclick = async () => { holdBlur++; try { const f = await api.dataExport(); if (f) toast('Copia guardada'); } catch (e) { toast('No se pudo guardar: ' + e.message, { error: true }); } finally { setTimeout(() => holdBlur--, 300); } };
+        $('.imp', pane).onclick = async () => { holdBlur++; try { const r = await api.dataImport(); if (r) { D = { ...D, ...r.data }; applySettings(r.settings); toast('Copia restaurada'); draw(); } } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { error: true }); } finally { setTimeout(() => holdBlur--, 300); } };
+        $('.clr', pane).onclick = () => setSettings({ recent: [] }).then(() => { toast('Historial borrado'); draw(); });
+        const rall = $('.rall', pane);
+        rall.onclick = async () => {
+          if (!rall.classList.contains('pri')) { rall.classList.add('pri'); rall.innerHTML = `${I('undo')}¿Seguro? Clic otra vez`; setTimeout(() => { if (rall.isConnected) { rall.classList.remove('pri'); rall.innerHTML = `${I('undo')}Restablecer…`; } }, 4000); return; }
+          const s = await api.dataResetAll(); D = { ...D, events: [], todos: [], notes: '', snippets: [] }; applySettings(s); toast('SurfBar restablecido'); draw();
+        };
+        $('.log', pane).onclick = () => api.openLog();
+        api.diagnostics().then((d) => {
+          const k = (label, v) => `<div class="kpi"><div class="k">${label}</div><div class="v" style="font-size:16px">${v}</div></div>`;
+          $('.diag', pane).innerHTML = k('Puente con Windows', d.helper ? '✓ activo' : P.isWin ? '✗ detenido' : 'n/a') + k('Respuesta media', d.tickAvgMs == null ? '—' : `${d.tickAvgMs} ms (máx ${d.tickMaxMs})`) + k('Memoria', `${d.memoryMB} MB`) + k('Barra de Windows', d.taskbarHidden ? 'Reemplazada' : 'Visible') + k('Versión', `${esc(d.version)} · Electron ${esc(d.electron)}`) + k('Abierto hace', `${d.uptimeMin} min`);
+        }).catch(() => {});
       } else if (tab === 'about') {
         pane.innerHTML = `<div class="about"><img class="logo" src="logo.svg" alt=""><h2>SurfBar</h2><p>Tu barra de tareas, reinventada.<br>Versión ${esc(P.version || '')} · ${esc(P.os || '')}</p><div style="display:flex;gap:8px;justify-content:center"><button class="btn pri up">${I('undo')}Buscar actualizaciones</button><button class="btn site">${I('globe')}Sitio web</button></div><p class="ust" style="margin-top:14px"></p></div>`;
         $('.site', pane).onclick = () => api.openUrl('https://lukoffmon.github.io/LKMLPR/surfbar/');
-        $('.up', pane).onclick = async () => {
-          const st = $('.ust', pane); st.textContent = 'Buscando…';
-          try { const r = await api.net.update(); st.innerHTML = r.newer ? `Hay una versión nueva: <b>${esc(r.latest)}</b> ` : `Tienes la versión más reciente (${esc(r.current)}).`; if (r.newer) { const b = el('button', 'btn sm pri', 'Descargar'); b.onclick = () => api.openUrl(r.url); st.append(b); } } catch { st.textContent = 'No se pudo comprobar (¿sin conexión?).'; }
-        };
+        $('.up', pane).onclick = () => openPanel('update', null, { force: true });
       }
       // generic controls
       $$('input[type=range]', pane).forEach((r) => {
@@ -1692,11 +1912,14 @@
     return { el: e, cleanup: () => { if (S.firstRun) setSettings({ firstRun: false }); } };
   }
 
-  const PANELS = { search: SearchPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel };
+  const PANELS = { search: SearchPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));
+  let lastVol = null;
   api.onTick((t) => {
+    if (t.volume != null && lastVol != null && t.volume !== lastVol && segs.volume && !segs.volume.el.classList.contains('drag')) { const v = segs.volume.el; v.classList.remove('flash'); void v.offsetWidth; v.classList.add('flash'); }
+    if (t.volume != null) lastVol = t.volume;
     T = { ...T, ...t };
     if (t.muted !== undefined) TOG.mute = !!t.muted;
     for (const k of ['volume', 'system', 'screentime', 'network', 'disk', 'apps']) segs[k] && segs[k].update();
@@ -1713,7 +1936,7 @@
   (async function boot() {
     const st = await api.getState();
     P = st.platform || {};
-    D = { events: [], notes: '', todos: [], water: { date: '', count: 0 }, focus: { date: '', count: 0 }, ...(st.data || {}) };
+    D = { events: [], notes: '', todos: [], snippets: [], water: { date: '', count: 0 }, focus: { date: '', count: 0 }, ...(st.data || {}) };
     if (st.tick) T = { ...T, ...st.tick };
     M = st.media || null;
     dock.classList.add('enter');
@@ -1722,10 +1945,16 @@
     api.apps.list().then((a) => { APPS = a || []; if (current && current.refreshApps) current.refreshApps(); });
     setTimeout(() => api.apps.list(true).then((a) => { APPS = a || APPS; }), 30000);
     refreshToggles(); setInterval(refreshToggles, 15000);
-    loadWeather(); setInterval(loadWeather, 15 * 60 * 1000);
+    const uses = (...w) => w.some((x) => S.widgets.includes(x));
+    if (uses('weather', 'sun', 'wind')) loadWeather();
+    setInterval(() => { if (uses('weather', 'sun', 'wind') || (current && current.name === 'weather')) loadWeather(); }, 15 * 60 * 1000);
     if (S.firstRun && !api.demo) setTimeout(() => openPanel('welcome', null), 900);
     else if (P.isWin && !api.demo && !S.hideTaskbar && !S.taskbarAsked) setTimeout(() => openPanel('replace', null), 1200);
-    loadFx(); loadAir(); loadNet();
+    if (uses('fx', 'crypto')) loadFx(); if (uses('air', 'uv')) loadAir(); if (uses('ip', 'ping')) loadNet();
+    if (api.usageGet) api.usageGet().then((u) => Object.assign(USAGE, u || {})).catch(() => {});
+    if (api.onPinnedActivate) api.onPinnedActivate((i) => { const a = S.pinned[i]; if (a) activate(a, null); });
+    if (P.justUpdated) setTimeout(() => openPanel('whatsnew', null, { force: true }), 2500);
+    setTimeout(autoCheckUpdate, 45000); setInterval(autoCheckUpdate, 6 * 3600 * 1000);
     if (api.onClip) api.onClip((n) => { clipCount = n; segs.clipboard && segs.clipboard.update(); });
     api.ready();
   })();

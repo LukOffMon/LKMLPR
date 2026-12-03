@@ -180,3 +180,23 @@ test('v1.1 commands: settings pages, web, utilities, power, productivity', () =>
   assert.equal(act('make it pink').value, '#ff3d7f');
   assert.equal(Object.keys(C.WIDGETS).length, 49);
 });
+
+test('v1.3: typos, discounts, brightness, tasks with dates', () => {
+  assert.ok(C.fuzzyTypo('spotfy', 'Spotify') >= 0.5);
+  assert.ok(C.fuzzyTypo('crome', 'Google Chrome') >= 0.5);
+  assert.ok(C.fuzzyTypo('discrod', 'Discord') >= 0.5);
+  assert.equal(C.fuzzyTypo('zzzz', 'Discord'), 0);
+  assert.ok(C.fuzzyTypo('vsc', 'Visual Studio Code') >= 0.8, 'exact fuzzy still wins');
+  const now = new Date(2026, 11, 3, 10, 0);
+  const c = { settings: { widgets: [] }, now };
+  const I = (q) => C.interpret(q, c);
+  assert.equal(I('30% de descuento en 500').answer.text, '$350');
+  assert.equal(I('500 menos 30%').answer.text, '$350');
+  assert.equal(I('20% off 80').answer.text, '$64');
+  assert.deepEqual([I('brillo 60').actions[0].type, I('brillo 60').actions[0].value], ['brightness', 60]);
+  assert.equal(I('sube el brillo').actions[0].step, 10);
+  let a = I('tarea mañana pagar la luz').actions[0];
+  assert.deepEqual([a.text, a.due], ['pagar la luz', '2026-12-04']);
+  a = I('tarea llamar a mamá').actions[0];
+  assert.deepEqual([a.text, a.due], ['llamar a mamá', null]);
+});

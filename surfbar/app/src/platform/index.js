@@ -56,7 +56,9 @@ class WinHelper {
 
   async call(cmd, args = {}, timeoutMs = 8000) {
     if (!this.proc) {
-      if (this.restarts++ > 20) throw new Error('helper unavailable');
+      // restart freely, but not more than 10 times in 5 minutes (a broken helper must not spin)
+      const now = Date.now(); this.restartTimes = (this.restartTimes || []).filter((t) => now - t < 300000); this.restartTimes.push(now);
+      if (this.restartTimes.length > 10) throw new Error('helper unavailable');
       await this.start();
     } else await this.ready;
     const id = ++this.seq;
@@ -131,6 +133,9 @@ function createPlatform() {
     async winKey(on) { return helper ? call('winkey', { on: !!on }) : false; },
     async taskbarPeek(show) { return helper ? call('taskbar.peek', { show: !!show }) : false; },
     async taskbarPins() { return helper ? (await call('taskbar.pins', {}, 20000)) || [] : []; },
+    async brightness() { return helper ? call('brightness.get', {}, 8000) : null; },
+    async setBrightness(v) { if (helper) return call('brightness.set', { value: v }, 8000); throw new Error('No disponible en este sistema'); },
+    helperAlive() { return helper ? !!helper.proc : false; },
     async taskbarGet() { return helper ? call('taskbar.get') : null; },
     async taskbarHide(work) { return helper ? call('taskbar.hide', { work }) : false; },
     async taskbarRestore(state, work) { return helper ? call('taskbar.restore', { state, work }) : false; },

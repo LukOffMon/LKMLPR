@@ -1,5 +1,53 @@
 # SurfBar — cambios
 
+## 1.3.0
+50 mejoras en los 10 pilares de SurfBar (detalle en `PILARES.md`).
+
+### Arreglo importante
+- **Sin lag al ocultar la barra de Windows:** SurfBar ya no entra en un bucle de reacomodo del escritorio. Probado en Windows real: 3 avisos de pantalla en 6 s en vez de un flujo sin fin.
+
+### Dock y apps
+- Clic derecho en una app abierta lista sus ventanas; rueda del ratón para recorrerlas; clic central abre otra ventana; contador de ventanas; Ctrl+Alt+1…9 abre la app anclada 1…9.
+
+### Búsqueda
+- Las apps que más usas suben; tolera errores de dedo («spotfy»); descuentos («30% de descuento en 500»); ↑ repite lo último que buscaste; Ctrl+1…9 ejecuta el resultado 1…9.
+
+### Inicio de SurfBar
+- Saludo con fecha, «Más usadas», accesos a Documentos/Descargas/Imágenes/Escritorio/Configuración, navegación con flechas, escribir directo para buscar.
+
+### Integración con Windows
+- Elegir el monitor del dock; ocultar el dock automáticamente (aparece en el borde); Ctrl+Alt+H muestra u oculta; al apagar o cerrar sesión la barra de Windows se restaura.
+
+### Controles del sistema
+- Brillo de pantalla (portátiles/monitores compatibles) con control deslizante y «brillo 60»; control de volumen en Interruptores rápidos; Ctrl+Alt+M silencia el micrófono; rueda sobre la música cambia el volumen; el widget de volumen destella al cambiarlo con el teclado.
+
+### Widgets
+- Clic derecho en un widget: quitar o mover; modo compacto; el calendario dice «en 25 min»; el clima muestra las próximas horas al pasar el ratón; los widgets que no usas no consultan internet.
+
+### Productividad
+- Avisos de eventos 10 min antes; tareas con fecha («tarea mañana pagar la luz»); cuenta de pomodoros del día y pausa sugerida; textos fijados en el portapapeles; las notas guardan la hora.
+
+### Apariencia
+- Tema automático (sigue a Windows); color de acento de Windows; reducir animaciones; estilo pegado al borde; efecto de onda al hacer clic.
+
+### Rendimiento y estabilidad
+- No consulta nada con la pantalla bloqueada o en suspensión; la música y el portapapeles solo se consultan si los usas; el puente nativo se reinicia solo; registro `surfbar.log`; panel de diagnóstico.
+
+### Datos
+- Novedades al actualizar; exportar e importar copia de seguridad; borrar el historial de búsqueda; restablecer todo.
+
+## 1.2.0
+- **Actualizaciones rápidas, sin reinstalar:** si la versión nueva usa el mismo Electron, SurfBar descarga solo sus propios archivos (≈0.55 MB en vez de ≈80 MB), verifica cada uno con su huella SHA-256, los cambia al reiniciarse y se vuelve a abrir solo. Sin asistente de instalación.
+- Si Electron cambió, si no hay parche publicado o si algo falla, usa el instalador completo automáticamente.
+- La versión portable sigue usando la descarga completa.
+- Cada versión publica `surfbar-update.json` con versión, Electron y huellas de los archivos.
+- La autoprueba en Windows real ahora también ejecuta el cambio de archivos de la actualización rápida.
+
+## 1.1.1
+- **Actualizaciones dentro de SurfBar:** avisa cuando hay versión nueva; «Instalar ahora» la descarga (con progreso), verifica el tamaño, la instala en silencio y SurfBar se vuelve a abrir solo con la versión nueva. Desde Ajustes → Acerca de, o escribiendo «actualizar».
+- Comprueba actualizaciones al iniciar y cada 6 horas.
+- Si la descarga falla, ofrece reintentar o descargar desde el sitio.
+
 ## 1.1.0
 
 ### Correcciones que pediste

@@ -70,7 +70,7 @@
 
   window.surf = {
     demo: true,
-    async getState() { return { settings: clampS(store.settings), data, platform: { isWin: true, os: 'demo', version: '1.1.0', hotkey: 'Alt+Space', user: 'Invitado' }, tick: tickData(), media }; },
+    async getState() { return { settings: clampS(store.settings), data, platform: { isWin: true, os: 'demo', version: '1.3.0', hotkey: 'Alt+Space', user: 'Invitado' }, tick: tickData(), media }; },
     async setSettings(p) { store.settings = clampS({ ...store.settings, ...p }); save(); return store.settings; },
     async resetSettings() { const keep = { pinned: store.settings.pinned, widgets: store.settings.widgets, recent: store.settings.recent }; store.settings = { ...defaults, ...keep }; save(); return store.settings; },
     async setData(k, v) { data[k] = v; return true; },
@@ -90,16 +90,21 @@
       async recent() { return FILES.slice(0, 6).map((f, i) => ({ ...f, mtime: Date.now() - (i + 1) * 47 * 60000 })); },
     },
     sys: {
+      async brightness(v) { return v == null ? 70 : true; }, async displays() { return [{ id: 1, label: 'Pantalla 1', primary: true, size: '1920×1080' }]; }, async accent() { return '#0078d4'; },
       async power() { return false; }, async peekTaskbar() { return false; },
       async volume(v) { vol = v; tog.mute = false; return true; }, async mute(m) { tog.mute = m; return true; },
       async media(cmd) { if (cmd === 'toggle') media.playing = !media.playing; if (cmd === 'next') media = { ...media, title: 'Salt & Static', artist: 'Harbor Kids', position: 0 }; if (cmd === 'prev') media.position = 0; setTimeout(() => emit('media', media), 100); return true; },
       async toggles() { return { ...tog }; }, async toggle(id, v) { await sleep(120); if (['dnd', 'nightLight', 'hotspot'].includes(id)) return { ok: true, opened: true }; tog[id] = v; return { ok: true, value: v }; },
       async command() { return true; },
     },
-    net: { async air() { return { aqi: 42, label: 'Buena', pm25: 8, uv: 5 }; }, async ping() { return 23; }, async ip() { return '192.168.1.42'; }, async weather() { return wx(); }, async geocode(q) { return [{ name: q.charAt(0).toUpperCase() + q.slice(1), region: 'Demo', lat: 0, lon: 0 }]; }, async rates(b) { const usd = { USD: 1, BTC: 1 / 96420, EUR: 0.92, MXN: 18.3, GBP: 0.79, JPY: 149.5, ARS: 980, COP: 4050, CLP: 940, BRL: 5.6, CAD: 1.37, PEN: 3.75 }; const base = usd[b] || 1; const rates = {}; for (const [k, v] of Object.entries(usd)) rates[k] = v / base; return { base: b, rates, date: 'demo' }; }, async update() { return { current: '1.0.0', latest: '1.0.0', newer: false, url: '' }; } },
+    net: { async air() { return { aqi: 42, label: 'Buena', pm25: 8, uv: 5 }; }, async ping() { return 23; }, async ip() { return '192.168.1.42'; }, async weather() { return wx(); }, async geocode(q) { return [{ name: q.charAt(0).toUpperCase() + q.slice(1), region: 'Demo', lat: 0, lon: 0 }]; }, async rates(b) { const usd = { USD: 1, BTC: 1 / 96420, EUR: 0.92, MXN: 18.3, GBP: 0.79, JPY: 149.5, ARS: 980, COP: 4050, CLP: 940, BRL: 5.6, CAD: 1.37, PEN: 3.75 }; const base = usd[b] || 1; const rates = {}; for (const [k, v] of Object.entries(usd)) rates[k] = v / base; return { base: b, rates, date: 'demo' }; }, async update() { return { current: '1.1.1', latest: '1.2.0', newer: true, canInstall: false, size: 81e6, notes: '- Ejemplo de versión nueva\n- Se instala sola', url: 'https://github.com/LukOffMon/LKMLPR/releases' }; } },
     async clipHistory() { return ['https://lukoffmon.github.io/LKMLPR/surfbar/', 'Comprar boletos para el viernes', '4152 3133 0000 1234']; }, async clipClear() { return true; }, onClip() {},
     async openUrl(u) { window.open(u, '_blank', 'noopener'); return true; }, async copy(t) { try { await navigator.clipboard.writeText(t); } catch { /* ignore */ } return true; }, async notify() { return true; },
-    async importCalendar() { return []; }, async menuApp() { return null; }, async menuDock() { return 'settings'; }, async hide() { return true; },
+    async importCalendar() { return []; },
+    async menuWidget() { return null; }, async usageBump() { return 1; }, async usageGet() { return { 'Visual Studio Code': 9, Navegador: 7, Música: 5, Chat: 3 }; }, async snippetsSet() { return true; }, onPinnedActivate() {},
+    async dataExport() { return null; }, async dataImport() { return null; }, async dataResetAll() { return store.settings; }, async openLog() { return true; },
+    async diagnostics() { return { version: '1.3.0', electron: '33.4.11', helper: true, tickAvgMs: 38, tickMaxMs: 120, memoryMB: 142, uptimeMin: 37, taskbarHidden: true }; },
+    async changelog() { return { version: '1.3.0', text: '### Demo\n- **Mejora** de ejemplo\n- Otra mejora' }; }, async menuApp() { return null; }, async menuDock() { return 'settings'; }, async hide() { return true; },
   };
   setInterval(() => emit('tick', tickData()), 1000);
   setInterval(() => { if (media.playing) { media.position = (media.position + 2) % media.duration; } emit('media', media); }, 2000);

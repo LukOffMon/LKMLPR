@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, nativeImage, shell, powerMonitor, powerSaveBlocker, Notification, dialog, clipboard, net } = require('electron');
+const { systemPreferences, app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, nativeImage, shell, powerMonitor, powerSaveBlocker, Notification, dialog, clipboard, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -9,12 +9,15 @@ const { createStore } = require('./store');
 const { createPlatform, isWin } = require('./platform');
 const { FileIndex } = require('./files');
 const { createWeb } = require('./web');
+const updater = require('./update');
+let updating = false;
 
 const REPO = 'LukOffMon/LKMLPR';
 const ASSETS = path.join(__dirname, 'assets');
 const argv = process.argv.slice(1);
 const selfTestOut = (argv.find((a) => a.startsWith('--self-test=')) || '').split('=').slice(1).join('=');
 const restoreOnly = argv.includes('--restore-taskbar');
+const justUpdated = argv.includes('--updated');
 
 app.setAppUserModelId('com.lkmr.surfbar');
 if (!isWin) app.commandLine.appendSwitch('enable-transparent-visuals');
@@ -30,7 +33,7 @@ let taskbarApplied = false;
 let hotkeyRegistered = '';
 let screenLocked = false;
 let iconDir;
-let desiredWork = null, peekUntil = 0;
+let desiredWork = null, peekUntil = 0, workCheckedAt = 0, workBackoffUntil = 0, workFixes = [];
 const clipHistory = [];
 let lastClip = '';
 
@@ -40,10 +43,13 @@ const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 
 function barMetrics(s) {
   const bar = Math.round(30 + 34 * s.dockSize / 100);
-  return { bar, reserve: bar + 14 };
+  return { bar, reserve: s.autoHideDock ? 2 : bar + (s.dockStyle === 'docked' ? 0 : 14) };
 }
 
-function targetDisplay() { return screen.getPrimaryDisplay(); }
+function targetDisplay() {
+  const id = store && store.settings.displayId;
+  return (id && screen.getAllDisplays().find((d) => d.id === id)) || screen.getPrimaryDisplay();
+}
 
 function layoutWindow() {
   if (!win) return;
@@ -52,7 +58,9 @@ function layoutWindow() {
   const area = s.hideTaskbar && isWin ? d.bounds : d.workArea;
   const h = Math.min(780, area.height - 10);
   const y = s.position === 'top' ? area.y : area.y + area.height - h;
-  win.setBounds({ x: area.x, y, width: area.width, height: h });
+  const want = { x: area.x, y, width: area.width, height: h };
+  const cur = win.getBounds();
+  if (cur.x !== want.x || cur.y !== want.y || cur.width !== want.width || cur.height !== want.height) win.setBounds(want);
 }
 
 // ---------------------------------------------------------------- Windows taskbar
@@ -83,6 +91,20 @@ async function applyTaskbar() {
   applyWinKey();
   layoutWindow();
 }
+
+// Only real display changes (resolution, scaling, rotation) re-apply the taskbar setup. A pure work-area change is
+// what SurfBar itself causes; reacting to it made a feedback loop that flooded Windows and made everything stutter.
+let displayTimer = null;
+function onDisplayChange(_e, _d, changed) {
+  const real = (changed || []).some((m) => m !== 'workArea');
+  clearTimeout(displayTimer);
+  displayTimer = setTimeout(() => { layoutWindow(); if (real && store.settings.hideTaskbar) applyTaskbar(); }, 600);
+}
+function watchDisplays() { screen.on('display-metrics-changed', onDisplayChange); }
+
+// Re-reserving the work area notifies every window, so wait until the user stops dragging a slider.
+let taskbarTimer = null;
+function applyTaskbarSoon() { clearTimeout(taskbarTimer); taskbarTimer = setTimeout(applyTaskbar, 700); }
 
 // The Windows key opens SurfBar's search only while SurfBar replaces the Windows taskbar.
 async function applyWinKey() {
@@ -155,7 +177,11 @@ function updateSettings(patch) {
   if ('hotkey' in patch) registerHotkey();
   if ('launchAtLogin' in patch) applyLoginItem();
   if ('winKey' in patch) applyWinKey();
-  if ('hideTaskbar' in patch || ('position' in patch && s.hideTaskbar) || ('dockSize' in patch && s.hideTaskbar && before.dockSize !== s.dockSize)) applyTaskbar();
+  if ('shortcuts' in patch) registerExtraShortcuts();
+  if ('displayId' in patch) { layoutWindow(); if (s.hideTaskbar) applyTaskbarSoon(); }
+  if ('autoHideDock' in patch || 'dockStyle' in patch) { if (s.hideTaskbar) applyTaskbarSoon(); }
+  if ('hideTaskbar' in patch) applyTaskbar();
+  else if (('position' in patch && s.hideTaskbar) || ('dockSize' in patch && s.hideTaskbar && before.dockSize !== s.dockSize)) applyTaskbarSoon();
   else if ('position' in patch) layoutWindow();
   rebuildTray();
   send('settings', s);
@@ -172,6 +198,22 @@ function registerHotkey() {
   const tryReg = (acc) => { try { return globalShortcut.register(acc, () => send('panel:toggle', 'search')) ? acc : ''; } catch { return ''; } };
   hotkeyRegistered = tryReg(store.settings.hotkey) || tryReg('Control+Alt+Space');
   send('hotkey', hotkeyRegistered);
+  registerExtraShortcuts();
+}
+
+// Ctrl+Alt+1..9 pinned apps, Ctrl+Alt+H show/hide the dock, Ctrl+Alt+M microphone
+let extraShortcuts = [];
+function registerExtraShortcuts() {
+  for (const a of extraShortcuts) { try { globalShortcut.unregister(a); } catch { /* ignore */ } }
+  extraShortcuts = [];
+  if (!store.settings.shortcuts) return;
+  const reg = (acc, fn) => { try { if (globalShortcut.register(acc, fn)) extraShortcuts.push(acc); } catch { /* taken by another app */ } };
+  for (let i = 1; i <= 9; i++) reg(`Control+Alt+${i}`, () => send('pinned:activate', i - 1));
+  reg('Control+Alt+H', () => { if (win.isVisible()) { manualHidden = true; win.hide(); } else { manualHidden = false; win.showInactive(); } });
+  reg('Control+Alt+M', async () => {
+    try { const t = (await platform.toggles()) || {}; const on = !(t.mic === false); await platform.setToggle('mic', !on); send('toast', { text: on ? 'Micrófono silenciado' : 'Micrófono activado' }); }
+    catch (e) { send('toast', { text: 'Micrófono: ' + e.message, error: true }); }
+  });
 }
 
 // ---------------------------------------------------------------- live state
@@ -196,10 +238,25 @@ function diskInfo() {
   } catch { return null; }
 }
 
+let ticking = false, suspended = false, tickMs = [];
 async function tick() {
+  if (ticking) return; // never queue up helper calls if Windows answers slowly
+  if (suspended || (screenLocked && !selfTestOut)) return; // nothing to show: don't poll
+  ticking = true;
+  const t0 = Date.now();
+  try { await tickOnce(); } finally { ticking = false; tickMs.push(Date.now() - t0); if (tickMs.length > 30) tickMs.shift(); }
+}
+async function tickOnce() {
   let t = null;
   const keepHidden = store.settings.hideTaskbar && taskbarApplied && Date.now() > peekUntil;
-  try { t = await platform.tick({ taskbar: keepHidden, work: keepHidden ? desiredWork : null }); } catch (e) { t = null; }
+  const now = Date.now();
+  const checkWork = keepHidden && desiredWork && now - workCheckedAt >= 5000 && now > workBackoffUntil;
+  if (checkWork) workCheckedAt = now;
+  try { t = await platform.tick({ taskbar: keepHidden, work: checkWork ? desiredWork : null }); } catch (e) { t = null; }
+  if (t && t.workFixed) {
+    workFixes = workFixes.filter((x) => now - x < 60000); workFixes.push(now);
+    if (workFixes.length >= 4) { workBackoffUntil = now + 5 * 60000; workFixes = []; console.warn('work area keeps being reset by Windows; pausing for 5 min'); }
+  }
   pollClipboard();
   const cpu = cpuUsage();
   const mem = Math.round(100 * (1 - os.freemem() / os.totalmem()));
@@ -225,6 +282,7 @@ async function tick() {
 let manualHidden = false;
 
 async function mediaTick() {
+  if (screenLocked || suspended || !store.settings.widgets.includes('media')) return;
   try { lastMedia = await platform.media(); } catch { lastMedia = null; }
   send('media', lastMedia);
 }
@@ -248,7 +306,7 @@ function screenTick(step) {
 
 // clipboard history: text only, kept in memory (never written to disk), only when the user turned it on
 function pollClipboard() {
-  if (!store.settings.clipboardHistory) return;
+  if (!store.settings.clipboardHistory || screenLocked) return;
   let t = '';
   try { t = clipboard.readText(); } catch { return; }
   if (!t || t === lastClip || t.length > 5000) return;
@@ -382,7 +440,7 @@ function parseIcs(text) {
 // ---------------------------------------------------------------- IPC
 function ipc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
-  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia }));
+  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia }));
   h('settings:set', (patch) => updateSettings(patch || {}));
   h('settings:reset', () => { const s = store.resetAppearance(); send('settings', s); applyTaskbar(); return s; });
   h('data:set', (key, value) => {
@@ -460,6 +518,7 @@ function ipc() {
       case 'downloads': return shell.openPath(path.join(home, 'Downloads'));
       case 'documents': return shell.openPath(path.join(home, 'Documents'));
       case 'desktop': return shell.openPath(path.join(home, 'Desktop'));
+      case 'pictures': return shell.openPath(app.getPath('pictures'));
       case 'taskmgr': return isWin ? spawn('taskmgr.exe', [], { detached: true, stdio: 'ignore' }).unref() : false;
       case 'quit': setTimeout(() => app.quit(), 200); return true;
       case 'restart': setTimeout(() => { app.relaunch(); app.quit(); }, 200); return true;
@@ -469,11 +528,89 @@ function ipc() {
   h('net:weather', () => web.weather(store.settings.city, store.settings.units));
   h('net:geocode', (q) => web.geocode(q));
   h('net:rates', (base) => web.rates(base));
-  h('net:update', async () => {
-    const r = await web.latestRelease(REPO);
-    return { current: app.getVersion(), latest: r ? r.version : null, url: r ? r.url : `https://github.com/${REPO}/releases`, newer: !!(r && cmpVer(r.version, app.getVersion()) > 0) };
+  h('net:update', async (fresh) => {
+    const r = await web.latestRelease(REPO, !!fresh);
+    const newer = !!(r && cmpVer(r.version, app.getVersion()) > 0);
+    const plan = newer ? await patchPlan(r) : null;
+    return { current: app.getVersion(), latest: r ? r.version : null, url: r ? r.url : `https://github.com/${REPO}/releases`, notes: r ? r.notes : '', size: plan ? plan.size : r ? r.asset.size : 0, quick: !!plan, newer, canInstall: isWin && app.isPackaged && !!r };
+  });
+  h('update:install', async () => {
+    if (updating) throw new Error('Ya se está actualizando');
+    const r = await web.latestRelease(REPO, true);
+    if (!r || cmpVer(r.version, app.getVersion()) <= 0) throw new Error('Ya tienes la versión más reciente');
+    if (!isWin || !app.isPackaged) { shell.openExternal(r.url); return { opened: true }; }
+    updating = true;
+    // 1) quick update: only SurfBar's own files (~0.6 MB), swapped after SurfBar exits
+    const plan = await patchPlan(r);
+    if (plan) {
+      try {
+        const moves = await updater.stagePatch((u, o) => net.fetch(u, o), plan, process.resourcesPath, (p) => send('update:progress', p));
+        send('update:progress', 1);
+        const script = updater.swapScript(process.pid, moves, process.execPath);
+        spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        setTimeout(() => app.quit(), 400);
+        return { installing: r.version, quick: true };
+      } catch (e) {
+        console.error('quick update failed, using the full installer', e.message);
+        send('update:progress', 0);
+      }
+    }
+    // 2) full installer (Electron changed, no patch published, or the patch failed)
+    try {
+      const dest = path.join(app.getPath('temp'), 'SurfBar-Update', r.asset.name);
+      await updater.download((u, o) => net.fetch(u, o), r.asset.url, dest, r.asset.size, (p) => send('update:progress', p));
+      send('update:progress', 1);
+      // the installer closes this copy, installs over it and starts the new version (see surfbar.nsi)
+      spawn(dest, ['/S', '/UPDATE'], { detached: true, stdio: 'ignore' }).unref();
+      setTimeout(() => app.quit(), 600);
+      return { installing: r.version };
+    } catch (e) { updating = false; throw e; }
   });
   h('apps:importTaskbar', () => importTaskbarPins(true));
+  h('usage:bump', (name) => { if (typeof name !== 'string' || !name) return false; const u = store.data.usage; u[name] = (u[name] || 0) + 1; store.saveData(); return u[name]; });
+  h('usage:get', () => store.data.usage);
+  h('snippets:set', (list) => { if (!Array.isArray(list)) return false; store.data.snippets = list.filter((x) => typeof x === 'string').map((x) => x.slice(0, 5000)).slice(0, 50); store.saveData(); return true; });
+  h('sys:brightness', async (v) => (v == null ? platform.brightness() : platform.setBrightness(Math.max(0, Math.min(100, Math.round(v))))));
+  h('sys:displays', () => screen.getAllDisplays().map((d, i) => ({ id: d.id, label: d.label || `Pantalla ${i + 1}`, primary: d.id === screen.getPrimaryDisplay().id, size: `${d.size.width}×${d.size.height}` })));
+  h('sys:accent', () => { try { const c = systemPreferences.getAccentColor(); return /^[0-9a-f]{6}/i.test(c) ? '#' + c.slice(0, 6).toLowerCase() : null; } catch { return null; } });
+  h('app:diagnostics', async () => {
+    let mem = 0; try { for (const m of app.getAppMetrics()) mem += (m.memory && m.memory.workingSetSize) || 0; } catch { /* unsupported */ }
+    const avg = tickMs.length ? Math.round(tickMs.reduce((a, b) => a + b, 0) / tickMs.length) : null;
+    return { version: app.getVersion(), electron: process.versions.electron, helper: platform.helperAlive(), tickAvgMs: avg, tickMaxMs: tickMs.length ? Math.max(...tickMs) : null, memoryMB: Math.round(mem / 1024), uptimeMin: Math.round(process.uptime() / 60), taskbarHidden: taskbarApplied, logPath: logFile };
+  });
+  h('app:openLog', () => shell.showItemInFolder(logFile));
+  h('app:changelog', () => {
+    try {
+      const md = fs.readFileSync(path.join(ASSETS, 'CHANGELOG.md'), 'utf8');
+      const v = app.getVersion().replace(/\./g, '\\.');
+      const m = md.match(new RegExp(`## ${v}\\n([\\s\\S]*?)(?=\\n## |$)`));
+      return { version: app.getVersion(), text: m ? m[1].trim() : '' };
+    } catch { return { version: app.getVersion(), text: '' }; }
+  });
+  h('data:export', async () => {
+    holdFocus = true;
+    const r = await dialog.showSaveDialog(win, { title: 'Guardar copia de seguridad de SurfBar', defaultPath: path.join(app.getPath('documents'), `SurfBar-respaldo-${todayKey()}.json`), filters: [{ name: 'SurfBar', extensions: ['json'] }] });
+    holdFocus = false;
+    if (r.canceled || !r.filePath) return null;
+    const { events, notes, todos, snippets, usage } = store.data;
+    fs.writeFileSync(r.filePath, JSON.stringify({ app: 'SurfBar', version: app.getVersion(), exported: new Date().toISOString(), settings: store.settings, data: { events, notes, todos, snippets, usage } }, null, 1));
+    return r.filePath;
+  });
+  h('data:import', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Restaurar copia de seguridad de SurfBar', properties: ['openFile'], filters: [{ name: 'SurfBar', extensions: ['json'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const j = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
+    if (!j || j.app !== 'SurfBar' || typeof j.settings !== 'object') throw new Error('Ese archivo no es una copia de SurfBar');
+    const s = store.replaceAll(j.settings, j.data);
+    applyTaskbar(); registerHotkey(); send('settings', s);
+    return { settings: s, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, snippets: store.data.snippets } };
+  });
+  h('data:resetAll', async () => {
+    const s = store.resetAll();
+    store.data.events = []; store.data.todos = []; store.data.notes = ''; store.data.snippets = []; store.data.usage = {}; store.saveData(true);
+    await applyTaskbar(); registerHotkey(); send('settings', s);
+    return s;
+  });
   h('sys:peekTaskbar', async () => { if (!isWin) return false; peekUntil = Date.now() + 12000; await platform.taskbarPeek(true); return true; });
   h('sys:power', async (cmd) => {
     const labels = { sleep: 'Suspender', restart: 'Reiniciar', shutdown: 'Apagar', signout: 'Cerrar sesión' };
@@ -504,7 +641,9 @@ function ipc() {
   });
   h('menu:app', (info) => new Promise((resolve) => {
     const items = [];
-    if (info.running) items.push({ label: 'Cambiar a la ventana', click: () => resolve('focus') });
+    const wins = Array.isArray(info.windows) ? info.windows.slice(0, 12) : [];
+    if (wins.length > 1) { for (const w of wins) items.push({ label: String(w.title || 'Ventana').slice(0, 60), click: () => resolve('win:' + w.hwnd) }); items.push({ type: 'separator' }); }
+    else if (info.running) items.push({ label: 'Cambiar a la ventana', click: () => resolve('focus') });
     items.push({ label: info.running ? 'Abrir otra ventana' : 'Abrir', click: () => resolve('launch') });
     items.push({ type: 'separator' });
     if (info.pinned) items.push({ label: 'Quitar del dock', click: () => resolve('unpin') });
@@ -512,6 +651,16 @@ function ipc() {
     if (info.path) items.push({ label: 'Mostrar en la carpeta', click: () => resolve('reveal') });
     if (info.running) { items.push({ type: 'separator' }); items.push({ label: 'Cerrar ventana', click: () => resolve('close') }); }
     Menu.buildFromTemplate(items).popup({ window: win, callback: () => setTimeout(() => resolve(null), 50) });
+  }));
+  h('menu:widget', (info) => new Promise((resolve) => {
+    Menu.buildFromTemplate([
+      { label: `Quitar «${String(info.label).slice(0, 40)}» del dock`, click: () => resolve('remove') },
+      { label: 'Mover a la izquierda', enabled: !info.first, click: () => resolve('left') },
+      { label: 'Mover a la derecha', enabled: !info.last, click: () => resolve('right') },
+      { type: 'separator' },
+      { label: 'Elegir y ordenar widgets…', click: () => resolve('widgets') },
+      { label: 'Ajustes de SurfBar…', click: () => resolve('settings') },
+    ]).popup({ window: win, callback: () => setTimeout(() => resolve(null), 50) });
   }));
   h('menu:dock', () => new Promise((resolve) => {
     const s = store.settings;
@@ -531,12 +680,37 @@ function ipc() {
   ipcMain.on('renderer:error', (_e, msg) => { rendererErrors.push(String(msg).slice(0, 500)); });
 }
 let rendererReady = false;
+
+// ---------------------------------------------------------------- diagnostic log (userData/surfbar.log, rotated at 1 MB)
+let logFile = '';
+function setupLog() {
+  logFile = path.join(app.getPath('userData'), 'surfbar.log');
+  const write = (level, args) => {
+    try {
+      if (fs.existsSync(logFile) && fs.statSync(logFile).size > 1024 * 1024) fs.renameSync(logFile, logFile + '.1');
+      fs.appendFileSync(logFile, `${new Date().toISOString()} ${level} ${args.map((a) => (a instanceof Error ? a.stack : typeof a === 'string' ? a : JSON.stringify(a))).join(' ')}\n`);
+    } catch { /* logging must never break the app */ }
+  };
+  for (const [k, level] of [['error', 'ERROR'], ['warn', 'WARN']]) { const orig = console[k].bind(console); console[k] = (...a) => { write(level, a); orig(...a); }; }
+  write('INFO', [`SurfBar ${app.getVersion()} start · Electron ${process.versions.electron} · ${process.platform}`]);
+}
 const rendererErrors = [];
 
 function cmpVer(a, b) {
   const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
   for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0); }
   return 0;
+}
+
+// Quick-update plan, or null when the full installer is needed. The portable build always uses the full path
+// (its files live in a temporary folder that is recreated on every start).
+async function patchPlan(r) {
+  if (!isWin || !app.isPackaged || process.env.PORTABLE_EXECUTABLE_DIR || !r.hasPatch) return null;
+  try {
+    const res = await net.fetch(r.assets['surfbar-update.json'].url, { headers: { 'User-Agent': 'SurfBar-Updater' } });
+    if (!res.ok) return null;
+    return updater.planPatch(await res.json(), r, process.versions.electron);
+  } catch { return null; }
 }
 
 // ---------------------------------------------------------------- self-test (CI on real Windows)
@@ -555,7 +729,49 @@ async function selfTest(outFile) {
   await step('media', () => platform.media());
   await step('taskbar.pins', async () => { const p = await platform.taskbarPins(); return { count: Array.isArray(p) ? p.length : p ? 1 : 0 }; });
   await step('winkey', async () => { if (!isWin) return 'n/a'; const on = await platform.winKey(true); await platform.winKey(false); if (!on) throw new Error('hook not installed'); return 'hook ok'; });
+  await step('taskbar.hide', async () => {
+    if (!isWin) return 'n/a';
+    const st = await platform.taskbarGet();
+    if (!st || !st.visible) return 'no Windows taskbar in this session';
+    // hide the real taskbar like a user would, run as normal for 6 s, count display events (the old loop flooded them)
+    let events = 0;
+    const count = () => { events++; };
+    watchDisplays(); screen.on('display-metrics-changed', count);
+    store.setSettings({ hideTaskbar: true });
+    try {
+      await applyTaskbar();
+      const t0 = Date.now(); let ticks = 0, slowest = 0;
+      while (Date.now() - t0 < 6000) { const a = Date.now(); await tick(); slowest = Math.max(slowest, Date.now() - a); ticks++; await new Promise((r) => setTimeout(r, 1000)); }
+      const hidden = !(await platform.taskbarGet()).visible;
+      if (events > 4) throw new Error(`feedback loop: ${events} display events in 6 s`);
+      if (!hidden) throw new Error('Windows taskbar did not stay hidden');
+      return { events, ticks, slowestTickMs: slowest };
+    } finally {
+      screen.removeListener('display-metrics-changed', count); screen.removeListener('display-metrics-changed', onDisplayChange);
+      await restoreTaskbar(); store.setSettings({ hideTaskbar: false });
+    }
+  });
   await step('files', async () => { await files.build(5000); return { indexed: files.items.length }; });
+  await step('update.swap', async () => {
+    if (!isWin) return 'n/a';
+    // runs the real quick-update swap script against a throwaway folder
+    const rfs = require('original-fs'); // real files, even when the name ends in .asar
+    const dir = rfs.mkdtempSync(path.join(os.tmpdir(), 'surf-swap-'));
+    const target = path.join(dir, "app's.asar"), staged = target + '.download';
+    rfs.writeFileSync(target, 'OLD'); rfs.writeFileSync(staged, 'NEW');
+    const waiter = spawn('ping.exe', ['-n', '2', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
+    const script = updater.swapScript(waiter.pid, [[staged, target]], path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe'));
+    await new Promise((resolve, reject) => {
+      const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'ignore', windowsHide: true });
+      const t = setTimeout(() => { ps.kill(); reject(new Error('swap script timeout')); }, 30000);
+      ps.on('exit', () => { clearTimeout(t); resolve(); });
+    });
+    const now = rfs.readFileSync(target, 'utf8');
+    const left = rfs.existsSync(staged);
+    rfs.rmSync(dir, { recursive: true, force: true });
+    if (now !== 'NEW' || left) throw new Error(`swap failed (content ${now}, staged left: ${left})`);
+    return 'swapped';
+  });
   await step('renderer', async () => {
     const t0 = Date.now();
     while (!rendererReady && Date.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 200));
@@ -570,7 +786,7 @@ async function selfTest(outFile) {
     if (rendererErrors.length) throw new Error(rendererErrors.join(' | '));
     return img.getSize();
   });
-  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'taskbar.pins', 'winkey'];
+  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'taskbar.pins', 'winkey', 'update.swap', 'taskbar.hide'];
   report.ok = critical.every((k) => report.steps[k] && report.steps[k].ok);
   fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
   quitting = true;
@@ -580,6 +796,7 @@ async function selfTest(outFile) {
 // ---------------------------------------------------------------- boot
 async function boot() {
   store = createStore(app.getPath('userData'));
+  setupLog();
   iconDir = path.join(app.getPath('userData'), 'icons-256');
   fs.mkdirSync(iconDir, { recursive: true });
   platform = createPlatform();
@@ -609,8 +826,12 @@ async function boot() {
 
   powerMonitor.on('lock-screen', () => { screenLocked = true; });
   powerMonitor.on('unlock-screen', () => { screenLocked = false; });
-  powerMonitor.on('resume', () => { applyTaskbar(); });
-  screen.on('display-metrics-changed', () => { layoutWindow(); if (store.settings.hideTaskbar) applyTaskbar(); });
+  powerMonitor.on('suspend', () => { suspended = true; });
+  powerMonitor.on('resume', () => { suspended = false; applyTaskbar(); });
+  // log off / shut down: give the Windows taskbar back before Windows closes us
+  win.on('query-session-end', () => { if (taskbarApplied) restoreTaskbar(); });
+  win.on('session-end', () => { if (taskbarApplied) restoreTaskbar(); store.flush(); });
+  watchDisplays();
   screen.on('display-added', layoutWindow);
   screen.on('display-removed', layoutWindow);
 }

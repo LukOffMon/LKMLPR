@@ -54,7 +54,7 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
   // v1.1: Start menu, new panels, every widget on the dock
   await p.evaluate(() => SurfUI.setSettings({ theme: 'dark', position: 'bottom', dockSize: 80, widgets: ['search', 'start', 'apps', 'clock', 'weather', 'media'] }));
   await p.waitForTimeout(700);
-  for (const [name, file] of [['start', '22-start'], ['help', '23-help'], ['clipboard', '24-clipboard'], ['todo', '25-todo'], ['power', '26-power'], ['replace', '27-replace']]) {
+  for (const [name, file] of [['start', '22-start'], ['help', '23-help'], ['clipboard', '24-clipboard'], ['todo', '25-todo'], ['power', '26-power'], ['replace', '27-replace'], ['update', '27b-update']]) {
     await p.evaluate((n) => SurfUI.openPanel(n, null, { force: true }), name); await p.waitForTimeout(800);
     await shot(file);
     await p.evaluate(() => SurfUI.closePanel()); await p.waitForTimeout(250);
@@ -77,6 +77,30 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
     if (!first.trim()) errs.push('no result for: ' + q);
   }
   await shot('30-search-ip');
+  // v1.3
+  await p.evaluate(() => SurfUI.setSettings({ widgets: ['search', 'toggles', 'volume', 'start', 'apps', 'clock', 'weather', 'media'], dockSize: 80 }));
+  await p.waitForTimeout(800);
+  for (const [name, file, opts] of [['start', '31-start13', {}], ['toggles', '32-toggles13', {}], ['settings', '33-data', { tab: 'data' }], ['whatsnew', '34-whatsnew', {}], ['clipboard', '35-snippets', {}]]) {
+    await p.evaluate(([n, o]) => SurfUI.openPanel(n, null, { force: true, ...o }), [name, opts]); await p.waitForTimeout(900);
+    await shot(file);
+    await p.evaluate(() => SurfUI.closePanel()); await p.waitForTimeout(250);
+  }
+  for (const q of ['30% de descuento en 500', 'spotfy', 'brillo 60', 'tarea mañana pagar la luz']) {
+    await p.evaluate((x) => SurfUI.openPanel('search', null, { force: true, query: x }), q); await p.waitForTimeout(450);
+    const first = await p.evaluate(() => (document.querySelector('.results .res') || {}).innerText || '');
+    if (!first.trim()) errs.push('no result for: ' + q);
+  }
+  await p.evaluate(() => SurfUI.closePanel());
+  await p.evaluate(() => SurfUI.setSettings({ dockStyle: 'docked', compact: true, theme: 'auto' })); await p.waitForTimeout(900);
+  await shot('36-docked-compact');
+  await p.evaluate(() => SurfUI.setSettings({ dockStyle: 'floating', compact: false, autoHideDock: true })); await p.waitForTimeout(300);
+  await p.mouse.move(800, 200); await p.waitForTimeout(1700);
+  const tucked = await p.evaluate(() => document.getElementById('dock').classList.contains('tucked'));
+  if (!tucked) errs.push('auto-hide did not tuck the dock');
+  await p.mouse.move(800, 758); await p.waitForTimeout(500);
+  const shown = await p.evaluate(() => !document.getElementById('dock').classList.contains('tucked'));
+  if (!shown) errs.push('auto-hide did not reveal the dock at the edge');
+  await shot('37-autohide-revealed');
   await b.close();
   if (errs.length) { console.error(errs.join('\n')); process.exit(1); }
   console.log('UI OK ->', OUT);
