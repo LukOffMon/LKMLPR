@@ -455,13 +455,41 @@ body.pos-top #toasts { bottom: auto; top: calc(var(--bar) + 22px); }
 @keyframes toastOut { to { opacity: 0; transform: translateY(8px) scale(.95); } }
 
 /* onboarding */
-.panel.welcome { width: 440px; text-align: center; padding: 26px 26px 22px; }
+.panel.welcome { width: 480px; text-align: center; padding: 26px 26px 22px; }
 .welcome .logo { width: 72px; height: 72px; margin: 0 auto 10px; animation: float 4s ease-in-out infinite; }
 .welcome h2 { margin: 0 0 6px; font: 700 24px/1.15 var(--display); }
 .welcome p { color: var(--muted); margin: 0 0 16px; }
 .welcome ul { text-align: left; margin: 0 0 18px; padding: 0; list-style: none; display: grid; gap: 8px; }
 .welcome li { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--faint); animation: resIn .4s var(--ease) both; animation-delay: calc(var(--i) * 70ms + 150ms); }
 .welcome li .ic { color: var(--accent); }
+.welcome .btn { white-space: nowrap; }
+
+/* SurfBar Start (Windows key) */
+.panel.startp { width: 640px; height: min(620px, calc(100vh - var(--bar) - 40px)); }
+.startp .sbox { display: flex; align-items: center; gap: 10px; margin: 16px 18px 6px; padding: 0 14px; height: 42px; border-radius: 14px; background: var(--faint); border: 1px solid var(--line); color: var(--muted); transition: border-color .2s, box-shadow .2s; }
+.startp .sbox:focus-within { border-color: rgba(var(--accent-rgb), .55); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .12); }
+.startp .sbox input { flex: 1; background: none; border: 0; outline: none; font-size: 14px; color: var(--text); }
+.startp .sbody { flex: 1; overflow: auto; padding: 4px 16px 8px; }
+.startp .sbody::-webkit-scrollbar { width: 8px; }
+.startp .sbody::-webkit-scrollbar-thumb { background: var(--line); border-radius: 9px; }
+.shead { display: flex; align-items: center; justify-content: space-between; padding: 12px 6px 8px; font-size: 13.5px; }
+.shead .btn .ic { width: 13px; height: 13px; }
+.tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.tile { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 12px 4px 10px; border-radius: 14px; font-size: 11.5px; text-align: center; animation: resIn .4s var(--spring) both; animation-delay: calc(var(--i, 0) * 22ms); transition: background-color .15s, transform .25s var(--spring); }
+.tile:hover { background: var(--hover); }
+.tile:active { transform: scale(.93); }
+.tile .ti { width: 40px; height: 40px; display: grid; place-items: center; --icon: 40px; }
+.tile .ti img, .tile .ti .ph { width: 40px; height: 40px; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(0,0,0,.3)); }
+.tile .ti .ph { border-radius: 11px; display: grid; place-items: center; font: 700 17px/1 var(--display); color: #fff; background: linear-gradient(145deg, hsl(var(--h) 80% 62%), hsl(calc(var(--h) + 40) 75% 44%)); }
+.tile span { max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.alist .res .ico img, .alist .res .ico .ph { width: 26px; height: 26px; border-radius: 7px; }
+.alist .res .ico .ph { display: grid; place-items: center; font-weight: 700; color: #fff; background: linear-gradient(145deg, hsl(var(--h) 80% 62%), hsl(calc(var(--h) + 40) 75% 44%)); }
+.startp .sfoot { display: flex; align-items: center; gap: 6px; padding: 10px 14px 12px 18px; border-top: 1px solid var(--line); background: rgba(0,0,0,.08); }
+.startp .me { flex: 1; display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.startp .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--accent), #7b5cff); }
+.sw2.chk::after { display: none; }
+.sw2.chk.on::before { content: "✓"; display: grid; place-items: center; height: 100%; color: #fff; font-weight: 800; font-size: 13px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }

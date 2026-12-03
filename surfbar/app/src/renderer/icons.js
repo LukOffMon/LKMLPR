@@ -71,6 +71,12 @@
     history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5"/><path d="M3.5 4v4.5H8M12 8v4.5l3 1.5"/>',
     wave: '<path d="M2.5 15c2.2 0 2.9-3.5 5.6-3.5s3.2 3.5 5.6 3.5 3.1-3.5 5.6-3.5c1 0 1.7.4 2.2.9"/><path d="M2.5 19.5c2.2 0 2.9-2.2 5.6-2.2s3.2 2.2 5.6 2.2 3.1-2.2 5.6-2.2"/><path d="M5.5 10.5C6.8 6.6 10 4 14 4c2.6 0 4.8 1 6.3 2.8-3.4-.5-6.3 1.4-7.3 4.2"/>',
     import: '<path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 16v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V16"/>',
+    drop: '<path d="M12 3.5c3.5 4.2 6 7.5 6 10.5a6 6 0 0 1-12 0c0-3 2.5-6.3 6-10.5z"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5"/>',
+    bitcoin: '<circle cx="12" cy="12" r="8.5"/><path d="M9.5 7.5h3.8a2 2 0 0 1 0 4H9.5zM9.5 11.5h4.3a2.1 2.1 0 0 1 0 4.2H9.5zM9.5 7.5v8.2M11 6v1.5M13 6v1.5M11 15.7v1.8M13 15.7v1.8"/>',
+    wind: '<path d="M3 9h11a2.5 2.5 0 1 0-2.5-2.5M3 13h15a2.5 2.5 0 1 1-2.5 2.5M3 17h8"/>',
+    leaf: '<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19c3-4 6-7 10-9"/>',
+    signal: '<path d="M5 19v-3M10 19v-6M15 19v-9M20 19V6"/>',
+    chevronUp: '<path d="m6 15 6-6 6 6"/>',
     star: '<path d="m12 3.8 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z"/>',
   };
   window.ICON = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.spark}</svg>`;

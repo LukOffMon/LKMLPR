@@ -28,6 +28,17 @@ const DEFAULTS = Object.freeze({
   searchEngine: 'google',
   recent: [],
   firstRun: true,
+  winKey: true,
+  taskbarAsked: false,
+  pinsImported: false,
+  clipboardHistory: false,
+  countdown: { title: 'Año nuevo', date: '' },
+  fxPair: 'USD-MXN',
+  waterGoal: 8,
+  waterEvery: 60,
+  breakEvery: 50,
+  remindWater: false,
+  remindBreaks: false,
 });
 
 const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
@@ -44,7 +55,12 @@ function sanitize(s) {
   o.theme = ['dark', 'light'].includes(o.theme) ? o.theme : 'dark';
   o.position = ['bottom', 'top'].includes(o.position) ? o.position : 'bottom';
   o.units = o.units === 'f' ? 'f' : 'c';
-  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun']) o[k] = !!o[k];
+  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks']) o[k] = !!o[k];
+  o.countdown = o.countdown && typeof o.countdown.title === 'string' ? { title: o.countdown.title.slice(0, 40), date: /^\d{4}-\d{2}-\d{2}$/.test(o.countdown.date) ? o.countdown.date : '' } : { ...DEFAULTS.countdown };
+  o.fxPair = /^[A-Z]{3}-[A-Z]{3}$/.test(o.fxPair) ? o.fxPair : DEFAULTS.fxPair;
+  o.waterGoal = num(o.waterGoal, 1, 20, DEFAULTS.waterGoal);
+  o.waterEvery = num(o.waterEvery, 15, 240, DEFAULTS.waterEvery);
+  o.breakEvery = num(o.breakEvery, 15, 180, DEFAULTS.breakEvery);
   o.widgets = Array.isArray(o.widgets) ? [...new Set(o.widgets.filter((w) => typeof w === 'string'))] : DEFAULTS.widgets.slice();
   o.dockToggles = Array.isArray(o.dockToggles) ? [...new Set(o.dockToggles.filter((w) => typeof w === 'string'))].slice(0, 8) : DEFAULTS.dockToggles.slice();
   o.pinned = Array.isArray(o.pinned) ? o.pinned.filter((p) => p && typeof p.name === 'string' && (p.lnk || p.appId || p.target)).slice(0, 40) : [];
@@ -86,6 +102,9 @@ function createStore(dir) {
   d.notes = typeof d.notes === 'string' ? d.notes : '';
   d.screen = d.screen && typeof d.screen === 'object' ? d.screen : {};
   d.taskbar = d.taskbar && typeof d.taskbar === 'object' ? d.taskbar : null;
+  d.todos = Array.isArray(d.todos) ? d.todos : [];
+  d.water = d.water && typeof d.water === 'object' ? d.water : { date: '', count: 0 };
+  d.focus = d.focus && typeof d.focus === 'object' ? d.focus : { date: '', count: 0 };
   return {
     get settings() { return settingsFile.data; },
     setSettings(patch) {

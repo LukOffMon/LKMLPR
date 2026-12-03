@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SurfBar — tu barra de tareas, reinventada</title>
-<meta name="description" content="SurfBar reemplaza la barra de tareas de Windows: búsqueda que entiende lo que le dices, apps con magnificación, interruptores rápidos, calendario y 18 widgets. Gratis para Windows 10 y 11.">
+<meta name="description" content="SurfBar reemplaza la barra de tareas de Windows: búsqueda que entiende lo que le dices, apps con magnificación, interruptores rápidos, calendario, su propio Inicio y 49 widgets. Gratis para Windows 10 y 11.">
 <meta property="og:title" content="SurfBar — tu barra de tareas, reinventada">
 <meta property="og:description" content="Dile «ponlo rosa», «volumen 30» o «hora en tokio». Apps, archivos, cuentas y widgets en una sola barra.">
 <link rel="icon" href="app/src/renderer/logo.svg">
@@ -162,6 +162,19 @@ footer { padding: 40px 20px 60px; text-align: center; color: var(--muted); font-
 
 <section class="feat" style="padding-top:60px">
   <div class="wrap">
+    <div class="sec-head rv"><div class="kick">Nuevo en 1.1</div><h2>La tecla Windows abre <span class="hl">tu Inicio de SurfBar</span>.</h2><p>Una sola barra: SurfBar ocupa el lugar de la de Windows, acomoda el escritorio encima del dock e importa las apps que tenías ancladas. Y más de 100 cosas que puedes pedirle.</p></div>
+    <div class="grid">
+      <div class="card rv"><button class="try" data-panel="start">Abrir</button><div class="k">Inicio propio</div><h3>Tecla Windows → SurfBar</h3><p>Apps ancladas, todas las apps, archivos recientes y energía. El Inicio de Windows sigue a un clic.</p></div>
+      <div class="card rv"><button class="try" data-q="días hasta navidad">Probar</button><div class="k">Herramientas</div><h3>Respuestas al instante</h3><p>Días hasta una fecha, edad, propinas, dividir la cuenta, contraseñas, UUID, Base64, colores, tu IP y la latencia.</p><div class="pill">días hasta navidad</div></div>
+      <div class="card rv"><button class="try" data-q="pantalla">Probar</button><div class="k">Windows</div><h3>Cualquier configuración</h3><p>«pantalla», «sonido», «windows update», «impresoras», «apps de inicio»… y «apagar», «reiniciar», «suspender».</p><div class="pill">pantalla</div></div>
+      <div class="card rv wide"><button class="try" data-q="youtube lofi">Probar</button><div class="k">Web</div><h3>Busca directo donde quieres</h3><p>«youtube lofi», «mapa cafeterías», «wiki surf», «traduce hola al ingles», «amazon audífonos», «spotify jazz».</p><div class="pill">youtube lofi</div></div>
+      <div class="card rv"><button class="try" data-panel="help">Ver todo</button><div class="k">Productividad</div><h3>Tareas, agua y pausas</h3><p>«tarea pagar la luz», cronómetro, historial del portapapeles y recordatorios para cuidarte.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="feat" style="padding-top:60px">
+  <div class="wrap">
     <div class="sec-head rv"><div class="kick">Todo a la mano</div><h2>Tus apps, con <span class="hl">magnificación estilo Mac</span>.</h2><p>Ancla lo que quieras, arrastra para ordenar, suelta un .exe para agregarlo. Los puntos te dicen qué está abierto; un clic cambia de ventana, otro la minimiza.</p></div>
     <div class="grid">
       <div class="card rv"><button class="try" data-panel="toggles">Abrir</button><div class="k">Interruptores rápidos</div><h3>Elige los tuyos</h3><p>Wi-Fi, Bluetooth, modo avión, micrófono, silencio, mantener despierto, iconos del escritorio y modo oscuro — de verdad, no atajos.</p></div>
@@ -173,7 +186,7 @@ footer { padding: 40px 20px 60px; text-align: center; color: var(--muted); font-
 
 <section class="feat" id="widgets">
   <div class="wrap">
-    <div class="sec-head rv"><div class="kick">18 widgets</div><h2>Elige los tuyos.<br>Ponlos en el orden que quieras.</h2></div>
+    <div class="sec-head rv"><div class="kick">49 widgets</div><h2>Elige los tuyos.<br>Ponlos en el orden que quieras.</h2></div>
     <div class="cloud rv" id="cloud"></div>
   </div>
 </section>
@@ -183,10 +196,10 @@ footer { padding: 40px 20px 60px; text-align: center; color: var(--muted); font-
     <div class="dlbox rv">
       <img src="app/src/renderer/logo.svg" alt="">
       <h2>SurfBar</h2>
-      <p class="muted" id="ver">Versión 1.0.0 · Windows 10 y 11 (64 bits)</p>
+      <p class="muted" id="ver">Versión 1.1.0 · Windows 10 y 11 (64 bits)</p>
       <div class="cta" style="margin-top:22px">
-        <a class="btn pri" id="dl-setup" href="https://github.com/LukOffMon/LKMLPR/releases/download/surfbar-v1.0.0/SurfBar-Setup-1.0.0.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 16v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V16"/></svg>Descargar instalador (.exe)</a>
-        <a class="btn" id="dl-portable" href="https://github.com/LukOffMon/LKMLPR/releases/download/surfbar-v1.0.0/SurfBar-Portable-1.0.0.exe">Versión portable</a>
+        <a class="btn pri" id="dl-setup" href="https://github.com/LukOffMon/LKMLPR/releases/download/surfbar-v1.1.0/SurfBar-Setup-1.1.0.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 16v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V16"/></svg>Descargar instalador (.exe)</a>
+        <a class="btn" id="dl-portable" href="https://github.com/LukOffMon/LKMLPR/releases/download/surfbar-v1.1.0/SurfBar-Portable-1.1.0.exe">Versión portable</a>
       </div>
       <div class="steps">
         <div><b>1 · Instala</b>Abre <i>SurfBar-Setup.exe</i>. Si Windows SmartScreen avisa: «Más información» → «Ejecutar de todas formas».</div>
@@ -276,7 +289,7 @@ footer { padding: 40px 20px 60px; text-align: center; color: var(--muted); font-
   });
 
   // widget cloud -> lines up in order
-  const W = [['Búsqueda', '#3d8bff'], ['Interruptores', '#ff3d7f'], ['Volumen', '#ff3d7f'], ['Inicio', '#e8edf5'], ['Apps', '#22d3ee'], ['Reloj', '#e8edf5'], ['Rendimiento', '#31d07c'], ['Tiempo en pantalla', '#8b5cf6'], ['Clima', '#ffb020'], ['Reproduciendo', '#ff3d7f'], ['Pomodoro', '#ff5a6e'], ['Red', '#22d3ee'], ['Batería', '#31d07c'], ['Fecha', '#3d8bff'], ['Reloj mundial', '#14b8a6'], ['Disco', '#8b5cf6'], ['Notas', '#ffd23f'], ['Próximo evento', '#ff8a1f']];
+  const W = [['Búsqueda', '#3d8bff'], ['Interruptores', '#ff3d7f'], ['Volumen', '#ff3d7f'], ['Inicio', '#e8edf5'], ['Apps', '#22d3ee'], ['Reloj', '#e8edf5'], ['Rendimiento', '#31d07c'], ['Tiempo en pantalla', '#8b5cf6'], ['Clima', '#ffb020'], ['Reproduciendo', '#ff3d7f'], ['Pomodoro', '#ff5a6e'], ['Red', '#22d3ee'], ['Batería', '#31d07c'], ['Fecha', '#3d8bff'], ['Reloj mundial', '#14b8a6'], ['Disco', '#8b5cf6'], ['Notas', '#ffd23f'], ['Próximo evento', '#ff8a1f'], ['Cronómetro', '#22d3ee'], ['Cuenta regresiva', '#ff8a1f'], ['Portapapeles', '#8b5cf6'], ['Tareas', '#31d07c'], ['Agua', '#3d8bff'], ['Pausas activas', '#ffb020'], ['Frase del día', '#ffd23f'], ['Tipo de cambio', '#31d07c'], ['Bitcoin', '#ff8a1f'], ['Semana del año', '#3d8bff'], ['Progreso del día', '#22d3ee'], ['Progreso del año', '#8b5cf6'], ['Fin de semana', '#ffb020'], ['Fase lunar', '#e8edf5'], ['Amanecer y atardecer', '#ffb020'], ['Viento y humedad', '#22d3ee'], ['Índice UV', '#ff8a1f'], ['Calidad del aire', '#31d07c'], ['Dirección IP', '#3d8bff'], ['Latencia', '#14b8a6'], ['Tiempo encendida', '#8b5cf6'], ['Captura', '#e8edf5'], ['Mostrar escritorio', '#3d8bff'], ['Bloquear', '#ff3d7f'], ['Papelera', '#93a0bb'], ['Descargas', '#22d3ee'], ['Energía', '#ff5a6e'], ['Modo oscuro', '#e8edf5'], ['Bandeja de Windows', '#3d8bff'], ['Espacio', '#93a0bb'], ['Separador', '#93a0bb']];
   const cloud = document.getElementById('cloud');
   const chips = W.map(([n, c]) => { const el = document.createElement('div'); el.className = 'chip'; el.innerHTML = `<i style="--c:${c}"></i>${n}`; cloud.appendChild(el); return el; });
   function scatter() { chips.forEach((el) => { el.style.left = '0'; el.style.top = '0'; el.style.transform = `translate(${Math.random() * (cloud.clientWidth - 160)}px, ${Math.random() * (cloud.clientHeight - 40)}px) rotate(${(Math.random() - .5) * 18}deg)`; }); }

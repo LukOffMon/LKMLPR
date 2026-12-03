@@ -30,6 +30,9 @@ let taskbarApplied = false;
 let hotkeyRegistered = '';
 let screenLocked = false;
 let iconDir;
+let desiredWork = null, peekUntil = 0;
+const clipHistory = [];
+let lastClip = '';
 
 // ---------------------------------------------------------------- helpers
 const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); };
@@ -71,12 +74,21 @@ async function applyTaskbar() {
         ? [phys.x, phys.y + r, phys.x + phys.width, phys.y + phys.height]
         : [phys.x, phys.y, phys.x + phys.width, phys.y + phys.height - r];
       await platform.taskbarHide(work);
+      desiredWork = work;
       taskbarApplied = true;
     } else if (taskbarApplied || store.data.taskbar) {
       await restoreTaskbar();
     }
   } catch (e) { console.error('taskbar', e.message); }
+  applyWinKey();
   layoutWindow();
+}
+
+// The Windows key opens SurfBar's search only while SurfBar replaces the Windows taskbar.
+async function applyWinKey() {
+  if (!isWin) return;
+  const s = store.settings;
+  try { await platform.winKey(s.winKey && s.hideTaskbar); } catch (e) { console.error('winkey', e.message); }
 }
 
 async function restoreTaskbar() {
@@ -85,6 +97,7 @@ async function restoreTaskbar() {
   try { await platform.taskbarRestore(saved ? saved.state : 2, saved ? saved.work : null); } catch (e) { console.error('restore taskbar', e.message); }
   store.data.taskbar = null; store.saveData(true);
   taskbarApplied = false;
+  desiredWork = null;
 }
 
 // ---------------------------------------------------------------- window
@@ -141,6 +154,7 @@ function updateSettings(patch) {
   const s = store.setSettings(patch);
   if ('hotkey' in patch) registerHotkey();
   if ('launchAtLogin' in patch) applyLoginItem();
+  if ('winKey' in patch) applyWinKey();
   if ('hideTaskbar' in patch || ('position' in patch && s.hideTaskbar) || ('dockSize' in patch && s.hideTaskbar && before.dockSize !== s.dockSize)) applyTaskbar();
   else if ('position' in patch) layoutWindow();
   rebuildTray();
@@ -184,7 +198,9 @@ function diskInfo() {
 
 async function tick() {
   let t = null;
-  try { t = await platform.tick({ taskbar: store.settings.hideTaskbar && taskbarApplied }); } catch (e) { t = null; }
+  const keepHidden = store.settings.hideTaskbar && taskbarApplied && Date.now() > peekUntil;
+  try { t = await platform.tick({ taskbar: keepHidden, work: keepHidden ? desiredWork : null }); } catch (e) { t = null; }
+  pollClipboard();
   const cpu = cpuUsage();
   const mem = Math.round(100 * (1 - os.freemem() / os.totalmem()));
   pushHist(history.cpu, cpu); pushHist(history.mem, mem);
@@ -230,6 +246,28 @@ function screenTick(step) {
   store.saveData();
 }
 
+// clipboard history: text only, kept in memory (never written to disk), only when the user turned it on
+function pollClipboard() {
+  if (!store.settings.clipboardHistory) return;
+  let t = '';
+  try { t = clipboard.readText(); } catch { return; }
+  if (!t || t === lastClip || t.length > 5000) return;
+  lastClip = t;
+  const i = clipHistory.indexOf(t); if (i >= 0) clipHistory.splice(i, 1);
+  clipHistory.unshift(t);
+  if (clipHistory.length > 30) clipHistory.pop();
+  send('clip', clipHistory.length);
+}
+let holdFocus = false;
+
+async function onWinKey() {
+  if (!win) return;
+  if (!win.isVisible()) win.showInactive();
+  try { await platform.focus(Number(win.getNativeWindowHandle().readBigUInt64LE ? win.getNativeWindowHandle().readBigUInt64LE(0) : win.getNativeWindowHandle().readUInt32LE(0)), false); } catch { /* fall back to Electron focus */ }
+  win.focus();
+  send('panel:toggle', 'start');
+}
+
 // ---------------------------------------------------------------- apps & icons
 let appsCache = null;
 async function listApps(refresh) {
@@ -244,9 +282,28 @@ async function listApps(refresh) {
   return list;
 }
 
-function seedPinned(list) {
+async function importTaskbarPins(merge) {
+  let pins = [];
+  try { pins = await platform.taskbarPins(); } catch (e) { console.error('pins', e.message); }
+  if (!Array.isArray(pins)) pins = pins ? [pins] : [];
+  pins = pins.filter((p) => p && p.name && (p.lnk || p.target)).map((p) => ({ name: p.name, appId: '', lnk: p.lnk || '', target: p.target || '' }));
+  if (!pins.length) return 0;
+  const cur = store.settings.pinned;
+  const same = (a, b) => (a.lnk && a.lnk === b.lnk) || (a.target && b.target && a.target.toLowerCase() === b.target.toLowerCase()) || a.name.toLowerCase() === b.name.toLowerCase();
+  const fresh = pins.filter((p) => !cur.some((c) => same(c, p)));
+  const pinned = merge ? [...pins.filter((p) => fresh.includes(p)), ...cur] : pins;
+  updateSettings({ pinned, pinnedSeeded: true, pinsImported: true });
+  return merge ? fresh.length : pins.length;
+}
+
+async function seedPinned(list) {
   const s = store.settings;
-  if (s.pinnedSeeded || !list.length) return;
+  if (isWin && !s.pinsImported) {
+    const n = await importTaskbarPins(s.pinnedSeeded);
+    if (n) { send('toast', { text: `${n} ${n === 1 ? 'app anclada importada' : 'apps ancladas importadas'} de la barra de Windows` }); return; }
+    updateSettings({ pinsImported: true });
+  }
+  if (store.settings.pinnedSeeded || !list.length) return;
   const wanted = [/^(file explorer|explorador de archivos)$/i, /^google chrome$/i, /^microsoft edge$/i, /^(visual studio code)$/i, /^spotify/i, /^discord$/i, /^telegram/i, /^whatsapp$/i, /^steam$/i, /^(notepad|bloc de notas)$/i, /^(settings|configuraci[oó]n)$/i];
   const pinned = [];
   for (const re of wanted) {
@@ -276,7 +333,7 @@ async function iconFor(key) {
   if (key.lnk) cands.push(key.lnk);
   if (key.path) cands.push(key.path);
   for (const c of cands) {
-    try { b64 = await platform.icon(c, 128, 0x4); } catch { b64 = null; }
+    try { b64 = await platform.icon(c, 256, 0x4); } catch { b64 = null; }
     if (b64) break;
   }
   if (!b64) {
@@ -288,6 +345,21 @@ async function iconFor(key) {
   if (!b64) return null;
   try { fs.writeFileSync(file, Buffer.from(b64, 'base64')); } catch { /* cache is optional */ }
   return 'data:image/png;base64,' + b64;
+}
+
+// most recently changed files in Desktop / Downloads / Documents (top level only: fast)
+function recentFiles() {
+  const out = [];
+  for (const n of ['Desktop', 'Escritorio', 'Downloads', 'Descargas', 'Documents', 'Documentos']) {
+    const dir = path.join(os.homedir(), n);
+    let names = []; try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const name of names) {
+      if (name.startsWith('.') || /^desktop\.ini$/i.test(name) || /\.lnk$/i.test(name)) continue;
+      try { const st = fs.statSync(path.join(dir, name)); out.push({ name, path: path.join(dir, name), dir: st.isDirectory(), mtime: st.mtimeMs, kind: require('./files').kindOf(name, st.isDirectory()) }); } catch { /* skip */ }
+    }
+  }
+  const seen = new Set();
+  return out.sort((a, b) => b.mtime - a.mtime).filter((f) => !seen.has(f.path) && seen.add(f.path)).slice(0, 8);
 }
 
 // ---------------------------------------------------------------- ICS import
@@ -310,12 +382,14 @@ function parseIcs(text) {
 // ---------------------------------------------------------------- IPC
 function ipc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
-  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered }, tick: lastTick, media: lastMedia }));
+  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia }));
   h('settings:set', (patch) => updateSettings(patch || {}));
   h('settings:reset', () => { const s = store.resetAppearance(); send('settings', s); applyTaskbar(); return s; });
   h('data:set', (key, value) => {
     if (key === 'events' && Array.isArray(value)) store.data.events = value.slice(0, 5000);
     else if (key === 'notes' && typeof value === 'string') store.data.notes = value.slice(0, 100000);
+    else if (key === 'todos' && Array.isArray(value)) store.data.todos = value.slice(0, 500);
+    else if ((key === 'water' || key === 'focus') && value && typeof value === 'object') store.data[key] = { date: String(value.date || ''), count: Math.max(0, Math.min(99, +value.count || 0)) };
     else throw new Error('bad key');
     store.saveData();
     return true;
@@ -345,6 +419,7 @@ function ipc() {
     if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(p)) { try { const img = nativeImage.createFromPath(p); if (!img.isEmpty()) return img.resize({ width: Math.min(640, img.getSize().width) }).toDataURL(); } catch { /* none */ } }
     try { const img = await app.getFileIcon(p, { size: 'large' }); return img.toDataURL(); } catch { return null; }
   });
+  h('files:recent', () => recentFiles());
   h('files:open', (p) => shell.openPath(p));
   h('files:reveal', (p) => { shell.showItemInFolder(p); return true; });
   h('sys:volume', (v) => platform.setVolume(Math.max(0, Math.min(100, Math.round(v)))));
@@ -397,6 +472,27 @@ function ipc() {
   h('net:update', async () => {
     const r = await web.latestRelease(REPO);
     return { current: app.getVersion(), latest: r ? r.version : null, url: r ? r.url : `https://github.com/${REPO}/releases`, newer: !!(r && cmpVer(r.version, app.getVersion()) > 0) };
+  });
+  h('apps:importTaskbar', () => importTaskbarPins(true));
+  h('sys:peekTaskbar', async () => { if (!isWin) return false; peekUntil = Date.now() + 12000; await platform.taskbarPeek(true); return true; });
+  h('sys:power', async (cmd) => {
+    const labels = { sleep: 'Suspender', restart: 'Reiniciar', shutdown: 'Apagar', signout: 'Cerrar sesión' };
+    if (!labels[cmd]) throw new Error('unknown power command');
+    holdFocus = true;
+    const r = await dialog.showMessageBox(win, { type: 'question', buttons: [labels[cmd], 'Cancelar'], defaultId: 1, cancelId: 1, title: 'SurfBar', message: `¿${labels[cmd]} la PC?`, detail: cmd === 'sleep' ? '' : 'Guarda tu trabajo antes de continuar.' });
+    holdFocus = false;
+    if (r.response !== 0 || !isWin) return false;
+    const args = { sleep: ['powrprof.dll,SetSuspendState', '0,1,0'], restart: ['/r', '/t', '0'], shutdown: ['/s', '/t', '0'], signout: ['/l'] }[cmd];
+    spawn(cmd === 'sleep' ? 'rundll32.exe' : 'shutdown.exe', args, { detached: true, stdio: 'ignore' }).unref();
+    return true;
+  });
+  h('clip:history', () => clipHistory.slice());
+  h('clip:clear', () => { clipHistory.length = 0; clipboard.writeText(''); lastClip = ''; return true; });
+  h('net:air', () => web.air(store.settings.city));
+  h('net:ping', () => web.ping());
+  h('net:ip', () => {
+    for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) return a.address;
+    return null;
   });
   h('open:url', (url) => { if (/^(https?:|ms-settings:)/.test(url)) return shell.openExternal(url); return false; });
   h('clip:write', (text) => { clipboard.writeText(String(text)); return true; });
@@ -457,6 +553,8 @@ async function selfTest(outFile) {
   await step('toggles', () => platform.toggles());
   await step('taskbar.get', () => platform.taskbarGet());
   await step('media', () => platform.media());
+  await step('taskbar.pins', async () => { const p = await platform.taskbarPins(); return { count: Array.isArray(p) ? p.length : p ? 1 : 0 }; });
+  await step('winkey', async () => { if (!isWin) return 'n/a'; const on = await platform.winKey(true); await platform.winKey(false); if (!on) throw new Error('hook not installed'); return 'hook ok'; });
   await step('files', async () => { await files.build(5000); return { indexed: files.items.length }; });
   await step('renderer', async () => {
     const t0 = Date.now();
@@ -472,7 +570,7 @@ async function selfTest(outFile) {
     if (rendererErrors.length) throw new Error(rendererErrors.join(' | '));
     return img.getSize();
   });
-  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer'];
+  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'taskbar.pins', 'winkey'];
   report.ok = critical.every((k) => report.steps[k] && report.steps[k].ok);
   fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
   quitting = true;
@@ -482,7 +580,7 @@ async function selfTest(outFile) {
 // ---------------------------------------------------------------- boot
 async function boot() {
   store = createStore(app.getPath('userData'));
-  iconDir = path.join(app.getPath('userData'), 'icons');
+  iconDir = path.join(app.getPath('userData'), 'icons-256');
   fs.mkdirSync(iconDir, { recursive: true });
   platform = createPlatform();
   files = new FileIndex();
@@ -501,6 +599,7 @@ async function boot() {
   rebuildTray = createTray();
   registerHotkey();
   applyLoginItem();
+  platform.onEvent((ev) => { if (ev === 'winkey') onWinKey(); });
   platform.start().then(() => { applyTaskbar(); listApps(); }).catch((e) => { console.error('helper', e.message); listApps(); });
   setInterval(tick, 1000);
   setInterval(mediaTick, 2000);

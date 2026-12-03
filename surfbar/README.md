@@ -1,6 +1,6 @@
 # SurfBar
 
-Una barra de tareas nueva para Windows 10/11: búsqueda que entiende lo que le dices («ponlo rosa», «volumen 30», «hora en tokio»), apps con magnificación estilo Mac, interruptores rápidos reales, calendario, notas, temporizador y 18 widgets que eliges y ordenas.
+Una barra de tareas nueva para Windows 10/11: búsqueda que entiende lo que le dices («ponlo rosa», «volumen 30», «hora en tokio»), apps con magnificación estilo Mac, interruptores rápidos reales, calendario, notas, temporizador, su propio Inicio (tecla Windows) y 49 widgets que eliges y ordenas. Cambios por versión en `CHANGELOG.md`.
 
 - `app/` — la aplicación de escritorio (Electron).
   - `src/main.js` — ventana del dock, bandeja, atajo global (Alt+Espacio), tiempo en pantalla, índice de archivos, autoprueba `--self-test=<archivo.json>`.
