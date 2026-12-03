@@ -33,7 +33,7 @@ let taskbarApplied = false;
 let hotkeyRegistered = '';
 let screenLocked = false;
 let iconDir;
-let desiredWork = null, peekUntil = 0;
+let desiredWork = null, peekUntil = 0, workCheckedAt = 0, workBackoffUntil = 0, workFixes = [];
 const clipHistory = [];
 let lastClip = '';
 
@@ -55,7 +55,9 @@ function layoutWindow() {
   const area = s.hideTaskbar && isWin ? d.bounds : d.workArea;
   const h = Math.min(780, area.height - 10);
   const y = s.position === 'top' ? area.y : area.y + area.height - h;
-  win.setBounds({ x: area.x, y, width: area.width, height: h });
+  const want = { x: area.x, y, width: area.width, height: h };
+  const cur = win.getBounds();
+  if (cur.x !== want.x || cur.y !== want.y || cur.width !== want.width || cur.height !== want.height) win.setBounds(want);
 }
 
 // ---------------------------------------------------------------- Windows taskbar
@@ -86,6 +88,20 @@ async function applyTaskbar() {
   applyWinKey();
   layoutWindow();
 }
+
+// Only real display changes (resolution, scaling, rotation) re-apply the taskbar setup. A pure work-area change is
+// what SurfBar itself causes; reacting to it made a feedback loop that flooded Windows and made everything stutter.
+let displayTimer = null;
+function onDisplayChange(_e, _d, changed) {
+  const real = (changed || []).some((m) => m !== 'workArea');
+  clearTimeout(displayTimer);
+  displayTimer = setTimeout(() => { layoutWindow(); if (real && store.settings.hideTaskbar) applyTaskbar(); }, 600);
+}
+function watchDisplays() { screen.on('display-metrics-changed', onDisplayChange); }
+
+// Re-reserving the work area notifies every window, so wait until the user stops dragging a slider.
+let taskbarTimer = null;
+function applyTaskbarSoon() { clearTimeout(taskbarTimer); taskbarTimer = setTimeout(applyTaskbar, 700); }
 
 // The Windows key opens SurfBar's search only while SurfBar replaces the Windows taskbar.
 async function applyWinKey() {
@@ -158,7 +174,8 @@ function updateSettings(patch) {
   if ('hotkey' in patch) registerHotkey();
   if ('launchAtLogin' in patch) applyLoginItem();
   if ('winKey' in patch) applyWinKey();
-  if ('hideTaskbar' in patch || ('position' in patch && s.hideTaskbar) || ('dockSize' in patch && s.hideTaskbar && before.dockSize !== s.dockSize)) applyTaskbar();
+  if ('hideTaskbar' in patch) applyTaskbar();
+  else if (('position' in patch && s.hideTaskbar) || ('dockSize' in patch && s.hideTaskbar && before.dockSize !== s.dockSize)) applyTaskbarSoon();
   else if ('position' in patch) layoutWindow();
   rebuildTray();
   send('settings', s);
@@ -199,10 +216,23 @@ function diskInfo() {
   } catch { return null; }
 }
 
+let ticking = false;
 async function tick() {
+  if (ticking) return; // never queue up helper calls if Windows answers slowly
+  ticking = true;
+  try { await tickOnce(); } finally { ticking = false; }
+}
+async function tickOnce() {
   let t = null;
   const keepHidden = store.settings.hideTaskbar && taskbarApplied && Date.now() > peekUntil;
-  try { t = await platform.tick({ taskbar: keepHidden, work: keepHidden ? desiredWork : null }); } catch (e) { t = null; }
+  const now = Date.now();
+  const checkWork = keepHidden && desiredWork && now - workCheckedAt >= 5000 && now > workBackoffUntil;
+  if (checkWork) workCheckedAt = now;
+  try { t = await platform.tick({ taskbar: keepHidden, work: checkWork ? desiredWork : null }); } catch (e) { t = null; }
+  if (t && t.workFixed) {
+    workFixes = workFixes.filter((x) => now - x < 60000); workFixes.push(now);
+    if (workFixes.length >= 4) { workBackoffUntil = now + 5 * 60000; workFixes = []; console.warn('work area keeps being reset by Windows; pausing for 5 min'); }
+  }
   pollClipboard();
   const cpu = cpuUsage();
   const mem = Math.round(100 * (1 - os.freemem() / os.totalmem()));
@@ -603,6 +633,28 @@ async function selfTest(outFile) {
   await step('media', () => platform.media());
   await step('taskbar.pins', async () => { const p = await platform.taskbarPins(); return { count: Array.isArray(p) ? p.length : p ? 1 : 0 }; });
   await step('winkey', async () => { if (!isWin) return 'n/a'; const on = await platform.winKey(true); await platform.winKey(false); if (!on) throw new Error('hook not installed'); return 'hook ok'; });
+  await step('taskbar.hide', async () => {
+    if (!isWin) return 'n/a';
+    const st = await platform.taskbarGet();
+    if (!st || !st.visible) return 'no Windows taskbar in this session';
+    // hide the real taskbar like a user would, run as normal for 6 s, count display events (the old loop flooded them)
+    let events = 0;
+    const count = () => { events++; };
+    watchDisplays(); screen.on('display-metrics-changed', count);
+    store.setSettings({ hideTaskbar: true });
+    try {
+      await applyTaskbar();
+      const t0 = Date.now(); let ticks = 0, slowest = 0;
+      while (Date.now() - t0 < 6000) { const a = Date.now(); await tick(); slowest = Math.max(slowest, Date.now() - a); ticks++; await new Promise((r) => setTimeout(r, 1000)); }
+      const hidden = !(await platform.taskbarGet()).visible;
+      if (events > 4) throw new Error(`feedback loop: ${events} display events in 6 s`);
+      if (!hidden) throw new Error('Windows taskbar did not stay hidden');
+      return { events, ticks, slowestTickMs: slowest };
+    } finally {
+      screen.removeListener('display-metrics-changed', count); screen.removeListener('display-metrics-changed', onDisplayChange);
+      await restoreTaskbar(); store.setSettings({ hideTaskbar: false });
+    }
+  });
   await step('files', async () => { await files.build(5000); return { indexed: files.items.length }; });
   await step('update.swap', async () => {
     if (!isWin) return 'n/a';
@@ -638,7 +690,7 @@ async function selfTest(outFile) {
     if (rendererErrors.length) throw new Error(rendererErrors.join(' | '));
     return img.getSize();
   });
-  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'taskbar.pins', 'winkey', 'update.swap'];
+  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'taskbar.pins', 'winkey', 'update.swap', 'taskbar.hide'];
   report.ok = critical.every((k) => report.steps[k] && report.steps[k].ok);
   fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
   quitting = true;
@@ -678,7 +730,7 @@ async function boot() {
   powerMonitor.on('lock-screen', () => { screenLocked = true; });
   powerMonitor.on('unlock-screen', () => { screenLocked = false; });
   powerMonitor.on('resume', () => { applyTaskbar(); });
-  screen.on('display-metrics-changed', () => { layoutWindow(); if (store.settings.hideTaskbar) applyTaskbar(); });
+  watchDisplays();
   screen.on('display-added', layoutWindow);
   screen.on('display-removed', layoutWindow);
 }

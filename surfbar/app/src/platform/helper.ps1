@@ -180,10 +180,15 @@ namespace SurfNative {
       var r = new RECT { Left = left, Top = top, Right = right, Bottom = bottom };
       SystemParametersInfo(0x002F, 0, ref r, 0x02);
     }
-    public static void EnsureWorkArea(int[] w) {
-      if (w == null || w.Length != 4) return;
+    // Re-applies SurfBar's work area only if Windows changed it. Quiet: no system-wide broadcast,
+    // so other apps (and SurfBar itself) don't get a settings-change storm. Returns true if it had to fix it.
+    public static bool EnsureWorkArea(int[] w) {
+      if (w == null || w.Length != 4) return false;
       int[] c = GetWorkArea();
-      if (c[0] != w[0] || c[1] != w[1] || c[2] != w[2] || c[3] != w[3]) SetWorkArea(w[0], w[1], w[2], w[3]);
+      if (c[0] == w[0] && c[1] == w[1] && c[2] == w[2] && c[3] == w[3]) return false;
+      var r = new RECT { Left = w[0], Top = w[1], Right = w[2], Bottom = w[3] };
+      SystemParametersInfo(0x002F, 0, ref r, 0);
+      return true;
     }
     public static int[] GetWorkArea() { var r = new RECT(); SystemParametersInfo(0x0030, 0, ref r, 0); return new int[] { r.Left, r.Top, r.Right, r.Bottom }; }
 
@@ -468,7 +473,7 @@ function Invoke-Cmd($cmd, $a) {
       try { $o.volume = [math]::Round([SurfNative.Audio]::GetVolume() * 100); $o.muted = [SurfNative.Audio]::GetMute(0) } catch { $o.volume = $null }
       if ($a.taskbar) {
         if ([SurfNative.Win]::TaskbarVisible()) { [SurfNative.Win]::ShowTaskbar($false) }
-        if ($a.work) { [SurfNative.Win]::EnsureWorkArea([int[]]@($a.work)) }
+        if ($a.work) { $o.workFixed = [SurfNative.Win]::EnsureWorkArea([int[]]@($a.work)) }
       }
       return $o
     }
