@@ -1,6 +1,7 @@
 // In-app updates: find the newest SurfBar release, download its installer, verify it, run it silently.
 'use strict';
-const fs = require('fs');
+// Inside Electron, plain `fs` treats any *.asar path as an archive; `original-fs` sees real files.
+let fs; try { fs = require('original-fs'); } catch { fs = require('fs'); }
 const path = require('path');
 
 function cmpVer(a, b) {

@@ -607,9 +607,10 @@ async function selfTest(outFile) {
   await step('update.swap', async () => {
     if (!isWin) return 'n/a';
     // runs the real quick-update swap script against a throwaway folder
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'surf-swap-'));
+    const rfs = require('original-fs'); // real files, even when the name ends in .asar
+    const dir = rfs.mkdtempSync(path.join(os.tmpdir(), 'surf-swap-'));
     const target = path.join(dir, "app's.asar"), staged = target + '.download';
-    fs.writeFileSync(target, 'OLD'); fs.writeFileSync(staged, 'NEW');
+    rfs.writeFileSync(target, 'OLD'); rfs.writeFileSync(staged, 'NEW');
     const waiter = spawn('ping.exe', ['-n', '2', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
     const script = updater.swapScript(waiter.pid, [[staged, target]], path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe'));
     await new Promise((resolve, reject) => {
@@ -617,9 +618,9 @@ async function selfTest(outFile) {
       const t = setTimeout(() => { ps.kill(); reject(new Error('swap script timeout')); }, 30000);
       ps.on('exit', () => { clearTimeout(t); resolve(); });
     });
-    const now = fs.readFileSync(target, 'utf8');
-    const left = fs.existsSync(staged);
-    fs.rmSync(dir, { recursive: true, force: true });
+    const now = rfs.readFileSync(target, 'utf8');
+    const left = rfs.existsSync(staged);
+    rfs.rmSync(dir, { recursive: true, force: true });
     if (now !== 'NEW' || left) throw new Error(`swap failed (content ${now}, staged left: ${left})`);
     return 'swapped';
   });
