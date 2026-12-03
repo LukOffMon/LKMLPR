@@ -7,7 +7,7 @@
 <meta name="description" content="SurfBar reemplaza la barra de tareas de Windows: búsqueda que entiende lo que le dices, apps con magnificación, interruptores rápidos, calendario y 18 widgets. Gratis para Windows 10 y 11.">
 <meta property="og:title" content="SurfBar — tu barra de tareas, reinventada">
 <meta property="og:description" content="Dile «ponlo rosa», «volumen 30» o «hora en tokio». Apps, archivos, cuentas y widgets en una sola barra.">
-<link rel="icon" href="demo/logo.svg">
+<link rel="icon" href="app/src/renderer/logo.svg">
 <style>
 :root {
   --bg: #050816; --bg2: #0a1230; --text: #eef2f8; --muted: #93a0bb; --line: rgba(255,255,255,.09); --card: rgba(255,255,255,.04);
@@ -116,7 +116,7 @@ footer { padding: 40px 20px 60px; text-align: center; color: var(--muted); font-
 </head>
 <body>
 <nav class="top" id="nav">
-  <a class="brand" href="#"><img src="demo/logo.svg" alt="">SurfBar</a>
+  <a class="brand" href="#"><img src="app/src/renderer/logo.svg" alt="">SurfBar</a>
   <div class="links"><a href="#demo">Pruébalo</a><a href="#funciones">Funciones</a><a href="#widgets">Widgets</a><a href="#descargar">Descargar</a></div>
   <a class="btn sm pri dl-link" href="#descargar">Descargar gratis</a>
 </nav>
@@ -137,7 +137,7 @@ footer { padding: 40px 20px 60px; text-align: center; color: var(--muted); font-
       <div class="blob" style="width:420px;height:420px;left:8%;top:6%;background:#4b7dff"></div>
       <div class="blob" style="width:360px;height:360px;right:6%;top:24%;background:#7b4dff;animation-delay:-6s"></div>
       <div class="hint">Demo en vivo · pasa el ratón por las apps · haz clic en cualquier cosa</div>
-      <iframe id="frame" src="demo/index.html" title="Demo interactiva de SurfBar" loading="lazy" allowtransparency="true"></iframe>
+      <iframe id="frame" src="app/src/renderer/index.html" title="Demo interactiva de SurfBar" loading="lazy" allowtransparency="true"></iframe>
     </div>
   </div>
   <div class="tryrow" id="tryrow"></div>
@@ -181,7 +181,7 @@ footer { padding: 40px 20px 60px; text-align: center; color: var(--muted); font-
 <section class="dl" id="descargar">
   <div class="wrap">
     <div class="dlbox rv">
-      <img src="demo/logo.svg" alt="">
+      <img src="app/src/renderer/logo.svg" alt="">
       <h2>SurfBar</h2>
       <p class="muted" id="ver">Versión 1.0.0 · Windows 10 y 11 (64 bits)</p>
       <div class="cta" style="margin-top:22px">
