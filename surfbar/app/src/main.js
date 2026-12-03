@@ -474,7 +474,9 @@ function ipc() {
   h('net:rates', (base) => web.rates(base));
   h('net:update', async (fresh) => {
     const r = await web.latestRelease(REPO, !!fresh);
-    return { current: app.getVersion(), latest: r ? r.version : null, url: r ? r.url : `https://github.com/${REPO}/releases`, notes: r ? r.notes : '', size: r ? r.asset.size : 0, newer: !!(r && cmpVer(r.version, app.getVersion()) > 0), canInstall: isWin && app.isPackaged && !!r };
+    const newer = !!(r && cmpVer(r.version, app.getVersion()) > 0);
+    const plan = newer ? await patchPlan(r) : null;
+    return { current: app.getVersion(), latest: r ? r.version : null, url: r ? r.url : `https://github.com/${REPO}/releases`, notes: r ? r.notes : '', size: plan ? plan.size : r ? r.asset.size : 0, quick: !!plan, newer, canInstall: isWin && app.isPackaged && !!r };
   });
   h('update:install', async () => {
     if (updating) throw new Error('Ya se está actualizando');
@@ -482,6 +484,22 @@ function ipc() {
     if (!r || cmpVer(r.version, app.getVersion()) <= 0) throw new Error('Ya tienes la versión más reciente');
     if (!isWin || !app.isPackaged) { shell.openExternal(r.url); return { opened: true }; }
     updating = true;
+    // 1) quick update: only SurfBar's own files (~0.6 MB), swapped after SurfBar exits
+    const plan = await patchPlan(r);
+    if (plan) {
+      try {
+        const moves = await updater.stagePatch((u, o) => net.fetch(u, o), plan, process.resourcesPath, (p) => send('update:progress', p));
+        send('update:progress', 1);
+        const script = updater.swapScript(process.pid, moves, process.execPath);
+        spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        setTimeout(() => app.quit(), 400);
+        return { installing: r.version, quick: true };
+      } catch (e) {
+        console.error('quick update failed, using the full installer', e.message);
+        send('update:progress', 0);
+      }
+    }
+    // 2) full installer (Electron changed, no patch published, or the patch failed)
     try {
       const dest = path.join(app.getPath('temp'), 'SurfBar-Update', r.asset.name);
       await updater.download((u, o) => net.fetch(u, o), r.asset.url, dest, r.asset.size, (p) => send('update:progress', p));
@@ -558,6 +576,17 @@ function cmpVer(a, b) {
   return 0;
 }
 
+// Quick-update plan, or null when the full installer is needed. The portable build always uses the full path
+// (its files live in a temporary folder that is recreated on every start).
+async function patchPlan(r) {
+  if (!isWin || !app.isPackaged || process.env.PORTABLE_EXECUTABLE_DIR || !r.hasPatch) return null;
+  try {
+    const res = await net.fetch(r.assets['surfbar-update.json'].url, { headers: { 'User-Agent': 'SurfBar-Updater' } });
+    if (!res.ok) return null;
+    return updater.planPatch(await res.json(), r, process.versions.electron);
+  } catch { return null; }
+}
+
 // ---------------------------------------------------------------- self-test (CI on real Windows)
 async function selfTest(outFile) {
   const report = { platform: process.platform, version: app.getVersion(), steps: {} };
@@ -575,6 +604,25 @@ async function selfTest(outFile) {
   await step('taskbar.pins', async () => { const p = await platform.taskbarPins(); return { count: Array.isArray(p) ? p.length : p ? 1 : 0 }; });
   await step('winkey', async () => { if (!isWin) return 'n/a'; const on = await platform.winKey(true); await platform.winKey(false); if (!on) throw new Error('hook not installed'); return 'hook ok'; });
   await step('files', async () => { await files.build(5000); return { indexed: files.items.length }; });
+  await step('update.swap', async () => {
+    if (!isWin) return 'n/a';
+    // runs the real quick-update swap script against a throwaway folder
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'surf-swap-'));
+    const target = path.join(dir, "app's.asar"), staged = target + '.download';
+    fs.writeFileSync(target, 'OLD'); fs.writeFileSync(staged, 'NEW');
+    const waiter = spawn('ping.exe', ['-n', '2', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
+    const script = updater.swapScript(waiter.pid, [[staged, target]], path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe'));
+    await new Promise((resolve, reject) => {
+      const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'ignore', windowsHide: true });
+      const t = setTimeout(() => { ps.kill(); reject(new Error('swap script timeout')); }, 30000);
+      ps.on('exit', () => { clearTimeout(t); resolve(); });
+    });
+    const now = fs.readFileSync(target, 'utf8');
+    const left = fs.existsSync(staged);
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (now !== 'NEW' || left) throw new Error(`swap failed (content ${now}, staged left: ${left})`);
+    return 'swapped';
+  });
   await step('renderer', async () => {
     const t0 = Date.now();
     while (!rendererReady && Date.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 200));
@@ -589,7 +637,7 @@ async function selfTest(outFile) {
     if (rendererErrors.length) throw new Error(rendererErrors.join(' | '));
     return img.getSize();
   });
-  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'taskbar.pins', 'winkey'];
+  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'taskbar.pins', 'winkey', 'update.swap'];
   report.ok = critical.every((k) => report.steps[k] && report.steps[k].ok);
   fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
   quitting = true;

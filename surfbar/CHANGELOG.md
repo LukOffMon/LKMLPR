@@ -1,5 +1,12 @@
 # SurfBar — cambios
 
+## 1.2.0
+- **Actualizaciones rápidas, sin reinstalar:** si la versión nueva usa el mismo Electron, SurfBar descarga solo sus propios archivos (≈0.55 MB en vez de ≈80 MB), verifica cada uno con su huella SHA-256, los cambia al reiniciarse y se vuelve a abrir solo. Sin asistente de instalación.
+- Si Electron cambió, si no hay parche publicado o si algo falla, usa el instalador completo automáticamente.
+- La versión portable sigue usando la descarga completa.
+- Cada versión publica `surfbar-update.json` con versión, Electron y huellas de los archivos.
+- La autoprueba en Windows real ahora también ejecuta el cambio de archivos de la actualización rápida.
+
 ## 1.1.1
 - **Actualizaciones dentro de SurfBar:** avisa cuando hay versión nueva; «Instalar ahora» la descarga (con progreso), verifica el tamaño, la instala en silencio y SurfBar se vuelve a abrir solo con la versión nueva. Desde Ajustes → Acerca de, o escribiendo «actualizar».
 - Comprueba actualizaciones al iniciar y cada 6 horas.

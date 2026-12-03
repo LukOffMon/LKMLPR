@@ -55,6 +55,7 @@ jobs:
           name: surfbar-windows
           path: |
             surfbar/app/dist/*.exe
+            surfbar/app/dist/surfbar-update.json
             surfbar/app/dist/selftest.json
             surfbar/app/dist/selftest.png
           if-no-files-found: warn
@@ -67,7 +68,7 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           TAG="surfbar-v$VERSION"
           cd dist
-          FILES="SurfBar-Setup-$VERSION.exe SurfBar-Portable-$VERSION.exe"
+          FILES="SurfBar-Setup-$VERSION.exe SurfBar-Portable-$VERSION.exe surfbar-update.json SurfBar-app-$VERSION.asar SurfBar-helper-$VERSION.ps1"
           NOTES="SurfBar $VERSION para Windows 10/11 (64 bits). Descarga **SurfBar-Setup-$VERSION.exe** para instalar, o la versión portable para usarla sin instalar. Windows SmartScreen puede avisar porque el instalador aún no está firmado: Más información → Ejecutar de todas formas."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" $FILES --clobber --repo "$GITHUB_REPOSITORY"

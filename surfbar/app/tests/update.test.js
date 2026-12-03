@@ -46,3 +46,50 @@ test('downloads through a redirect, reports progress and checks the size', async
     assert.equal(fs.existsSync(path.join(dir, 'b.exe.part')), false);
   } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('quick update: plan, staged download with SHA-256 check, swap script', async () => {
+  const crypto = require('node:crypto');
+  const asar = Buffer.from('ASAR-v1.2.0-' + 'x'.repeat(5000));
+  const ps1 = Buffer.from('# helper v1.2.0');
+  const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+  const srv = http.createServer((req, res) => {
+    const b = req.url === '/app' ? asar : req.url === '/ps1' ? ps1 : req.url === '/bad' ? Buffer.concat([Buffer.from('EVIL'), asar.subarray(4)]) : null;
+    if (!b) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Length': b.length }); res.end(b);
+  });
+  await new Promise((r) => srv.listen(0, r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const release = { version: '1.2.0', assets: { 'surfbar-update.json': { url: 'm' }, 'SurfBar-app-1.2.0.asar': { url: `${base}/app` }, 'SurfBar-helper-1.2.0.ps1': { url: `${base}/ps1` } } };
+  const manifest = { app: 'SurfBar', version: '1.2.0', electron: '33.4.11', files: [
+    { asset: 'SurfBar-app-1.2.0.asar', path: 'app.asar', size: asar.length, sha256: sha(asar) },
+    { asset: 'SurfBar-helper-1.2.0.ps1', path: 'app.asar.unpacked/src/platform/helper.ps1', size: ps1.length, sha256: sha(ps1) },
+  ] };
+  // only for the same Electron, the same version, and the two known files
+  assert.equal(U.planPatch(manifest, release, '34.0.0'), null);
+  assert.equal(U.planPatch({ ...manifest, version: '1.1.9' }, release, '33.4.11'), null);
+  assert.equal(U.planPatch({ ...manifest, files: [{ ...manifest.files[0], path: '../../evil.exe' }] }, release, '33.4.11'), null);
+  const plan = U.planPatch(manifest, release, '33.4.11');
+  assert.equal(plan.size, asar.length + ps1.length);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'surf-res-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'app.asar.unpacked', 'src', 'platform'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'app.asar'), 'OLD');
+    const seen = [];
+    const moves = await U.stagePatch(fetch, plan, dir, (p) => seen.push(p));
+    assert.equal(moves.length, 2);
+    assert.equal(fs.readFileSync(path.join(dir, 'app.asar'), 'utf8'), 'OLD', 'running app untouched until restart');
+    assert.equal(fs.readFileSync(moves[0][0]).equals(asar), true);
+    assert.ok(seen.at(-1) > 0.99);
+    // tampered file is rejected and nothing is left behind
+    const bad = { ...plan, files: [{ ...plan.files[0], url: `${base}/bad` }] };
+    for (const [st] of moves) fs.rmSync(st);
+    await assert.rejects(U.stagePatch(fetch, bad, dir), /SHA-256/);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['app.asar', 'app.asar.unpacked']);
+    // swap script: waits for SurfBar, moves each pair, restarts; quotes are escaped
+    const sc = U.swapScript(4242, [["C:\\Users\\O'Neil\\a.download", 'C:\\a']], 'C:\\SurfBar.exe');
+    assert.match(sc, /Wait-Process -Id 4242/);
+    assert.match(sc, /\$moves\.Add\(@\('C:\\Users\\O''Neil\\a\.download', 'C:\\a'\)\)/);
+    assert.match(sc, /Start-Process -FilePath 'C:\\SurfBar\.exe' -ArgumentList '--updated'/);
+  } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

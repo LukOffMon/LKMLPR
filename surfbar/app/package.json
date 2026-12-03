@@ -1,7 +1,7 @@
 {
   "name": "surfbar",
   "productName": "SurfBar",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "SurfBar — tu barra de tareas, reinventada.",
   "main": "src/main.js",
   "author": "LKM'r Company",
@@ -12,7 +12,7 @@
     "test": "node --test tests/*.test.js",
     "test:ui": "node scripts/ui-test.js ui-shots",
     "icons": "node scripts/make-icons.js",
-    "dist:win": "electron-builder --win dir portable --x64 --publish never && node scripts/make-installer.js"
+    "dist:win": "electron-builder --win dir portable --x64 --publish never && node scripts/make-installer.js && node scripts/make-update.js"
   },
   "devDependencies": {
     "electron": "^33.4.11",
