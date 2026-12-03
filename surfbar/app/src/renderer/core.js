@@ -40,6 +40,20 @@
     const score = 0.6 - gaps / (t.length * 2);
     return q.length >= 2 ? Math.max(0.05, score) : 0;
   }
+  // typo-tolerant fallback ("spotfy" -> Spotify, "crome" -> Chrome): compare against each word and the whole name
+  function fuzzyTypo(query, target) {
+    const s = fuzzy(query, target);
+    if (s > 0) return s;
+    const q = norm(query);
+    if (q.length < 4) return 0;
+    const cands = [norm(target), ...norm(target).split(/[\s\-_.()]+/)].filter(Boolean);
+    for (const c of cands) {
+      const part = c.slice(0, Math.max(q.length, Math.min(c.length, q.length + 1)));
+      const d = Math.min(lev(q, c), lev(q, part));
+      if (d <= (q.length >= 7 ? 2 : 1)) return 0.55;
+    }
+    return 0;
+  }
 
   // Levenshtein for typo-tolerant keyword matching.
   function lev(a, b) {
@@ -873,8 +887,25 @@
     // clipboard
     if (/^(clipboard|portapapeles|historial del portapapeles|clipboard history|lo que copie|copiados)$/.test(q)) push({ key: 'panel:clipboard', type: 'panel', panel: 'clipboard', icon: 'copy', title: 'Historial del portapapeles', sub: 'Lo último que copiaste', primary: 'Abrir' });
     if (/^(limpiar portapapeles|borrar portapapeles|clear clipboard|vaciar portapapeles)$/.test(q)) push({ key: 'clipclear', type: 'clipclear', icon: 'trash', title: 'Vaciar el portapapeles', sub: 'Borra lo copiado y el historial', primary: 'Vaciar', done: 'Portapapeles vacío' });
+    // brightness
+    if ((m = q.match(/^(?:brillo|brightness)\s+(\d{1,3})\s*%?$/))) { const v = clamp(+m[1], 0, 100); push({ key: 'bri', type: 'brightness', value: v, icon: 'sun', title: `Brillo de la pantalla al ${v}%`, sub: 'Sistema · portátiles y monitores compatibles', primary: 'Aplicar', done: `Brillo ${v}%` }); }
+    if (/^(sube|subir|mas|aumenta|raise)\s+(el\s+)?brillo$|^brillo\s+(arriba|\+)$/.test(q)) push({ key: 'bri+', type: 'brightness', step: 10, icon: 'sun', title: 'Subir el brillo', sub: 'Sistema', primary: 'Subir', done: 'Brillo +10' });
+    if (/^(baja|bajar|menos|reduce|lower)\s+(el\s+)?brillo$|^brillo\s+(abajo|-)$/.test(q)) push({ key: 'bri-', type: 'brightness', step: -10, icon: 'sun', title: 'Bajar el brillo', sub: 'Sistema', primary: 'Bajar', done: 'Brillo −10' });
+    // discounts: "30% de descuento en 500", "500 menos 30%", "30% off 500"
+    if ((m = q.match(/^(\d+(?:[.,]\d+)?)\s*%\s*(?:de\s+)?(?:descuento|off|desc)\s+(?:en|a|de|sobre|on)?\s*\$?(\d+(?:[.,]\d+)?)$/)) || (m = q.match(/^\$?(\d+(?:[.,]\d+)?)\s+(?:menos|-|con)\s+(\d+(?:[.,]\d+)?)\s*%(?:\s+(?:de\s+)?descuento)?$/))) {
+      let pct, base;
+      if (/^\d+(?:[.,]\d+)?\s*%/.test(q)) { pct = +m[1].replace(',', '.'); base = +m[2].replace(',', '.'); } else { base = +m[1].replace(',', '.'); pct = +m[2].replace(',', '.'); }
+      const off = base * pct / 100;
+      ans(`$${fmtNum(base - off, 2)}`, `${fmtNum(pct)}% de descuento sobre $${fmtNum(base, 2)} · ahorras $${fmtNum(off, 2)}`, 'money', (base - off).toFixed(2));
+    }
     // productivity
-    if ((m = raw.match(/^\s*(?:tarea|todo|to do|pendiente|agrega tarea|add task|task)[:\s]+(.{2,})$/i))) push({ key: 'todo', type: 'todo', text: m[1].trim(), icon: 'check', title: `Agregar tarea: «${m[1].trim()}»`, sub: 'Tareas · lista de pendientes', primary: 'Agregar', done: 'Tarea agregada' });
+    if ((m = raw.match(/^\s*(?:tarea|todo|to do|pendiente|agrega tarea|add task|task)[:\s]+(.{2,})$/i))) {
+      const when = parseWhen(m[1], ctx.now);
+      const words = m[1].trim().split(/\s+/);
+      const text = when ? (words.filter((w) => (' ' + when.rest + ' ').includes(' ' + norm(w) + ' ')).join(' ') || m[1].trim()) : m[1].trim();
+      const due = when ? when.date : null;
+      push({ key: 'todo', type: 'todo', text, due, icon: 'check', title: `Agregar tarea: «${text}»`, sub: due ? `Tareas · para el ${new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(due + 'T12:00:00'))}` : 'Tareas · lista de pendientes', primary: 'Agregar', done: 'Tarea agregada' });
+    }
     if (/^(tareas|todos|pendientes|mis tareas|lista de tareas|to do list)$/.test(q)) push({ key: 'panel:todo', type: 'panel', panel: 'todo', icon: 'check', title: 'Ver mis tareas', sub: 'Lista de pendientes', primary: 'Abrir' });
     if (/^(cronometro|stopwatch|inicia cronometro|start stopwatch)$/.test(q)) push({ key: 'sw', type: 'stopwatch', icon: 'timer', title: 'Iniciar cronómetro', sub: 'Se agrega al dock', primary: 'Iniciar', done: 'Cronómetro en marcha' });
     if (/^(agua|tome agua|bebi agua|un vaso de agua|water|drank water|vaso de agua)$/.test(q)) push({ key: 'water', type: 'water', icon: 'drop', title: 'Sumar un vaso de agua', sub: 'Hidratación de hoy', primary: 'Sumar', done: 'Vaso de agua sumado' });
@@ -888,7 +919,7 @@
   const TRY = ['12*8.5', '100 usd a eur', 'hora en tokio', 'clima', 'ponlo rosa', 'volumen 30', 'días hasta navidad', 'contraseña', 'propina 15% de 480', 'youtube lofi', 'tarea pagar la luz', 'ayuda'];
 
   return {
-    norm, clamp, fuzzy, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
+    norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
     SETTINGS, TOGGLES, WIDGETS, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };

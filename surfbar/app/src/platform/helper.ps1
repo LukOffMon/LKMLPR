@@ -530,6 +530,14 @@ function Invoke-Cmd($cmd, $a) {
     'winkey' { [SurfNative.WinKey]::Enable([bool]$a.on); Start-Sleep -Milliseconds 150; return [SurfNative.WinKey]::Active }
     'taskbar.peek' { [SurfNative.Win]::ShowTaskbar([bool]$a.show); return $true }
     'taskbar.pins' { return (Get-TaskbarPins) }
+    'brightness.get' {
+      try { return [int](Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1).CurrentBrightness } catch { return $null }
+    }
+    'brightness.set' {
+      $v = [byte][math]::Max(0, [math]::Min(100, [int]$a.value))
+      Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]1; Brightness = $v } -ErrorAction Stop | Out-Null
+      return $true
+    }
     'taskbar.get' { return @{ state = [SurfNative.Win]::GetTaskbarState(); visible = [SurfNative.Win]::TaskbarVisible(); work = [SurfNative.Win]::GetWorkArea() } }
     'taskbar.hide' {
       [SurfNative.Win]::SetTaskbarState(1)

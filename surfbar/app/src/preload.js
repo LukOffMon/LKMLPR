@@ -19,8 +19,10 @@ contextBridge.exposeInMainWorld('surf', {
   reportError: (m) => ipcRenderer.send('renderer:error', String(m)),
   apps: { importTaskbar: inv('apps:importTaskbar'), list: inv('apps:list'), launch: inv('apps:launch'), icon: inv('apps:icon'), focus: inv('apps:focus'), close: inv('apps:close'), fromPath: inv('apps:fromPath'), pick: inv('apps:pick') },
   files: { recent: inv('files:recent'), search: inv('files:search'), thumb: inv('files:thumb'), open: inv('files:open'), reveal: inv('files:reveal'), pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } } },
-  sys: { power: inv('sys:power'), peekTaskbar: inv('sys:peekTaskbar'), volume: inv('sys:volume'), mute: inv('sys:mute'), media: inv('sys:media'), toggles: inv('sys:toggles'), toggle: inv('sys:toggle'), command: inv('sys:command') },
+  sys: { brightness: inv('sys:brightness'), displays: inv('sys:displays'), accent: inv('sys:accent'), power: inv('sys:power'), peekTaskbar: inv('sys:peekTaskbar'), volume: inv('sys:volume'), mute: inv('sys:mute'), media: inv('sys:media'), toggles: inv('sys:toggles'), toggle: inv('sys:toggle'), command: inv('sys:command') },
   net: { air: inv('net:air'), ping: inv('net:ping'), ip: inv('net:ip'), weather: inv('net:weather'), geocode: inv('net:geocode'), rates: inv('net:rates'), update: inv('net:update') },
   openUrl: inv('open:url'), copy: inv('clip:write'), clipHistory: inv('clip:history'), clipClear: inv('clip:clear'), notify: inv('notify'), importCalendar: inv('calendar:import'),
-  menuApp: inv('menu:app'), menuDock: inv('menu:dock'), hide: inv('app:hide'),
+  menuApp: inv('menu:app'), menuDock: inv('menu:dock'), menuWidget: inv('menu:widget'), hide: inv('app:hide'),
+  usageBump: inv('usage:bump'), usageGet: inv('usage:get'), snippetsSet: inv('snippets:set'), onPinnedActivate: on('pinned:activate'),
+  dataExport: inv('data:export'), dataImport: inv('data:import'), dataResetAll: inv('data:resetAll'), diagnostics: inv('app:diagnostics'), openLog: inv('app:openLog'), changelog: inv('app:changelog'),
 });

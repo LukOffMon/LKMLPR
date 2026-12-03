@@ -39,6 +39,13 @@ const DEFAULTS = Object.freeze({
   breakEvery: 50,
   remindWater: false,
   remindBreaks: false,
+  displayId: 0,
+  autoHideDock: false,
+  dockStyle: 'floating',
+  reduceMotion: false,
+  compact: false,
+  accentFromWindows: false,
+  shortcuts: true,
 });
 
 const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
@@ -52,10 +59,12 @@ function sanitize(s) {
   o.dockSize = num(o.dockSize, 40, 100, DEFAULTS.dockSize);
   o.magnification = num(o.magnification, 1, 3, DEFAULTS.magnification);
   o.opacity = num(o.opacity, 30, 100, DEFAULTS.opacity);
-  o.theme = ['dark', 'light'].includes(o.theme) ? o.theme : 'dark';
+  o.theme = ['dark', 'light', 'auto'].includes(o.theme) ? o.theme : 'dark';
+  o.dockStyle = o.dockStyle === 'docked' ? 'docked' : 'floating';
+  o.displayId = typeof o.displayId === 'number' && isFinite(o.displayId) ? o.displayId : 0;
   o.position = ['bottom', 'top'].includes(o.position) ? o.position : 'bottom';
   o.units = o.units === 'f' ? 'f' : 'c';
-  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks']) o[k] = !!o[k];
+  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts']) o[k] = !!o[k];
   o.countdown = o.countdown && typeof o.countdown.title === 'string' ? { title: o.countdown.title.slice(0, 40), date: /^\d{4}-\d{2}-\d{2}$/.test(o.countdown.date) ? o.countdown.date : '' } : { ...DEFAULTS.countdown };
   o.fxPair = /^[A-Z]{3}-[A-Z]{3}$/.test(o.fxPair) ? o.fxPair : DEFAULTS.fxPair;
   o.waterGoal = num(o.waterGoal, 1, 20, DEFAULTS.waterGoal);
@@ -105,11 +114,29 @@ function createStore(dir) {
   d.todos = Array.isArray(d.todos) ? d.todos : [];
   d.water = d.water && typeof d.water === 'object' ? d.water : { date: '', count: 0 };
   d.focus = d.focus && typeof d.focus === 'object' ? d.focus : { date: '', count: 0 };
+  d.usage = d.usage && typeof d.usage === 'object' && !Array.isArray(d.usage) ? d.usage : {};
+  d.snippets = Array.isArray(d.snippets) ? d.snippets.filter((x) => typeof x === 'string').slice(0, 50) : [];
   return {
     get settings() { return settingsFile.data; },
     setSettings(patch) {
       settingsFile.data = sanitize({ ...settingsFile.data, ...patch });
       settingsFile.save();
+      return settingsFile.data;
+    },
+    resetAll() {
+      settingsFile.data = sanitize({ pinsImported: true, pinnedSeeded: true, firstRun: false, taskbarAsked: true });
+      settingsFile.save(true);
+      return settingsFile.data;
+    },
+    replaceAll(settings, data) {
+      settingsFile.data = sanitize(settings);
+      settingsFile.save(true);
+      if (data && typeof data === 'object') {
+        for (const k of ['events', 'todos', 'snippets']) if (Array.isArray(data[k])) dataFile.data[k] = data[k];
+        if (typeof data.notes === 'string') dataFile.data.notes = data.notes;
+        if (data.usage && typeof data.usage === 'object') dataFile.data.usage = data.usage;
+        dataFile.save(true);
+      }
       return settingsFile.data;
     },
     resetAppearance() {
