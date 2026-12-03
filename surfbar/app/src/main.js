@@ -9,12 +9,15 @@ const { createStore } = require('./store');
 const { createPlatform, isWin } = require('./platform');
 const { FileIndex } = require('./files');
 const { createWeb } = require('./web');
+const updater = require('./update');
+let updating = false;
 
 const REPO = 'LukOffMon/LKMLPR';
 const ASSETS = path.join(__dirname, 'assets');
 const argv = process.argv.slice(1);
 const selfTestOut = (argv.find((a) => a.startsWith('--self-test=')) || '').split('=').slice(1).join('=');
 const restoreOnly = argv.includes('--restore-taskbar');
+const justUpdated = argv.includes('--updated');
 
 app.setAppUserModelId('com.lkmr.surfbar');
 if (!isWin) app.commandLine.appendSwitch('enable-transparent-visuals');
@@ -382,7 +385,7 @@ function parseIcs(text) {
 // ---------------------------------------------------------------- IPC
 function ipc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
-  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia }));
+  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia }));
   h('settings:set', (patch) => updateSettings(patch || {}));
   h('settings:reset', () => { const s = store.resetAppearance(); send('settings', s); applyTaskbar(); return s; });
   h('data:set', (key, value) => {
@@ -469,9 +472,25 @@ function ipc() {
   h('net:weather', () => web.weather(store.settings.city, store.settings.units));
   h('net:geocode', (q) => web.geocode(q));
   h('net:rates', (base) => web.rates(base));
-  h('net:update', async () => {
-    const r = await web.latestRelease(REPO);
-    return { current: app.getVersion(), latest: r ? r.version : null, url: r ? r.url : `https://github.com/${REPO}/releases`, newer: !!(r && cmpVer(r.version, app.getVersion()) > 0) };
+  h('net:update', async (fresh) => {
+    const r = await web.latestRelease(REPO, !!fresh);
+    return { current: app.getVersion(), latest: r ? r.version : null, url: r ? r.url : `https://github.com/${REPO}/releases`, notes: r ? r.notes : '', size: r ? r.asset.size : 0, newer: !!(r && cmpVer(r.version, app.getVersion()) > 0), canInstall: isWin && app.isPackaged && !!r };
+  });
+  h('update:install', async () => {
+    if (updating) throw new Error('Ya se está actualizando');
+    const r = await web.latestRelease(REPO, true);
+    if (!r || cmpVer(r.version, app.getVersion()) <= 0) throw new Error('Ya tienes la versión más reciente');
+    if (!isWin || !app.isPackaged) { shell.openExternal(r.url); return { opened: true }; }
+    updating = true;
+    try {
+      const dest = path.join(app.getPath('temp'), 'SurfBar-Update', r.asset.name);
+      await updater.download((u, o) => net.fetch(u, o), r.asset.url, dest, r.asset.size, (p) => send('update:progress', p));
+      send('update:progress', 1);
+      // the installer closes this copy, installs over it and starts the new version (see surfbar.nsi)
+      spawn(dest, ['/S', '/UPDATE'], { detached: true, stdio: 'ignore' }).unref();
+      setTimeout(() => app.quit(), 600);
+      return { installing: r.version };
+    } catch (e) { updating = false; throw e; }
   });
   h('apps:importTaskbar', () => importTaskbarPins(true));
   h('sys:peekTaskbar', async () => { if (!isWin) return false; peekUntil = Date.now() + 12000; await platform.taskbarPeek(true); return true; });

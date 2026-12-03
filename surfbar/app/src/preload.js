@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('surf', {
   resetSettings: inv('settings:reset'),
   setData: inv('data:set'),
   onSettings: on('settings'), onTick: on('tick'), onMedia: on('media'), onPanel: on('panel:open'), onPanelToggle: on('panel:toggle'),
-  onBlur: on('win:blur'), onToast: on('toast'), onHotkey: on('hotkey'), onClip: on('clip'),
+  onBlur: on('win:blur'), onToast: on('toast'), onHotkey: on('hotkey'), onClip: on('clip'), onUpdateProgress: on('update:progress'), installUpdate: inv('update:install'),
   ignoreMouse: (v) => ipcRenderer.send('mouse:ignore', !!v),
   focus: () => ipcRenderer.send('win:focus'),
   release: () => ipcRenderer.send('win:release'),

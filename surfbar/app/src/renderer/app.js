@@ -54,6 +54,7 @@
   // ------------------------------------------------------------------ toasts
   function toast(text, opts = {}) {
     const t = el('div', 'toast' + (opts.error ? ' err' : ''), `${I(opts.error ? 'x' : (opts.icon || 'check'))}<span>${esc(text)}</span>`);
+    if (opts.onClick) { t.style.cursor = 'pointer'; t.onclick = () => { t.remove(); opts.onClick(); }; }
     toasts.append(t);
     while (toasts.children.length > 3) toasts.firstChild.remove();
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, opts.ms || 2600);
@@ -902,6 +903,49 @@
     return { el: e, cleanup: () => { if (!S.taskbarAsked) setSettings({ taskbarAsked: true }); } };
   }
 
+  // ---------- in-app update
+  let updState = { busy: false, progress: 0, info: null, error: '' };
+  function UpdatePanel() {
+    const e = el('section', 'data', head('Actualizar SurfBar', `Tienes la versión ${P.version || ''}`) + '<div class="pbody"><div class="ub"></div></div>');
+    wireClose(e);
+    const box = $('.ub', e);
+    function draw() {
+      const u = updState, i = u.info;
+      if (u.busy) {
+        const pct = Math.round(u.progress * 100);
+        box.innerHTML = `<div class="kpi"><div class="k">${pct < 100 ? 'Descargando' : 'Instalando'} SurfBar ${esc(i ? i.latest : '')}</div><div class="v tabnum">${pct}%</div><div class="bar" style="margin-top:10px;height:8px"><i style="width:${pct}%"></i></div><div class="s muted" style="margin-top:10px;font-size:12px">${pct < 100 ? 'No cierres SurfBar.' : 'SurfBar se cerrará y se abrirá solo con la versión nueva.'}</div></div>`;
+        return;
+      }
+      if (!i) { box.innerHTML = '<div class="empty">Buscando actualizaciones…</div>'; return; }
+      if (u.error) {
+        box.innerHTML = `<div class="kpi"><div class="k" style="color:#ff5a6e">No se pudo actualizar</div><div class="s" style="margin:6px 0 12px">${esc(u.error)}</div><button class="btn pri sm web">${I('globe')}Descargar desde el sitio</button> <button class="btn sm retry">${I('undo')}Reintentar</button></div>`;
+        $('.web', box).onclick = () => api.openUrl(i.url || 'https://lukoffmon.github.io/LKMLPR/surfbar/');
+        $('.retry', box).onclick = () => { u.error = ''; install(); };
+        return;
+      }
+      if (!i.newer) { box.innerHTML = `<div class="empty">${I('check')}<br>Tienes la versión más reciente (${esc(i.current)}).</div>`; return; }
+      const notes = String(i.notes || '').split('\n').map((l) => l.trim()).filter((l) => /^[-*•]/.test(l)).slice(0, 6).map((l) => `<li>${esc(l.replace(/^[-*•]\s*/, '').replace(/\*\*/g, ''))}</li>`).join('');
+      box.innerHTML = `<div class="kpi"><div class="k">Versión nueva disponible</div><div class="v">SurfBar ${esc(i.latest)}</div>${i.size ? `<div class="s muted" style="font-size:12px">${fmtBytes(i.size)} · se instala sola y conserva tus ajustes</div>` : ''}${notes ? `<ul style="margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:12.5px;line-height:1.5">${notes}</ul>` : ''}<div style="margin-top:14px;display:flex;gap:8px"><button class="btn pri go">${I('import')}${i.canInstall ? 'Instalar ahora' : 'Descargar'}</button></div></div>`;
+      $('.go', box).onclick = install;
+    }
+    async function install() {
+      if (!updState.info || !updState.info.canInstall) { api.openUrl(updState.info ? updState.info.url : 'https://lukoffmon.github.io/LKMLPR/surfbar/'); return; }
+      updState.busy = true; updState.progress = 0; draw();
+      try { await api.installUpdate(); } catch (err) { updState.busy = false; updState.error = String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); draw(); }
+    }
+    draw();
+    if (!updState.busy) api.net.update(true).then((r) => { updState.info = r; draw(); }).catch((err) => { updState.info = { url: '', newer: false }; updState.error = 'Sin conexión: ' + (err.message || ''); draw(); });
+    return { el: e, refresh: draw };
+  }
+  if (api.onUpdateProgress) api.onUpdateProgress((p) => { updState.progress = p; if (current && current.name === 'update') current.refresh(); });
+  async function autoCheckUpdate() {
+    if (api.demo) return;
+    try {
+      const r = await api.net.update(false);
+      if (r && r.newer) { updState.info = r; toast(`SurfBar ${r.latest} está disponible · clic para actualizar`, { icon: 'import', ms: 15000, onClick: () => openPanel('update', null, { force: true }) }); }
+    } catch { /* offline: try later */ }
+  }
+
   // ---------- SurfBar Start (opens with the Windows key)
   function StartPanel() {
     let showAll = false;
@@ -1620,10 +1664,7 @@
       } else if (tab === 'about') {
         pane.innerHTML = `<div class="about"><img class="logo" src="logo.svg" alt=""><h2>SurfBar</h2><p>Tu barra de tareas, reinventada.<br>Versión ${esc(P.version || '')} · ${esc(P.os || '')}</p><div style="display:flex;gap:8px;justify-content:center"><button class="btn pri up">${I('undo')}Buscar actualizaciones</button><button class="btn site">${I('globe')}Sitio web</button></div><p class="ust" style="margin-top:14px"></p></div>`;
         $('.site', pane).onclick = () => api.openUrl('https://lukoffmon.github.io/LKMLPR/surfbar/');
-        $('.up', pane).onclick = async () => {
-          const st = $('.ust', pane); st.textContent = 'Buscando…';
-          try { const r = await api.net.update(); st.innerHTML = r.newer ? `Hay una versión nueva: <b>${esc(r.latest)}</b> ` : `Tienes la versión más reciente (${esc(r.current)}).`; if (r.newer) { const b = el('button', 'btn sm pri', 'Descargar'); b.onclick = () => api.openUrl(r.url); st.append(b); } } catch { st.textContent = 'No se pudo comprobar (¿sin conexión?).'; }
-        };
+        $('.up', pane).onclick = () => openPanel('update', null, { force: true });
       }
       // generic controls
       $$('input[type=range]', pane).forEach((r) => {
@@ -1692,7 +1733,7 @@
     return { el: e, cleanup: () => { if (S.firstRun) setSettings({ firstRun: false }); } };
   }
 
-  const PANELS = { search: SearchPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel };
+  const PANELS = { search: SearchPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));
@@ -1726,6 +1767,8 @@
     if (S.firstRun && !api.demo) setTimeout(() => openPanel('welcome', null), 900);
     else if (P.isWin && !api.demo && !S.hideTaskbar && !S.taskbarAsked) setTimeout(() => openPanel('replace', null), 1200);
     loadFx(); loadAir(); loadNet();
+    if (P.justUpdated) setTimeout(() => toast(`SurfBar se actualizó a la versión ${P.version}`, { icon: 'check', ms: 6000 }), 1500);
+    setTimeout(autoCheckUpdate, 45000); setInterval(autoCheckUpdate, 6 * 3600 * 1000);
     if (api.onClip) api.onClip((n) => { clipCount = n; segs.clipboard && segs.clipboard.update(); });
     api.ready();
   })();

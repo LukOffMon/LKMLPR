@@ -54,7 +54,7 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
   // v1.1: Start menu, new panels, every widget on the dock
   await p.evaluate(() => SurfUI.setSettings({ theme: 'dark', position: 'bottom', dockSize: 80, widgets: ['search', 'start', 'apps', 'clock', 'weather', 'media'] }));
   await p.waitForTimeout(700);
-  for (const [name, file] of [['start', '22-start'], ['help', '23-help'], ['clipboard', '24-clipboard'], ['todo', '25-todo'], ['power', '26-power'], ['replace', '27-replace']]) {
+  for (const [name, file] of [['start', '22-start'], ['help', '23-help'], ['clipboard', '24-clipboard'], ['todo', '25-todo'], ['power', '26-power'], ['replace', '27-replace'], ['update', '27b-update']]) {
     await p.evaluate((n) => SurfUI.openPanel(n, null, { force: true }), name); await p.waitForTimeout(800);
     await shot(file);
     await p.evaluate(() => SurfUI.closePanel()); await p.waitForTimeout(250);

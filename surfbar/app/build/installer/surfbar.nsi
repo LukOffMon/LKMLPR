@@ -83,6 +83,9 @@ Section "SurfBar" SecMain
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
+  ; silent install = in-app update: start the new version right away
+  IfSilent 0 +2
+    Exec '"$INSTDIR\${EXE}" --updated'
 SectionEnd
 
 Section "Uninstall"

@@ -879,6 +879,7 @@
     if (/^(cronometro|stopwatch|inicia cronometro|start stopwatch)$/.test(q)) push({ key: 'sw', type: 'stopwatch', icon: 'timer', title: 'Iniciar cronómetro', sub: 'Se agrega al dock', primary: 'Iniciar', done: 'Cronómetro en marcha' });
     if (/^(agua|tome agua|bebi agua|un vaso de agua|water|drank water|vaso de agua)$/.test(q)) push({ key: 'water', type: 'water', icon: 'drop', title: 'Sumar un vaso de agua', sub: 'Hidratación de hoy', primary: 'Sumar', done: 'Vaso de agua sumado' });
     if (/^(pausa|pausa activa|descanso|break|take a break|descansa la vista)$/.test(q)) push({ key: 'break', type: 'timer', seconds: 300, label: 'Pausa activa', icon: 'coffee', title: 'Pausa activa de 5 min', sub: 'Levántate, estira y mira lejos', primary: 'Iniciar', done: 'Pausa de 5 min' });
+    if (/^(actualizar|actualizar surfbar|actualiza surfbar|update|update surfbar|buscar actualizaciones|nueva version|actualizacion de surfbar|hay actualizaciones)$/.test(q)) push({ key: 'panel:update', type: 'panel', panel: 'update', icon: 'import', title: 'Actualizar SurfBar', sub: 'Busca, descarga e instala la versión nueva', primary: 'Abrir' });
     if (/^(ayuda|help|que puedes hacer|comandos|commands|funciones|que sabes hacer|\?)$/.test(q)) push({ key: 'help', type: 'panel', panel: 'help', icon: 'spark', title: 'Todo lo que puedes pedirle a SurfBar', sub: 'Más de 100 comandos con ejemplos', primary: 'Ver' });
   }
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);

@@ -70,7 +70,7 @@
 
   window.surf = {
     demo: true,
-    async getState() { return { settings: clampS(store.settings), data, platform: { isWin: true, os: 'demo', version: '1.1.0', hotkey: 'Alt+Space', user: 'Invitado' }, tick: tickData(), media }; },
+    async getState() { return { settings: clampS(store.settings), data, platform: { isWin: true, os: 'demo', version: '1.1.1', hotkey: 'Alt+Space', user: 'Invitado' }, tick: tickData(), media }; },
     async setSettings(p) { store.settings = clampS({ ...store.settings, ...p }); save(); return store.settings; },
     async resetSettings() { const keep = { pinned: store.settings.pinned, widgets: store.settings.widgets, recent: store.settings.recent }; store.settings = { ...defaults, ...keep }; save(); return store.settings; },
     async setData(k, v) { data[k] = v; return true; },
@@ -96,7 +96,7 @@
       async toggles() { return { ...tog }; }, async toggle(id, v) { await sleep(120); if (['dnd', 'nightLight', 'hotspot'].includes(id)) return { ok: true, opened: true }; tog[id] = v; return { ok: true, value: v }; },
       async command() { return true; },
     },
-    net: { async air() { return { aqi: 42, label: 'Buena', pm25: 8, uv: 5 }; }, async ping() { return 23; }, async ip() { return '192.168.1.42'; }, async weather() { return wx(); }, async geocode(q) { return [{ name: q.charAt(0).toUpperCase() + q.slice(1), region: 'Demo', lat: 0, lon: 0 }]; }, async rates(b) { const usd = { USD: 1, BTC: 1 / 96420, EUR: 0.92, MXN: 18.3, GBP: 0.79, JPY: 149.5, ARS: 980, COP: 4050, CLP: 940, BRL: 5.6, CAD: 1.37, PEN: 3.75 }; const base = usd[b] || 1; const rates = {}; for (const [k, v] of Object.entries(usd)) rates[k] = v / base; return { base: b, rates, date: 'demo' }; }, async update() { return { current: '1.0.0', latest: '1.0.0', newer: false, url: '' }; } },
+    net: { async air() { return { aqi: 42, label: 'Buena', pm25: 8, uv: 5 }; }, async ping() { return 23; }, async ip() { return '192.168.1.42'; }, async weather() { return wx(); }, async geocode(q) { return [{ name: q.charAt(0).toUpperCase() + q.slice(1), region: 'Demo', lat: 0, lon: 0 }]; }, async rates(b) { const usd = { USD: 1, BTC: 1 / 96420, EUR: 0.92, MXN: 18.3, GBP: 0.79, JPY: 149.5, ARS: 980, COP: 4050, CLP: 940, BRL: 5.6, CAD: 1.37, PEN: 3.75 }; const base = usd[b] || 1; const rates = {}; for (const [k, v] of Object.entries(usd)) rates[k] = v / base; return { base: b, rates, date: 'demo' }; }, async update() { return { current: '1.1.1', latest: '1.2.0', newer: true, canInstall: false, size: 81e6, notes: '- Ejemplo de versión nueva\n- Se instala sola', url: 'https://github.com/LukOffMon/LKMLPR/releases' }; } },
     async clipHistory() { return ['https://lukoffmon.github.io/LKMLPR/surfbar/', 'Comprar boletos para el viernes', '4152 3133 0000 1234']; }, async clipClear() { return true; }, onClip() {},
     async openUrl(u) { window.open(u, '_blank', 'noopener'); return true; }, async copy(t) { try { await navigator.clipboard.writeText(t); } catch { /* ignore */ } return true; }, async notify() { return true; },
     async importCalendar() { return []; }, async menuApp() { return null; }, async menuDock() { return 'settings'; }, async hide() { return true; },

@@ -1,5 +1,10 @@
 # SurfBar — cambios
 
+## 1.1.1
+- **Actualizaciones dentro de SurfBar:** avisa cuando hay versión nueva; «Instalar ahora» la descarga (con progreso), verifica el tamaño, la instala en silencio y SurfBar se vuelve a abrir solo con la versión nueva. Desde Ajustes → Acerca de, o escribiendo «actualizar».
+- Comprueba actualizaciones al iniciar y cada 6 horas.
+- Si la descarga falla, ofrece reintentar o descargar desde el sitio.
+
 ## 1.1.0
 
 ### Correcciones que pediste

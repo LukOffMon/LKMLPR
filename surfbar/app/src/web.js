@@ -91,11 +91,11 @@ function createWeb(fetchImpl) {
       try { await fetchImpl('https://www.gstatic.com/generate_204', { method: 'HEAD', signal: ctl.signal, cache: 'no-store' }); return Date.now() - t0; }
       catch { return null; } finally { clearTimeout(t); }
     },
-    async latestRelease(repo) {
+    async latestRelease(repo, fresh) {
+      if (fresh) cache.delete('rel');
       return cached('rel', 30 * 60 * 1000, async () => {
-        const list = await getJson(fetchImpl, `https://api.github.com/repos/${repo}/releases?per_page=20`);
-        const r = list.find((x) => /^surfbar-v/.test(x.tag_name) && !x.draft);
-        return r ? { version: r.tag_name.replace('surfbar-v', ''), url: r.html_url } : null;
+        const list = await getJson(fetchImpl, `https://api.github.com/repos/${repo}/releases?per_page=30`);
+        return require('./update').pickRelease(list);
       });
     },
   };
