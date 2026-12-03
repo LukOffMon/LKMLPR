@@ -51,6 +51,32 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
   await p.evaluate(() => SurfUI.setSettings({ theme: 'light', position: 'top', dockSize: 60, widgets: ['search', 'start', 'apps', 'pomodoro', 'network', 'battery', 'date', 'worldclock', 'disk', 'notes', 'calendar', 'clock'] }));
   await p.waitForTimeout(900);
   await shot('21-light-top');
+  // v1.1: Start menu, new panels, every widget on the dock
+  await p.evaluate(() => SurfUI.setSettings({ theme: 'dark', position: 'bottom', dockSize: 80, widgets: ['search', 'start', 'apps', 'clock', 'weather', 'media'] }));
+  await p.waitForTimeout(700);
+  for (const [name, file] of [['start', '22-start'], ['help', '23-help'], ['clipboard', '24-clipboard'], ['todo', '25-todo'], ['power', '26-power'], ['replace', '27-replace']]) {
+    await p.evaluate((n) => SurfUI.openPanel(n, null, { force: true }), name); await p.waitForTimeout(800);
+    await shot(file);
+    await p.evaluate(() => SurfUI.closePanel()); await p.waitForTimeout(250);
+  }
+  await p.evaluate(() => SurfUI.openPanel('start', null, { force: true })); await p.waitForTimeout(500);
+  await p.click('.startp .all'); await p.waitForTimeout(500);
+  await shot('28-start-all');
+  await p.evaluate(() => SurfUI.closePanel());
+  const all = await p.evaluate(() => Object.keys(SurfCore.WIDGETS));
+  const half = Math.ceil(all.length / 2);
+  for (const [i, part] of [[0, all.slice(0, half)], [1, all.slice(half)]]) {
+    await p.evaluate((w) => SurfUI.setSettings({ widgets: w, dockSize: 60 }), part); await p.waitForTimeout(1200);
+    const n = await p.evaluate(() => document.querySelectorAll('#dock > .seg').length);
+    if (n !== part.length) errs.push(`dock shows ${n} of ${part.length} widgets`);
+    await shot('29-widgets-' + i);
+  }
+  for (const q of ['días hasta navidad', 'contraseña 20', 'propina 15% de 480', 'mi ip', 'youtube lofi', 'pantalla', 'apagar', 'tarea pagar la luz']) {
+    await p.evaluate((x) => SurfUI.openPanel('search', null, { force: true, query: x }), q); await p.waitForTimeout(450);
+    const first = await p.evaluate(() => (document.querySelector('.results .res') || {}).innerText || '');
+    if (!first.trim()) errs.push('no result for: ' + q);
+  }
+  await shot('30-search-ip');
   await b.close();
   if (errs.length) { console.error(errs.join('\n')); process.exit(1); }
   console.log('UI OK ->', OUT);

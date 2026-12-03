@@ -14,7 +14,7 @@ function helperPath() {
 }
 
 class WinHelper {
-  constructor() { this.seq = 0; this.pending = new Map(); this.proc = null; this.ready = null; this.buf = ''; this.restarts = 0; }
+  constructor() { this.seq = 0; this.pending = new Map(); this.proc = null; this.ready = null; this.buf = ''; this.restarts = 0; this.onEvent = () => {}; }
 
   start() {
     if (this.ready) return this.ready;
@@ -36,6 +36,7 @@ class WinHelper {
           if (!line) continue;
           let msg; try { msg = JSON.parse(line); } catch { continue; }
           if (msg.ready) { started = true; clearTimeout(timer); resolve(); continue; }
+          if (msg.event) { try { this.onEvent(msg.event, msg); } catch { /* listener errors stay local */ } continue; }
           const p = this.pending.get(msg.id);
           if (!p) continue;
           this.pending.delete(msg.id); clearTimeout(p.timer);
@@ -126,6 +127,10 @@ function createPlatform() {
       if (id === 'mute') { fakeMuted = value; return true; }
       throw new Error('No disponible en este sistema');
     },
+    onEvent(fn) { if (helper) helper.onEvent = fn; },
+    async winKey(on) { return helper ? call('winkey', { on: !!on }) : false; },
+    async taskbarPeek(show) { return helper ? call('taskbar.peek', { show: !!show }) : false; },
+    async taskbarPins() { return helper ? (await call('taskbar.pins', {}, 20000)) || [] : []; },
     async taskbarGet() { return helper ? call('taskbar.get') : null; },
     async taskbarHide(work) { return helper ? call('taskbar.hide', { work }) : false; },
     async taskbarRestore(state, work) { return helper ? call('taskbar.restore', { state, work }) : false; },

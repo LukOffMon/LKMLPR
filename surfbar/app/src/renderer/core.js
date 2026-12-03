@@ -429,6 +429,37 @@
     notes: { label: 'Notas', desc: 'Una nota rápida siempre a mano', words: ['notes', 'notas', 'nota', 'note', 'apuntes'] },
     calendar: { label: 'Próximo evento', desc: 'Tu siguiente evento del calendario', words: ['calendar', 'calendario', 'agenda', 'eventos', 'next event', 'proximo evento'] },
     start: { label: 'Inicio', desc: 'Botón de Inicio de Windows', words: ['start', 'inicio', 'start menu', 'menu inicio'] },
+    stopwatch: { label: 'Cronómetro', desc: 'Mide tiempo con un clic', words: ['stopwatch', 'cronometro', 'chrono'] },
+    countdown: { label: 'Cuenta regresiva', desc: 'Días que faltan para tu fecha', words: ['countdown', 'cuenta regresiva', 'dias para', 'faltan'] },
+    clipboard: { label: 'Portapapeles', desc: 'Historial de lo último que copiaste', words: ['clipboard', 'portapapeles', 'historial del portapapeles', 'copiados'] },
+    todo: { label: 'Tareas', desc: 'Tu lista de pendientes', words: ['todo', 'to do', 'tareas', 'pendientes', 'lista de tareas', 'tasks'] },
+    water: { label: 'Agua', desc: 'Vasos de agua de hoy y recordatorio', words: ['water', 'agua', 'hidratacion', 'vasos'] },
+    breaks: { label: 'Pausas activas', desc: 'Te avisa cuándo descansar la vista', words: ['breaks', 'pausas', 'pausa activa', 'descanso', 'descansos'] },
+    quote: { label: 'Frase del día', desc: 'Una frase distinta cada día', words: ['quote', 'frase', 'frase del dia', 'cita del dia', 'motivacion'] },
+    fx: { label: 'Tipo de cambio', desc: 'Dólar, euro o la moneda que elijas', words: ['fx', 'tipo de cambio', 'dolar', 'exchange rate', 'divisas'] },
+    crypto: { label: 'Bitcoin', desc: 'Precio de BTC en dólares', words: ['crypto', 'bitcoin', 'btc', 'cripto'] },
+    weeknum: { label: 'Semana del año', desc: 'Número de semana ISO', words: ['week number', 'semana', 'numero de semana', 'semana del ano'] },
+    dayprogress: { label: 'Progreso del día', desc: 'Cuánto del día ya pasó', words: ['day progress', 'progreso del dia', 'dia'] },
+    yearprogress: { label: 'Progreso del año', desc: 'Cuánto del año ya pasó', words: ['year progress', 'progreso del ano', 'ano'] },
+    weekend: { label: 'Fin de semana', desc: 'Cuánto falta para el viernes por la tarde', words: ['weekend', 'fin de semana', 'viernes'] },
+    moon: { label: 'Fase lunar', desc: 'La luna de hoy', words: ['moon', 'luna', 'fase lunar', 'moon phase'] },
+    sun: { label: 'Amanecer y atardecer', desc: 'Horas de sol en tu ciudad', words: ['sun', 'sunrise', 'sunset', 'amanecer', 'atardecer', 'sol'] },
+    wind: { label: 'Viento y humedad', desc: 'Detalles del clima', words: ['wind', 'viento', 'humedad', 'humidity'] },
+    uv: { label: 'Índice UV', desc: 'Protégete del sol', words: ['uv', 'indice uv', 'rayos uv', 'radiacion'] },
+    air: { label: 'Calidad del aire', desc: 'Índice AQI de tu ciudad', words: ['air', 'aqi', 'calidad del aire', 'contaminacion', 'aire'] },
+    ip: { label: 'Dirección IP', desc: 'Tu IP en la red local', words: ['ip', 'direccion ip', 'mi ip', 'ip address'] },
+    ping: { label: 'Latencia', desc: 'Qué tan rápido responde internet', words: ['ping', 'latencia', 'latency'] },
+    uptime: { label: 'Tiempo encendida', desc: 'Desde cuándo está prendida la PC', words: ['uptime', 'tiempo encendida', 'encendida'] },
+    screenshot: { label: 'Captura', desc: 'Botón de captura de pantalla', words: ['screenshot button', 'boton captura', 'recortes'] },
+    showdesktop: { label: 'Mostrar escritorio', desc: 'Minimiza todo con un clic', words: ['show desktop button', 'boton escritorio', 'mostrar escritorio'] },
+    lock: { label: 'Bloquear', desc: 'Bloquea la PC con un clic', words: ['lock button', 'boton bloquear', 'candado'] },
+    trash: { label: 'Papelera', desc: 'Abre o vacía la papelera', words: ['trash button', 'papelera', 'reciclaje', 'recycle bin'] },
+    downloads: { label: 'Descargas', desc: 'Tu carpeta de descargas', words: ['downloads', 'descargas', 'carpeta de descargas'] },
+    power: { label: 'Energía', desc: 'Suspender, reiniciar o apagar', words: ['power', 'energia', 'apagado', 'power menu'] },
+    darkmode: { label: 'Modo oscuro', desc: 'Cambia Windows a claro u oscuro', words: ['dark mode button', 'boton modo oscuro', 'tema de windows'] },
+    wintray: { label: 'Bandeja de Windows', desc: 'Muestra un momento la barra de Windows y sus iconos', words: ['tray', 'bandeja', 'system tray', 'iconos ocultos', 'bandeja del sistema'] },
+    spacer: { label: 'Espacio', desc: 'Separa grupos de widgets', words: ['spacer', 'espacio', 'hueco'] },
+    separator: { label: 'Separador', desc: 'Una línea fina entre widgets', words: ['separator', 'separador', 'linea'] },
   };
 
   function matchWord(text, dict) {
@@ -693,18 +724,171 @@
     ];
     for (const [re, cmd, title, icon] of sys) if (re.test(q)) push({ key: `sys:${cmd}`, type: 'system', cmd, icon, title, sub: 'Sistema', primary: 'Ejecutar', done: title });
 
+    extraCommands(raw, q, push, out, ctx);
+
     // Direct commands beat "add widget" suggestions (stable sort).
     const rank = (a) => (a.soft ? 2 : a.type === 'widget' || a.type === 'panel' ? 1 : 0);
     out.actions = out.actions.map((a, i) => [a, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map((x) => x[0]);
     return out;
   }
 
+  // ---------- more commands: Windows settings pages, web shortcuts, utilities, power, productivity ----------
+  const SETTINGS_PAGES = [
+    [/^(display|pantalla|resolucion|resolution|escala|monitor|brillo|brightness)( settings| de pantalla)?$/, 'ms-settings:display', 'Pantalla'],
+    [/^(sound|sonido|audio|altavoces|speakers)( settings)?$/, 'ms-settings:sound', 'Sonido'],
+    [/^(bluetooth settings|ajustes bluetooth|dispositivos|devices|bluetooth y dispositivos)$/, 'ms-settings:bluetooth', 'Bluetooth y dispositivos'],
+    [/^(wifi settings|red|redes|network|network settings|internet settings|ajustes de red|red e internet)$/, 'ms-settings:network', 'Red e internet'],
+    [/^(update|updates|windows update|actualizar windows|actualizaciones|buscar actualizaciones de windows)$/, 'ms-settings:windowsupdate', 'Windows Update'],
+    [/^(apps settings|aplicaciones instaladas|desinstalar|uninstall|programas instalados|installed apps)$/, 'ms-settings:appsfeatures', 'Aplicaciones instaladas'],
+    [/^(power settings|energia|bateria settings|ahorro de energia|power and battery|energia y bateria)$/, 'ms-settings:powersleep', 'Energía y batería'],
+    [/^(wallpaper|fondo|fondo de pantalla|personalizar|personalization|personalizacion)$/, 'ms-settings:personalization-background', 'Fondo de pantalla'],
+    [/^(privacy|privacidad|permisos)$/, 'ms-settings:privacy', 'Privacidad y seguridad'],
+    [/^(storage|almacenamiento|espacio en disco|liberar espacio)$/, 'ms-settings:storagesense', 'Almacenamiento'],
+    [/^(notifications|notificaciones)$/, 'ms-settings:notifications', 'Notificaciones'],
+    [/^(mouse|raton|cursor)$/, 'ms-settings:mousetouchpad', 'Mouse'],
+    [/^(keyboard|teclado|idioma del teclado)$/, 'ms-settings:typing', 'Escritura y teclado'],
+    [/^(printers|impresoras|impresora|printer)$/, 'ms-settings:printers', 'Impresoras y escáneres'],
+    [/^(date and time|fecha y hora|hora del sistema|zona horaria del sistema)$/, 'ms-settings:dateandtime', 'Fecha y hora'],
+    [/^(accounts|cuentas|mi cuenta|account)$/, 'ms-settings:yourinfo', 'Cuentas'],
+    [/^(gaming|juegos|modo juego|game mode)$/, 'ms-settings:gaming-gamemode', 'Modo de juego'],
+    [/^(accessibility|accesibilidad)$/, 'ms-settings:easeofaccess', 'Accesibilidad'],
+    [/^(startup apps|apps de inicio|inicio automatico|programas al inicio)$/, 'ms-settings:startupapps', 'Apps de inicio'],
+  ];
+  const WEB = [
+    [/^(?:youtube|yt)\s+(.+)$/, (x) => `https://www.youtube.com/results?search_query=${encodeURIComponent(x)}`, 'YouTube'],
+    [/^(?:maps|mapa|mapas|como llegar a|directions to)\s+(.+)$/, (x) => `https://www.google.com/maps/search/${encodeURIComponent(x)}`, 'Google Maps'],
+    [/^(?:wiki|wikipedia)\s+(.+)$/, (x) => `https://es.wikipedia.org/w/index.php?search=${encodeURIComponent(x)}`, 'Wikipedia'],
+    [/^(?:traduce|traducir|translate)\s+(.+?)(?:\s+(?:al|a|to)\s+(ingles|english|espanol|spanish|frances|french|portugues|aleman|italiano|japones))?$/, (x, l) => `https://translate.google.com/?sl=auto&tl=${({ ingles: 'en', english: 'en', espanol: 'es', spanish: 'es', frances: 'fr', french: 'fr', portugues: 'pt', aleman: 'de', italiano: 'it', japones: 'ja' })[l] || 'en'}&text=${encodeURIComponent(x)}`, 'Google Translate'],
+    [/^(?:github|gh)\s+(.+)$/, (x) => `https://github.com/search?q=${encodeURIComponent(x)}`, 'GitHub'],
+    [/^(?:imagenes|images|fotos de)\s+(.+)$/, (x) => `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(x)}`, 'Imágenes'],
+    [/^(?:noticias|news)\s+(.+)$/, (x) => `https://news.google.com/search?q=${encodeURIComponent(x)}&hl=es-419`, 'Noticias'],
+    [/^(?:amazon)\s+(.+)$/, (x) => `https://www.amazon.com.mx/s?k=${encodeURIComponent(x)}`, 'Amazon'],
+    [/^(?:mercado libre|mercadolibre|ml)\s+(.+)$/, (x) => `https://listado.mercadolibre.com.mx/${encodeURIComponent(x.replace(/\s+/g, '-'))}`, 'Mercado Libre'],
+    [/^(?:spotify)\s+(.+)$/, (x) => `https://open.spotify.com/search/${encodeURIComponent(x)}`, 'Spotify'],
+  ];
+  const rnd = (n) => {
+    const c = typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.getRandomValues ? globalThis.crypto : null;
+    if (c) { const a = new Uint32Array(1); c.getRandomValues(a); return a[0] % n; }
+    return Math.floor(Math.random() * n);
+  };
+  const b64enc = (t) => (typeof Buffer !== 'undefined' ? Buffer.from(t, 'utf8').toString('base64') : btoa(unescape(encodeURIComponent(t))));
+  const b64dec = (t) => (typeof Buffer !== 'undefined' ? Buffer.from(t, 'base64').toString('utf8') : decodeURIComponent(escape(atob(t))));
+  function isoWeek(d) {
+    const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day);
+    return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+  }
+  // "25/12", "25/12/2027", "navidad", "año nuevo", "mañana", "viernes", "2027-03-01"
+  function parseDate(text, now) {
+    const base = now ? new Date(now) : new Date();
+    const t = norm(text);
+    const y = base.getFullYear();
+    const fixed = { navidad: [12, 25], christmas: [12, 25], 'ano nuevo': [1, 1], 'new year': [1, 1], 'san valentin': [2, 14], valentines: [2, 14], halloween: [10, 31], 'dia de muertos': [11, 2] };
+    for (const [k, [m, d]] of Object.entries(fixed)) if (t === k) { let x = new Date(y, m - 1, d); if (x <= startOfDay(base)) x = new Date(y + 1, m - 1, d); return x; }
+    let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/); if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    m = t.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?$/);
+    if (m) { const yy = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : y; let x = new Date(yy, +m[2] - 1, +m[1]); if (!m[3] && x < startOfDay(base)) x.setFullYear(yy + 1); return x; }
+    const w = parseWhen(t, base); if (w) return new Date(w.date + 'T00:00:00');
+    return null;
+  }
+  const dayDiff = (a, b) => Math.round((startOfDay(a) - startOfDay(b)) / 86400000);
+  const fmtLong = (d) => new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+
+  function extraCommands(raw, q, push, out, ctx) {
+    const now = ctx.now ? new Date(ctx.now) : new Date();
+    const ans = (text, sub, icon, copy) => { if (!out.answer) out.answer = { type: 'util', text: String(text), sub, icon: icon || 'spark', copy: copy == null ? String(text) : String(copy) }; };
+    const url = (u, title, sub) => push({ key: 'url:' + u, type: 'url', url: u, icon: u.startsWith('ms-settings') ? 'gear' : 'globe', title, sub, primary: 'Abrir', done: title });
+    let m;
+    // Windows settings pages
+    for (const [re, u, label] of SETTINGS_PAGES) if (re.test(q)) url(u, `Configuración: ${label}`, 'Windows · abre la página de configuración');
+    // web shortcuts
+    for (const [re, fn, label] of WEB) { const mm = q.match(re); if (mm) url(fn(mm[1], mm[2]), `Buscar «${mm[1]}» en ${label}`, `Web · ${label}`); }
+    // random number / coin / dice / uuid / password
+    if ((m = q.match(/^(?:random|aleatorio|numero aleatorio|al azar)(?:\s+(?:entre|between|de|from)?\s*(-?\d+)\s*(?:y|and|a|to|-)\s*(-?\d+))?$/))) {
+      const lo = m[1] ? Math.min(+m[1], +m[2]) : 1, hi = m[1] ? Math.max(+m[1], +m[2]) : 100;
+      ans(lo + rnd(hi - lo + 1), `Número al azar entre ${lo} y ${hi} · escribe de nuevo para otro`, 'spark');
+    }
+    if (/^(coin|flip a coin|moneda|lanza una moneda|cara o cruz|aguila o sol|volado)$/.test(q)) { const r = rnd(2) ? 'Cara' : 'Cruz'; ans(r, 'Lanzaste una moneda', 'money'); }
+    if ((m = q.match(/^(?:dice|dado|dados|tira (?:un|el) dado|roll)(?:\s+(\d+))?$/))) { const n = Math.min(10, +(m[1] || 1)); const r = Array.from({ length: n }, () => 1 + rnd(6)); ans(r.join(' + ') + (n > 1 ? ` = ${r.reduce((a, b) => a + b, 0)}` : ''), `${n === 1 ? 'Un dado' : n + ' dados'} de 6 caras`, 'spark'); }
+    if (/^(uuid|guid|genera un uuid)$/.test(q)) { const h = '0123456789abcdef'; let u = ''; for (let i = 0; i < 36; i++) u += [8, 13, 18, 23].includes(i) ? '-' : i === 14 ? '4' : i === 19 ? h[8 + rnd(4)] : h[rnd(16)]; ans(u, 'UUID v4 · Enter para copiar', 'spark'); }
+    if ((m = q.match(/^(?:password|contrasena|clave segura|genera una contrasena|genera contrasena)(?:\s+(?:de\s+)?(\d+))?$/))) {
+      const n = Math.max(8, Math.min(64, +(m[1] || 16)));
+      const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?-_';
+      let p = ''; for (let i = 0; i < n; i++) p += cs[rnd(cs.length)];
+      ans(p, `Contraseña de ${n} caracteres · Enter para copiar`, 'lock');
+    }
+    // text tools (keep the user's original casing)
+    if ((m = raw.match(/^\s*(?:base64|codifica base64|encode base64|base64 encode)\s+(.+)$/i))) ans(b64enc(m[1]), 'Texto codificado en Base64', 'spark');
+    if ((m = raw.match(/^\s*(?:decodifica base64|decode base64|base64 decode)\s+(.+)$/i))) { try { ans(b64dec(m[1].trim()), 'Base64 decodificado', 'spark'); } catch { ans('No es Base64 válido', '', 'x', ''); } }
+    if ((m = raw.match(/^\s*(?:mayusculas|mayúsculas|uppercase|upper)\s+(.+)$/i))) ans(m[1].toUpperCase(), 'En mayúsculas', 'spark');
+    if ((m = raw.match(/^\s*(?:minusculas|minúsculas|lowercase|lower)\s+(.+)$/i))) ans(m[1].toLowerCase(), 'En minúsculas', 'spark');
+    if ((m = raw.match(/^\s*(?:cuenta palabras|contar palabras|count words|word count|palabras)\s*[:]?\s+(.+)$/i))) { const t = m[1].trim(); ans(`${t.split(/\s+/).filter(Boolean).length} palabras`, `${t.length} caracteres (${t.replace(/\s/g, '').length} sin espacios)`, 'note', t.split(/\s+/).filter(Boolean).length); }
+    // dates
+    if ((m = q.match(/^(?:dias (?:hasta|para|que faltan para)|cuanto falta para|days (?:until|till|to))\s+(.+)$/))) {
+      const d = parseDate(m[1], now);
+      if (d) { const n = dayDiff(d, now); ans(`${n} ${Math.abs(n) === 1 ? 'día' : 'días'}`, `Hasta el ${fmtLong(d)}`, 'calendar', n); }
+    }
+    if ((m = q.match(/^(?:hoy|today|fecha|date)?\s*(?:\+|mas|plus|en)\s*(\d+)\s*(dias|days|semanas|weeks|meses|months)$/))) {
+      const n = +m[1], d = new Date(now);
+      if (/^(dias|days)$/.test(m[2])) d.setDate(d.getDate() + n); else if (/^(semanas|weeks)$/.test(m[2])) d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n);
+      ans(fmtLong(d), `Hoy + ${n} ${m[2]}`, 'calendar');
+    }
+    if (/^(que semana es|week number|numero de semana|semana del ano|en que semana estamos)$/.test(q)) ans(`Semana ${isoWeek(now)}`, `${now.getFullYear()} · semana ISO`, 'calendar', isoWeek(now));
+    if (/^(que dia es hoy|fecha de hoy|what day is it|today's date|que fecha es)$/.test(q.replace(/[?¿]/g, ''))) ans(cap(fmtLong(now)), `Semana ${isoWeek(now)}`, 'calendar');
+    if ((m = q.match(/^(?:edad|age|cuantos anos tengo si naci el|cuantos anos tiene alguien nacido el)\s+(.+)$/))) {
+      const d = parseDate(m[1], new Date(1900, 0, 1)); // allow past dates
+      if (d && d < now) { let a = now.getFullYear() - d.getFullYear(); if (now < new Date(now.getFullYear(), d.getMonth(), d.getDate())) a--; ans(`${a} años`, `Nacido el ${fmtLong(d)}`, 'calendar', a); }
+    }
+    // money helpers
+    if ((m = q.match(/^(?:propina|tip)\s+(?:del?\s+)?(\d+(?:[.,]\d+)?)\s*%?\s*(?:de|of|sobre|on)\s+\$?(\d+(?:[.,]\d+)?)$/))) {
+      const pct = +m[1].replace(',', '.'), base = +m[2].replace(',', '.'), tip = base * pct / 100;
+      ans(`$${fmtNum(tip, 2)}`, `Propina del ${fmtNum(pct)}% sobre $${fmtNum(base, 2)} · total $${fmtNum(base + tip, 2)}`, 'money', tip.toFixed(2));
+    }
+    if ((m = q.match(/^(?:divide|dividir|split|repartir)\s+\$?(\d+(?:[.,]\d+)?)\s+(?:entre|en|between|by|among)\s+(\d+)(?:\s+personas|\s+people)?$/))) {
+      const tot = +m[1].replace(',', '.'), n = +m[2];
+      if (n > 0) ans(`$${fmtNum(tot / n, 2)} c/u`, `$${fmtNum(tot, 2)} entre ${n} personas`, 'money', (tot / n).toFixed(2));
+    }
+    if ((m = q.match(/^(?:de|from)\s+(-?\d+(?:[.,]\d+)?)\s+(?:a|to)\s+(-?\d+(?:[.,]\d+)?)$/))) {
+      const a = +m[1].replace(',', '.'), b = +m[2].replace(',', '.');
+      if (a !== 0) { const c = ((b - a) / Math.abs(a)) * 100; ans(`${c >= 0 ? '+' : ''}${fmtNum(c, 2)}%`, `Cambio porcentual de ${fmtNum(a)} a ${fmtNum(b)}`, 'calc', fmtNum(c, 2)); }
+    }
+    // colors
+    if ((m = q.match(/^(?:color\s+)?#([0-9a-f]{6}|[0-9a-f]{3})(?:\s+(?:a|to|en)\s+rgb)?$/)) && /rgb|color/.test(q)) {
+      let h = m[1]; if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+      const n = parseInt(h, 16); ans(`rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`, `#${h.toUpperCase()}`, 'spark');
+    }
+    if ((m = q.match(/^rgb\s*\(?\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*\)?(?:\s+(?:a|to|en)\s+hex)?$/))) {
+      const v = [m[1], m[2], m[3]].map((x) => clamp(+x, 0, 255));
+      ans('#' + v.map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase(), `rgb(${v.join(', ')})`, 'spark');
+    }
+    // network info (filled in asynchronously by the UI)
+    if (/^(ip|mi ip|my ip|direccion ip|ip address|cual es mi ip)$/.test(q)) out.answer = out.answer || { type: 'ip', pending: true, icon: 'globe' };
+    if (/^(ping|latencia|latency|test de velocidad|prueba de conexion|tengo internet)$/.test(q)) out.answer = out.answer || { type: 'ping', pending: true, icon: 'globe' };
+    // power
+    const power = [[/^(apagar|apaga la pc|apagar pc|shutdown|shut down|apagar computadora)$/, 'shutdown', 'Apagar la PC'], [/^(reiniciar|reinicia|restart|reboot|reiniciar pc)$/, 'restart', 'Reiniciar la PC'], [/^(suspender|sleep|dormir|suspende|modo suspension)$/, 'sleep', 'Suspender la PC'], [/^(cerrar sesion|sign out|log out|logout|signout)$/, 'signout', 'Cerrar sesión']];
+    for (const [re, cmd, title] of power) if (re.test(q)) push({ key: 'power:' + cmd, type: 'power', cmd, icon: 'power', title, sub: 'Energía · te pide confirmación', primary: 'Continuar' });
+    // taskbar / tray
+    if (/^(bandeja|tray|system tray|iconos ocultos|mostrar bandeja|barra de windows|mostrar la barra de windows|show taskbar)$/.test(q)) push({ key: 'peek', type: 'peek', icon: 'desktop', title: 'Mostrar la barra de Windows un momento', sub: 'Para ver la bandeja y sus iconos · se oculta sola', primary: 'Mostrar', done: 'Barra de Windows visible' });
+    if (/^(importar barra|importar apps|import taskbar|importar ancladas|importar de la barra de windows|copiar apps de la barra)$/.test(q)) push({ key: 'importpins', type: 'importpins', icon: 'pin', title: 'Importar las apps ancladas de la barra de Windows', sub: 'Las agrega al dock sin duplicar', primary: 'Importar' });
+    // clipboard
+    if (/^(clipboard|portapapeles|historial del portapapeles|clipboard history|lo que copie|copiados)$/.test(q)) push({ key: 'panel:clipboard', type: 'panel', panel: 'clipboard', icon: 'copy', title: 'Historial del portapapeles', sub: 'Lo último que copiaste', primary: 'Abrir' });
+    if (/^(limpiar portapapeles|borrar portapapeles|clear clipboard|vaciar portapapeles)$/.test(q)) push({ key: 'clipclear', type: 'clipclear', icon: 'trash', title: 'Vaciar el portapapeles', sub: 'Borra lo copiado y el historial', primary: 'Vaciar', done: 'Portapapeles vacío' });
+    // productivity
+    if ((m = raw.match(/^\s*(?:tarea|todo|to do|pendiente|agrega tarea|add task|task)[:\s]+(.{2,})$/i))) push({ key: 'todo', type: 'todo', text: m[1].trim(), icon: 'check', title: `Agregar tarea: «${m[1].trim()}»`, sub: 'Tareas · lista de pendientes', primary: 'Agregar', done: 'Tarea agregada' });
+    if (/^(tareas|todos|pendientes|mis tareas|lista de tareas|to do list)$/.test(q)) push({ key: 'panel:todo', type: 'panel', panel: 'todo', icon: 'check', title: 'Ver mis tareas', sub: 'Lista de pendientes', primary: 'Abrir' });
+    if (/^(cronometro|stopwatch|inicia cronometro|start stopwatch)$/.test(q)) push({ key: 'sw', type: 'stopwatch', icon: 'timer', title: 'Iniciar cronómetro', sub: 'Se agrega al dock', primary: 'Iniciar', done: 'Cronómetro en marcha' });
+    if (/^(agua|tome agua|bebi agua|un vaso de agua|water|drank water|vaso de agua)$/.test(q)) push({ key: 'water', type: 'water', icon: 'drop', title: 'Sumar un vaso de agua', sub: 'Hidratación de hoy', primary: 'Sumar', done: 'Vaso de agua sumado' });
+    if (/^(pausa|pausa activa|descanso|break|take a break|descansa la vista)$/.test(q)) push({ key: 'break', type: 'timer', seconds: 300, label: 'Pausa activa', icon: 'coffee', title: 'Pausa activa de 5 min', sub: 'Levántate, estira y mira lejos', primary: 'Iniciar', done: 'Pausa de 5 min' });
+    if (/^(ayuda|help|que puedes hacer|comandos|commands|funciones|que sabes hacer|\?)$/.test(q)) push({ key: 'help', type: 'panel', panel: 'help', icon: 'spark', title: 'Todo lo que puedes pedirle a SurfBar', sub: 'Más de 100 comandos con ejemplos', primary: 'Ver' });
+  }
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
   // Suggestions for the empty state (matches the video's "Try" chips).
-  const TRY = ['12*8.5', '100 usd a eur', 'hora en tokio', 'clima', 'bloc de notas', 'radio de esquinas', 'volumen 30', 'ponlo rosa', 'temporizador 5', 'evento mañana 5pm dentista'];
+  const TRY = ['12*8.5', '100 usd a eur', 'hora en tokio', 'clima', 'ponlo rosa', 'volumen 30', 'días hasta navidad', 'contraseña', 'propina 15% de 480', 'youtube lofi', 'tarea pagar la luz', 'ayuda'];
 
   return {
     norm, clamp, fuzzy, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    SETTINGS, TOGGLES, WIDGETS, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd,
+    SETTINGS, TOGGLES, WIDGETS, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });

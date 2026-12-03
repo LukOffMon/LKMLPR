@@ -76,6 +76,21 @@ function createWeb(fetchImpl) {
         return { base: b, rates: j.rates, date: (j.time_last_update_utc || '').slice(5, 16) };
       });
     },
+    async air(city) {
+      return cached(`a:${city.lat},${city.lon}`, 30 * 60 * 1000, async () => {
+        const j = await getJson(fetchImpl, `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${city.lat}&longitude=${city.lon}&current=us_aqi,pm2_5,uv_index`);
+        const aqi = Math.round(j.current.us_aqi);
+        const label = aqi <= 50 ? 'Buena' : aqi <= 100 ? 'Moderada' : aqi <= 150 ? 'Mala para sensibles' : aqi <= 200 ? 'Mala' : 'Muy mala';
+        return { aqi, label, pm25: j.current.pm2_5, uv: j.current.uv_index };
+      });
+    },
+    async ping() {
+      const t0 = Date.now();
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 5000);
+      try { await fetchImpl('https://www.gstatic.com/generate_204', { method: 'HEAD', signal: ctl.signal, cache: 'no-store' }); return Date.now() - t0; }
+      catch { return null; } finally { clearTimeout(t); }
+    },
     async latestRelease(repo) {
       return cached('rel', 30 * 60 * 1000, async () => {
         const list = await getJson(fetchImpl, `https://api.github.com/repos/${repo}/releases?per_page=20`);

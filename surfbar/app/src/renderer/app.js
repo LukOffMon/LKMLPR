@@ -258,8 +258,9 @@
   // ---------- start button
   const W_start = () => {
     const e = el('button', 'click', I('start'));
-    e.title = 'Inicio';
-    e.onclick = () => api.sys.command('start');
+    e.title = 'Inicio (clic derecho: Inicio de Windows)';
+    e.onclick = () => openPanel('start', e);
+    e.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); api.sys.command('start'); };
     return { el: e };
   };
 
@@ -512,7 +513,7 @@
   const WX_COLORS = { sun: '255, 168, 38', partly: '66, 133, 244', cloud: '110, 125, 150', rain: '60, 105, 210', drizzle: '80, 130, 200', storm: '110, 80, 190', snow: '140, 185, 230', fog: '125, 135, 150' };
   async function loadWeather(force) {
     try { WX = await api.net.weather(force); } catch { /* offline: keep last */ }
-    segs.weather && segs.weather.update();
+    for (const k of ['weather', 'sun', 'wind']) segs[k] && segs[k].update();
     if (current && current.name === 'weather') current.refresh();
   }
   const W_weather = () => {
@@ -675,8 +676,303 @@
   };
   const relDay = (date) => { const d = new Date(date + 'T12:00:00'); const diff = Math.round((d - new Date(ymd(new Date()) + 'T12:00:00')) / 86400000); return diff === 1 ? 'Mañana' : diff > 1 && diff < 7 ? cap(d.toLocaleDateString('es-MX', { weekday: 'long' })) : `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`; };
 
-  const WIDGET_IMPL = { search: W_search, toggles: W_toggles, volume: W_volume, start: W_start, apps: W_apps, clock: W_clock, system: W_system, screentime: W_screentime, weather: W_weather, media: W_media, pomodoro: W_pomodoro, network: W_network, battery: W_battery, date: W_date, worldclock: W_worldclock, disk: W_disk, notes: W_notes, calendar: W_calendar };
-  const WIDGET_ICON = { search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar' };
+
+  // ================================================================== v1.1 widgets
+  const dayPct = () => { const n = new Date(); return ((n.getHours() * 3600 + n.getMinutes() * 60 + n.getSeconds()) / 86400) * 100; };
+  const yearPct = () => { const n = new Date(), a = new Date(n.getFullYear(), 0, 1), b = new Date(n.getFullYear() + 1, 0, 1); return ((n - a) / (b - a)) * 100; };
+  const ticker = (fn, ms) => { fn(); const iv = setInterval(fn, ms); return () => clearInterval(iv); };
+  const btnW = (icon, title, onClick) => () => { const e = el('button', 'click', I(icon)); e.title = title; e.style.padding = '0'; e.style.width = 'calc(var(--bar) - 10px)'; e.style.justifyContent = 'center'; e.onclick = () => onClick(e); return { el: e }; };
+  const infoW = (icon, render, ms, onClick) => () => {
+    const e = el(onClick ? 'button' : 'div', onClick ? 'click' : '', `<span class="wi">${I(icon)}</span><div class="stack"><span class="val v"></span><span class="lbl l"></span></div>`);
+    if (onClick) e.onclick = () => onClick(e);
+    const upd = () => { const r = render(); if (!r) return; $('.v', e).textContent = r[0]; $('.l', e).textContent = r[1]; if (r[2]) $('.wi', e).innerHTML = I(r[2]); if (r[3]) e.title = r[3]; };
+    const stop = ms ? ticker(upd, ms) : (upd(), null);
+    return { el: e, update: upd, destroy: () => stop && stop() };
+  };
+  const barW = (label, pctFn, ms) => () => {
+    const e = el('div', '', `<div class="stack" style="width:110px;gap:4px"><span class="lbl t"></span><div class="bar"><i></i></div></div>`);
+    const upd = () => { const p = pctFn(); $('.t', e).textContent = `${label} · ${p.toFixed(0)}%`; $('.bar i', e).style.width = p + '%'; };
+    return { el: e, update: upd, destroy: ticker(upd, ms) };
+  };
+
+  // stopwatch
+  const stopwatch = { t0: 0, acc: 0, running: false,
+    start() { if (!this.running) { this.t0 = Date.now(); this.running = true; } swUpd(); },
+    pause() { if (this.running) { this.acc += Date.now() - this.t0; this.running = false; } swUpd(); },
+    reset() { this.acc = 0; this.running = false; swUpd(); },
+    ms() { return this.acc + (this.running ? Date.now() - this.t0 : 0); } };
+  const fmtSw = (ms) => { const s = Math.floor(ms / 1000); return `${s >= 3600 ? Math.floor(s / 3600) + ':' : ''}${pad(Math.floor(s % 3600 / 60))}:${pad(s % 60)}.${Math.floor(ms % 1000 / 100)}`; };
+  function swUpd() { segs.stopwatch && segs.stopwatch.update(); }
+  setInterval(() => { if (stopwatch.running) swUpd(); }, 100);
+  const W_stopwatch = () => {
+    const e = el('button', 'click', `${I('timer')}<div class="stack"><span class="lbl">Cronómetro</span><span class="bigtime tabnum t"></span></div>`);
+    e.title = 'Clic: iniciar/pausar · clic derecho: reiniciar';
+    e.onclick = () => (stopwatch.running ? stopwatch.pause() : stopwatch.start());
+    e.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); stopwatch.reset(); };
+    return { el: e, update() { $('.t', e).textContent = fmtSw(stopwatch.ms()); e.style.color = stopwatch.running ? 'var(--accent)' : ''; } };
+  };
+  // countdown to a date
+  function countdownTarget() {
+    if (S.countdown.date) return { title: S.countdown.title || 'Mi fecha', date: new Date(S.countdown.date + 'T00:00:00') };
+    const y = new Date().getFullYear() + 1; return { title: 'Año nuevo', date: new Date(y, 0, 1) };
+  }
+  const W_countdown = infoW('calendar', () => { const c = countdownTarget(); const n = Math.ceil((c.date - new Date()) / 86400000); return [n > 0 ? `${n} ${n === 1 ? 'día' : 'días'}` : n === 0 ? '¡Hoy!' : `Hace ${-n} días`, c.title]; }, 60000, () => openPanel('settings', null, { tab: 'system', focus: 'countdown' }));
+  // clipboard
+  let clipCount = 0;
+  const W_clipboard = () => {
+    const e = el('button', 'click', `${I('copy')}<div class="stack"><span class="val">Portapapeles</span><span class="lbl n"></span></div>`);
+    e.onclick = () => openPanel('clipboard', e);
+    return { el: e, update() { $('.n', e).textContent = S.clipboardHistory ? `${clipCount} recientes` : 'Activar historial'; } };
+  };
+  // todo
+  const W_todo = () => {
+    const e = el('button', 'click', `${I('check')}<div class="stack"><span class="val t"></span><span class="lbl n"></span></div>`);
+    e.onclick = () => openPanel('todo', e);
+    return { el: e, update() { const p = D.todos.filter((x) => !x.done); $('.t', e).textContent = p.length ? (p[0].text.length > 22 ? p[0].text.slice(0, 21) + '…' : p[0].text) : 'Tareas'; $('.n', e).textContent = p.length ? `${p.length} pendiente${p.length === 1 ? '' : 's'}` : 'Todo listo ✓'; } };
+  };
+  // water
+  function waterToday() { const k = ymd(new Date()); if (D.water.date !== k) D.water = { date: k, count: 0 }; return D.water; }
+  function addWater(n) { const w = waterToday(); w.count = clamp(w.count + n, 0, 30); api.setData('water', w); segs.water && segs.water.update(); showDone(`Agua: ${w.count} de ${S.waterGoal} vasos`); }
+  const W_water = () => {
+    const e = el('button', 'click', `${I('drop')}<div class="stack"><span class="val n tabnum"></span><span class="lbl">Clic: +1 vaso</span></div>`);
+    e.onclick = () => addWater(1);
+    e.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); addWater(-1); };
+    return { el: e, update() { const w = waterToday(); $('.n', e).textContent = `${w.count} / ${S.waterGoal} vasos`; e.style.color = w.count >= S.waterGoal ? 'var(--accent)' : ''; } };
+  };
+  // breaks
+  let lastBreak = Date.now();
+  const W_breaks = infoW('coffee', () => { const left = Math.max(0, S.breakEvery * 60000 - (Date.now() - lastBreak)); return [left ? `${Math.ceil(left / 60000)} min` : '¡Ahora!', 'Próxima pausa']; }, 30000, () => { lastBreak = Date.now(); startTimer(300, 'Pausa activa'); });
+  // quote of the day
+  const QUOTES = [['La simplicidad es la máxima sofisticación.', 'Leonardo da Vinci'], ['Hecho es mejor que perfecto.', 'Anónimo'], ['No cuentes los días, haz que los días cuenten.', 'Muhammad Ali'], ['El secreto para avanzar es empezar.', 'Mark Twain'], ['La mejor forma de predecir el futuro es crearlo.', 'Peter Drucker'], ['Lo que no se mide no se puede mejorar.', 'Peter Drucker'], ['Un viaje de mil millas comienza con un paso.', 'Lao Tsé'], ['Haz hoy lo que otros no quieren, mañana vivirás como otros no pueden.', 'Jerry Rice'], ['La disciplina es el puente entre metas y logros.', 'Jim Rohn'], ['Si puedes soñarlo, puedes hacerlo.', 'Walt Disney'], ['La creatividad es la inteligencia divirtiéndose.', 'Albert Einstein'], ['Cae siete veces, levántate ocho.', 'Proverbio japonés'], ['El tiempo es lo más valioso que puedes gastar.', 'Theophrastus'], ['La suerte es lo que sucede cuando la preparación se encuentra con la oportunidad.', 'Séneca'], ['Menos, pero mejor.', 'Dieter Rams'], ['Sé el cambio que quieres ver en el mundo.', 'Gandhi'], ['El éxito es la suma de pequeños esfuerzos repetidos día tras día.', 'Robert Collier'], ['Todo parece imposible hasta que se hace.', 'Nelson Mandela'], ['Enfócate en el progreso, no en la perfección.', 'Anónimo'], ['Las olas no se detienen, pero puedes aprender a surfear.', 'Jon Kabat-Zinn']];
+  const quoteToday = () => { const d = new Date(); return QUOTES[(d.getFullYear() * 400 + d.getMonth() * 31 + d.getDate()) % QUOTES.length]; };
+  const W_quote = () => {
+    const e = el('div', '', `${I('note')}<div class="stack" style="max-width:260px"><span class="val q" style="overflow:hidden;text-overflow:ellipsis;font-weight:600"></span><span class="lbl a"></span></div>`);
+    const upd = () => { const [q, a] = quoteToday(); $('.q', e).textContent = q; $('.a', e).textContent = a; e.title = `${q} — ${a}`; };
+    return { el: e, update: upd, destroy: ticker(upd, 3600000) };
+  };
+  // exchange rate & bitcoin
+  let fxVal = null, btcVal = null;
+  async function loadFx() {
+    const [a, b] = S.fxPair.split('-');
+    try { const r = await api.net.rates(a); fxVal = r.rates[b] || null; } catch { /* offline */ }
+    try { const r = await api.net.rates('BTC'); btcVal = r.rates.USD || null; } catch { /* offline */ }
+    segs.fx && segs.fx.update(); segs.crypto && segs.crypto.update();
+  }
+  setInterval(loadFx, 30 * 60 * 1000);
+  const W_fx = infoW('money', () => { const [a, b] = S.fxPair.split('-'); return [fxVal ? `$${C.fmtNum(fxVal, 2)}` : '—', `1 ${a} en ${b}`]; }, 0, () => openPanel('search', segs.search && segs.search.el, { force: true, query: `100 ${S.fxPair.split('-')[0].toLowerCase()} a ${S.fxPair.split('-')[1].toLowerCase()}` }));
+  const W_crypto = infoW('bitcoin', () => [btcVal ? `$${Math.round(btcVal).toLocaleString('en-US')}` : '—', 'Bitcoin · USD'], 0);
+  // calendar-ish
+  const W_weeknum = infoW('calendar', () => [`Semana ${C.isoWeek(new Date())}`, `de ${new Date().getFullYear()}`], 3600000);
+  const W_dayprogress = barW('Día', dayPct, 30000);
+  const W_yearprogress = barW(String(new Date().getFullYear()), yearPct, 600000);
+  const W_weekend = infoW('sun', () => {
+    const n = new Date(), d = n.getDay();
+    if (d === 0 || d === 6 || (d === 5 && n.getHours() >= 18)) return ['¡Es fin de semana!', 'Disfruta'];
+    const fri = new Date(n); fri.setDate(n.getDate() + (5 - d)); fri.setHours(18, 0, 0, 0);
+    const h = Math.round((fri - n) / 3600000);
+    return [h >= 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${h} h`, 'para el fin de semana'];
+  }, 600000);
+  // moon phase (synodic month from a known new moon)
+  function moonPhase(d = new Date()) {
+    const p = (((d - new Date(Date.UTC(2000, 0, 6, 18, 14))) / 86400000) % 29.530588853 + 29.530588853) % 29.530588853;
+    const names = [[1.84, 'Luna nueva', '🌑'], [5.53, 'Creciente', '🌒'], [9.22, 'Cuarto creciente', '🌓'], [12.91, 'Gibosa creciente', '🌔'], [16.61, 'Luna llena', '🌕'], [20.3, 'Gibosa menguante', '🌖'], [23.99, 'Cuarto menguante', '🌗'], [27.68, 'Menguante', '🌘'], [29.6, 'Luna nueva', '🌑']];
+    const n = names.find(([lim]) => p < lim);
+    return { name: n[1], emoji: n[2], illum: Math.round((1 - Math.cos((2 * Math.PI * p) / 29.53)) / 2 * 100) };
+  }
+  const W_moon = () => {
+    const e = el('div', '', `<span class="mo" style="font-size:calc(var(--bar)*.42);line-height:1"></span><div class="stack"><span class="val n"></span><span class="lbl i"></span></div>`);
+    const upd = () => { const m = moonPhase(); $('.mo', e).textContent = m.emoji; $('.n', e).textContent = m.name; $('.i', e).textContent = `${m.illum}% iluminada`; };
+    return { el: e, update: upd, destroy: ticker(upd, 3600000) };
+  };
+  // weather extras
+  const hm = (iso) => { const d = new Date(iso); return fmtTime(`${pad(d.getHours())}:${pad(d.getMinutes())}`); };
+  const W_sun = infoW('sun', () => (WX && WX.sunrise ? [`↑ ${hm(WX.sunrise)}  ↓ ${hm(WX.sunset)}`, 'Amanecer · atardecer'] : ['—', 'Amanecer · atardecer']), 600000, (e) => openPanel('weather', e));
+  const W_wind = infoW('wind', () => (WX ? [`${WX.wind} ${WX.units === 'f' ? 'mph' : 'km/h'}`, `Humedad ${WX.humidity}%`] : ['—', 'Viento']), 600000, (e) => openPanel('weather', e));
+  let AIR = null;
+  async function loadAir() { try { AIR = await api.net.air(); } catch { AIR = null; } segs.air && segs.air.update(); segs.uv && segs.uv.update(); }
+  setInterval(loadAir, 30 * 60 * 1000);
+  const uvLabel = (u) => (u < 3 ? 'Bajo' : u < 6 ? 'Moderado' : u < 8 ? 'Alto' : u < 11 ? 'Muy alto' : 'Extremo');
+  const W_uv = infoW('sun', () => (AIR && AIR.uv != null ? [`UV ${Math.round(AIR.uv)}`, uvLabel(AIR.uv)] : ['UV —', 'Índice UV']), 0);
+  const W_air = infoW('leaf', () => (AIR ? [`AQI ${AIR.aqi}`, AIR.label] : ['AQI —', 'Calidad del aire']), 0);
+  // network
+  let IP = null, PING = null;
+  async function loadNet() { try { IP = await api.net.ip(); } catch { IP = null; } try { PING = await api.net.ping(); } catch { PING = null; } segs.ip && segs.ip.update(); segs.ping && segs.ping.update(); }
+  setInterval(() => { if (segs.ip || segs.ping) loadNet(); }, 30000);
+  const W_ip = infoW('globe', () => [IP || '—', 'IP local'], 0, () => { if (IP) { api.copy(IP); toast('IP copiada', { icon: 'copy' }); } });
+  const W_ping = infoW('signal', () => [PING == null ? 'Sin conexión' : `${PING} ms`, 'Latencia'], 0, () => loadNet());
+  const W_uptime = infoW('power', () => [fmtDur(T.uptime || 0), 'Encendida'], 60000);
+  // one-click buttons
+  const W_screenshot = btnW('camera', 'Captura de pantalla', () => api.sys.command('screenshot'));
+  const W_showdesktop = btnW('desktop', 'Mostrar el escritorio', () => api.sys.command('showDesktop'));
+  const W_lock = btnW('lock', 'Bloquear la PC', () => api.sys.command('lock'));
+  const W_trash = btnW('trash', 'Papelera (clic derecho: vaciar)', () => api.sys.command('trash'));
+  const W_downloads = btnW('import', 'Descargas', () => api.sys.command('downloads'));
+  const W_power = btnW('power', 'Energía', (e) => openPanel('power', e));
+  const W_darkmode = btnW('contrast', 'Modo oscuro de Windows', () => setToggle('darkMode', !TOG.darkMode));
+  const W_wintray = btnW('chevronUp', 'Mostrar la barra de Windows y su bandeja un momento', async () => { const ok = await api.sys.peekTaskbar(); if (!ok) toast('Solo en Windows con la barra oculta', { icon: 'desktop' }); });
+  const W_spacer = () => { const e = el('div', ''); e.style.cssText = 'width:calc(var(--bar)*.6);background:transparent;padding:0'; return { el: e }; };
+  const W_separator = () => { const e = el('div', ''); e.style.cssText = 'width:1px;padding:0;margin:0 2px;height:55%;align-self:center;background:var(--line)'; return { el: e }; };
+  // reminders
+  setInterval(() => {
+    if (!S) return;
+    if (S.remindWater) { const last = +(sessionStorage.getItem('surf-water-at') || 0); if (Date.now() - last > S.waterEvery * 60000) { sessionStorage.setItem('surf-water-at', String(Date.now())); if (last) { toast('Hora de un vaso de agua 💧', { icon: 'drop', ms: 6000 }); api.notify('SurfBar', 'Hora de un vaso de agua 💧'); } } }
+    if ((S.remindBreaks || S.widgets.includes('breaks')) && Date.now() - lastBreak > S.breakEvery * 60000) { lastBreak = Date.now(); toast('Pausa activa: estira y mira lejos 20 s', { icon: 'coffee', ms: 8000 }); api.notify('SurfBar', 'Pausa activa: estira y mira lejos 20 segundos'); }
+  }, 60000);
+
+  // ================================================================== v1.1 panels
+  function ClipboardPanel() {
+    const e = el('section', 'data', head('Portapapeles', 'Solo texto · se guarda en memoria, nunca en disco') + '<div class="pbody"></div>');
+    wireClose(e);
+    const body = $('.pbody', e);
+    async function draw() {
+      if (!S.clipboardHistory) {
+        body.innerHTML = `<div class="empty">El historial está apagado.<br><br><button class="btn pri on">${I('copy')}Activar historial</button></div>`;
+        $('.on', body).onclick = () => setSettings({ clipboardHistory: true }).then(draw);
+        return;
+      }
+      const list = await api.clipHistory();
+      clipCount = list.length; segs.clipboard && segs.clipboard.update();
+      body.innerHTML = list.length ? '' : '<div class="empty">Copia algo y aparecerá aquí.</div>';
+      list.forEach((t, i) => {
+        const r = el('button', 'res', `<div class="ico">${I('copy')}</div><div class="tx"><div class="t">${esc(t.replace(/\s+/g, ' ').slice(0, 120))}</div><div class="s">${t.length} caracteres · clic para copiar</div></div>`);
+        r.style.setProperty('--i', i); r.style.width = '100%'; r.style.textAlign = 'left';
+        r.onclick = () => { api.copy(t); toast('Copiado', { icon: 'copy' }); closePanel(); };
+        body.append(r);
+      });
+      if (list.length) { const c = el('button', 'btn sm', `${I('trash')}Vaciar`); c.style.margin = '8px'; c.onclick = async () => { await api.clipClear(); draw(); }; body.append(c); }
+    }
+    draw();
+    return { el: e };
+  }
+  function TodoPanel() {
+    const e = el('section', 'data', head('Tareas', 'También: «tarea pagar la luz»') + `<div class="pbody"><form class="addform" style="border:0;padding:4px 6px 8px"><div class="row"><input class="field ti" placeholder="Nueva tarea…" maxlength="140"><button class="btn pri sm">${I('plus')}</button></div></form><div class="tl"></div></div>`);
+    wireClose(e);
+    const tl = $('.tl', e), input = $('.ti', e);
+    const save = () => { api.setData('todos', D.todos); segs.todo && segs.todo.update(); };
+    function draw() {
+      tl.innerHTML = D.todos.length ? '' : '<div class="empty">Nada pendiente. ✨</div>';
+      [...D.todos.filter((x) => !x.done), ...D.todos.filter((x) => x.done)].forEach((t, i) => {
+        const r = el('div', 'trow' + (t.done ? '' : ' on'), `<button class="sw2${t.done ? ' on' : ''}" style="width:22px;height:22px;border-radius:7px" title="Hecha"></button><div class="tx"><div class="t" style="${t.done ? 'text-decoration:line-through;opacity:.5' : ''}">${esc(t.text)}</div></div><button class="iconbtn del">${I('x')}</button>`);
+        r.style.setProperty('--i', i);
+        const sw2 = $('.sw2', r); sw2.style.setProperty('--x', '0'); sw2.classList.add('chk');
+        sw2.onclick = () => { t.done = !t.done; save(); draw(); };
+        $('.del', r).onclick = () => { D.todos = D.todos.filter((x) => x !== t); save(); draw(); };
+        tl.append(r);
+      });
+    }
+    $('form', e).onsubmit = (ev) => { ev.preventDefault(); const v = input.value.trim(); if (!v) return; D.todos.unshift({ id: crypto.randomUUID(), text: v, done: false, at: Date.now() }); input.value = ''; save(); draw(); };
+    draw();
+    return { el: e, focus: () => input.focus() };
+  }
+  function PowerPanel() {
+    const e = el('section', 'data', head('Energía', 'Te pide confirmación') + '<div class="pbody"><div class="kpis pw"></div></div>');
+    wireClose(e);
+    [['sleep', 'moon', 'Suspender'], ['restart', 'undo', 'Reiniciar'], ['shutdown', 'power', 'Apagar'], ['signout', 'lock', 'Cerrar sesión']].forEach(([cmd, ic, label]) => {
+      const b = el('button', 'kpi', `<div style="color:var(--accent)">${I(ic)}</div><div class="v" style="font-size:15px;margin-top:8px">${label}</div>`);
+      b.style.textAlign = 'left';
+      b.onclick = () => runAction({ type: 'power', cmd });
+      $('.pw', e).append(b);
+    });
+    return { el: e };
+  }
+  function HelpPanel() {
+    const groups = [
+      ['Ajustes del dock', ['ponlo rosa', 'radio de esquinas 100', 'dock size 70', 'lupa 2.5x', 'opacidad 60', 'tema claro', 'dock arriba', 'reset']],
+      ['Sistema', ['volumen 30', 'wifi off', 'apaga el bluetooth', 'mute', 'modo oscuro', 'bloquear', 'captura', 'apagar', 'reiniciar', 'suspender', 'bandeja', 'importar barra']],
+      ['Configuración de Windows', ['pantalla', 'sonido', 'windows update', 'fondo de pantalla', 'impresoras', 'almacenamiento', 'apps de inicio', 'privacidad']],
+      ['Respuestas', ['12*8.5', '15% de 200', '100 usd a mxn', '10 km a millas', 'hora en tokio', 'días hasta navidad', 'hoy + 30 dias', 'edad 15/06/1990', 'propina 15% de 480', 'dividir 900 entre 4', 'de 80 a 100', '#ff0080 a rgb']],
+      ['Herramientas', ['contraseña 20', 'uuid', 'volado', 'dado', 'aleatorio entre 1 y 50', 'base64 hola', 'mayúsculas hola', 'contar palabras …', 'mi ip', 'ping']],
+      ['Web', ['youtube lofi', 'mapa cafeterías', 'wiki surf', 'traduce hola al ingles', 'github electron', 'noticias tecnología', 'amazon audífonos', 'spotify jazz']],
+      ['Productividad', ['tarea pagar la luz', 'nota comprar leche', 'evento mañana 5pm dentista', 'temporizador 10', 'pomodoro', 'cronómetro', 'agua', 'pausa activa', 'portapapeles']],
+      ['Apps y archivos', ['vsc', 'chrome', 'vacaciones', 'descargas', 'papelera']],
+    ];
+    const e = el('section', 'settings', head('Qué puedes pedirle a SurfBar', 'Haz clic en un ejemplo para probarlo') + `<div class="pbody" style="padding:4px 16px 16px">${groups.map(([g, xs]) => `<div class="sect">${esc(g)}</div><div class="chips">${xs.map((x) => `<button class="chip-btn" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>`).join('')}</div>`);
+    wireClose(e);
+    $$('.chip-btn', e).forEach((b) => { b.onclick = () => openPanel('search', segs.search && segs.search.el, { force: true, query: b.dataset.q.replace(' …', '') }); });
+    return { el: e };
+  }
+  function ReplacePanel() {
+    const e = el('section', 'welcome', `<img class="logo" src="logo.svg" alt=""><h2>¿Una sola barra?</h2><p>Ahora mismo ves la barra de Windows y SurfBar. SurfBar puede ocupar su lugar: las ventanas maximizadas y el escritorio se acomodan encima del dock, y la tecla Windows abre el Inicio de SurfBar.</p><ul>
+      <li style="--i:0">${I('desktop')}<span>La barra de Windows vuelve al instante si sales de SurfBar o lo desinstalas</span></li>
+      <li style="--i:1">${I('start')}<span>El Inicio original sigue a un clic dentro del Inicio de SurfBar</span></li>
+      <li style="--i:2">${I('chevronUp')}<span>¿Necesitas la bandeja de iconos? Escribe <b>bandeja</b> o usa el widget «Bandeja de Windows»</span></li></ul>
+      <div style="display:flex;gap:8px;justify-content:center"><button class="btn pri yes">${I('check')}Sí, una sola barra</button><button class="btn no">Mantener las dos</button></div>`);
+    $('.yes', e).onclick = () => { setSettings({ hideTaskbar: true, taskbarAsked: true }); closePanel(); toast('Listo: una sola barra · se restaura al salir', { icon: 'desktop', ms: 4000 }); };
+    $('.no', e).onclick = () => { setSettings({ taskbarAsked: true }); closePanel(); toast('Puedes cambiarlo en Ajustes → Sistema', { icon: 'gear' }); };
+    return { el: e, cleanup: () => { if (!S.taskbarAsked) setSettings({ taskbarAsked: true }); } };
+  }
+
+  // ---------- SurfBar Start (opens with the Windows key)
+  function StartPanel() {
+    let showAll = false;
+    const user = P.user || 'tú';
+    const e = el('section', 'startp', `<div class="sbox"><span>${I('search')}</span><input type="text" spellcheck="false" placeholder="Escribe para buscar apps, archivos, ajustes… o dile algo al dock"></div><div class="sbody"></div><div class="sfoot"><div class="me"><span class="av"></span><b></b></div><button class="iconbtn win" title="Inicio de Windows">${I('start')}</button><button class="iconbtn set" title="Ajustes de SurfBar">${I('gear')}</button><button class="iconbtn pw" title="Energía">${I('power')}</button></div>`);
+    const input = $('input', e), body = $('.sbody', e);
+    $('.me b', e).textContent = user; $('.av', e).textContent = (user[0] || '?').toUpperCase();
+    $('.win', e).onclick = () => { closePanel(); api.sys.command('start'); };
+    $('.set', e).onclick = () => openPanel('settings', null, { force: true });
+    $('.pw', e).onclick = () => openPanel('power', $('.pw', e), { force: true });
+    input.addEventListener('input', () => { const v = input.value; if (v.trim()) openPanel('search', segs.search && segs.search.el, { force: true, query: v }); });
+    input.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closePanel(); });
+    function appTile(a) {
+      const b = el('button', 'tile', `<div class="ti"></div><span>${esc(a.name)}</span>`);
+      iconInto($('.ti', b), a);
+      b.title = a.name;
+      b.onclick = () => { closePanel(); activate(a, null); };
+      b.oncontextmenu = async (ev) => { ev.preventDefault(); const pinned = S.pinned.some((p) => p.name === a.name); const r = await api.menuApp({ pinned, running: windowsFor(a).length > 0, path: a.target || a.lnk || '', name: a.name }); if (r === 'pin') pin(a); if (r === 'unpin') unpin(a); if (r === 'launch') { closePanel(); launch(a); } if (r === 'reveal') api.files.reveal(a.target || a.lnk); };
+      return b;
+    }
+    async function draw() {
+      body.innerHTML = '';
+      if (showAll) {
+        const h = el('div', 'shead', `<b>Todas las apps</b><button class="btn sm back">${I('chevronL')}Volver</button>`);
+        $('.back', h).onclick = () => { showAll = false; draw(); };
+        body.append(h);
+        const list = el('div', 'alist');
+        let letter = '';
+        APPS.forEach((a, i) => {
+          const L = (a.name[0] || '#').toUpperCase();
+          if (L !== letter) { letter = L; list.append(el('div', 'sect', esc(L))); }
+          const r = el('button', 'res', `<div class="ico ai"></div><div class="tx"><div class="t">${esc(a.name)}</div></div>`);
+          r.style.setProperty('--i', Math.min(i, 20)); r.style.width = '100%'; r.style.textAlign = 'left';
+          iconInto($('.ai', r), a);
+          r.onclick = () => { closePanel(); activate(a, null); };
+          list.append(r);
+        });
+        body.append(list);
+        return;
+      }
+      const h = el('div', 'shead', `<b>Ancladas</b><button class="btn sm all">Todas las apps${I('chevron')}</button>`);
+      $('.all', h).onclick = () => { showAll = true; draw(); };
+      body.append(h);
+      const grid = el('div', 'tiles');
+      const seen = new Set();
+      const pins = [...S.pinned, ...APPS.filter((a) => /^(configuraci[oó]n|settings|calculadora|calculator|bloc de notas|notepad|fotos|photos|paint|microsoft store|terminal)$/i.test(a.name))].filter((a) => !seen.has(a.name) && seen.add(a.name)).slice(0, 18);
+      pins.forEach((a, i) => { const t = appTile(a); t.style.setProperty('--i', i); grid.append(t); });
+      body.append(grid);
+      const rh = el('div', 'shead', '<b>Recomendado</b>');
+      body.append(rh);
+      const rec = el('div', 'recs');
+      body.append(rec);
+      let recent = [];
+      try { recent = await api.files.recent(); } catch { recent = []; }
+      if (!recent.length) rec.innerHTML = '<div class="empty" style="padding:14px">Tus archivos recientes aparecerán aquí.</div>';
+      recent.slice(0, 6).forEach((f, i) => {
+        const r = el('button', 'res', `<div class="ico">${I(f.kind === 'Video' ? 'video' : f.kind === 'Imagen' ? 'image' : f.dir ? 'folder' : 'file')}</div><div class="tx"><div class="t">${esc(f.name)}</div><div class="s">${esc(relTime(f.mtime))}</div></div>`);
+        r.style.setProperty('--i', i); r.style.textAlign = 'left';
+        r.onclick = () => { closePanel(); api.files.open(f.path); };
+        rec.append(r);
+      });
+    }
+    draw();
+    return { el: e, focus: () => input.focus(), refreshApps: () => draw() };
+  }
+  const relTime = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'Ahora' : m < 60 ? `Hace ${m} min` : m < 1440 ? `Hace ${Math.round(m / 60)} h` : `Hace ${Math.round(m / 1440)} días`; };
+
+  const WIDGET_IMPL = { search: W_search, toggles: W_toggles, volume: W_volume, start: W_start, apps: W_apps, clock: W_clock, system: W_system, screentime: W_screentime, weather: W_weather, media: W_media, pomodoro: W_pomodoro, network: W_network, battery: W_battery, date: W_date, worldclock: W_worldclock, disk: W_disk, notes: W_notes, calendar: W_calendar,
+    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, spacer: W_spacer, separator: W_separator };
+  const WIDGET_ICON = { search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
+    stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', spacer: 'drag', separator: 'drag' };
 
   // ------------------------------------------------------------------ panels
   let current = null;
@@ -727,6 +1023,7 @@
   // ---------- search
   const recentAdd = (q) => { const r = [q, ...S.recent.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 6); setSettings({ recent: r }); };
   const rateCache = new Map();
+  const netCache = new Map();
   function engineUrl(q) { const e = encodeURIComponent(q); return S.searchEngine === 'bing' ? `https://www.bing.com/search?q=${e}` : S.searchEngine === 'duckduckgo' ? `https://duckduckgo.com/?q=${e}` : `https://www.google.com/search?q=${e}`; }
 
   async function runAction(a, q) {
@@ -737,7 +1034,15 @@
       case 'media': await mediaCmd(a.cmd); break;
       case 'widget': await setSettings({ widgets: a.value ? [...S.widgets.filter((w) => w !== a.widget), a.widget] : S.widgets.filter((w) => w !== a.widget) }); break;
       case 'panel': openPanel(a.panel, segs[a.panel] && segs[a.panel].el, { force: true }); return 'panel';
-      case 'timer': startTimer(a.seconds, a.pomodoro ? 'Pomodoro' : 'Temporizador'); break;
+      case 'timer': startTimer(a.seconds, a.label || (a.pomodoro ? 'Pomodoro' : 'Temporizador')); break;
+      case 'url': closePanel(); await api.openUrl(a.url); break;
+      case 'power': closePanel(); holdBlur++; try { await api.sys.power(a.cmd); } finally { setTimeout(() => holdBlur--, 300); } return true;
+      case 'peek': closePanel(); await api.sys.peekTaskbar(); break;
+      case 'importpins': { const n = await api.apps.importTaskbar(); toast(n ? `${n} apps importadas de la barra de Windows` : 'No hay apps nuevas que importar', { icon: 'pin' }); break; }
+      case 'clipclear': await api.clipClear(); break;
+      case 'todo': D.todos.unshift({ id: crypto.randomUUID(), text: a.text, done: false, at: Date.now() }); await api.setData('todos', D.todos); segs.todo && segs.todo.update(); if (!S.widgets.includes('todo')) setSettings({ widgets: [...S.widgets, 'todo'] }); break;
+      case 'stopwatch': stopwatch.start(); if (!S.widgets.includes('stopwatch')) setSettings({ widgets: [...S.widgets, 'stopwatch'] }); break;
+      case 'water': addWater(1); break;
       case 'note': D.notes = (D.notes ? D.notes.replace(/\s+$/, '') + '\n' : '') + a.text; await api.setData('notes', D.notes); segs.notes && segs.notes.update(); break;
       case 'event': D.events.push({ id: crypto.randomUUID(), ...a.event, color: 'blue', note: '' }); await api.setData('events', D.events); segs.calendar && segs.calendar.update(); break;
       case 'reset': applySettings(await api.resetSettings()); break;
@@ -822,7 +1127,21 @@
         more: [['Copiar resultado', 'copy', () => { api.copy(ans.copy); toast('Copiado', { icon: 'copy' }); }], ['Buscar en la web', 'globe', () => { closePanel(); api.openUrl(engineUrl(q)); }]],
         answer: true,
       };
-      if (ans.pending) {
+      if (ans.pending && (ans.type === 'ip' || ans.type === 'ping')) {
+        // results are cached for 15 s so a redraw never re-triggers the lookup (no redraw loop)
+        const fill = (v) => {
+          ans.pending = false;
+          if (ans.type === 'ip') { ans.text = v || 'Sin red'; ans.sub = 'Tu IP en la red local'; ans.copy = v || ''; }
+          else { ans.text = v == null ? 'Sin conexión' : `${v} ms`; ans.sub = v == null ? 'No respondió internet' : v < 60 ? 'Conexión rápida' : v < 150 ? 'Conexión normal' : 'Conexión lenta'; ans.copy = v == null ? '' : String(v); }
+        };
+        const hit = netCache.get(ans.type);
+        if (hit && Date.now() - hit.t < 15000) fill(hit.v);
+        else {
+          const myQ = q;
+          ans.text = ans.type === 'ip' ? 'Buscando…' : 'Midiendo…'; ans.sub = '';
+          (ans.type === 'ip' ? api.net.ip() : api.net.ping()).then((v) => v, () => null).then((v) => { netCache.set(ans.type, { t: Date.now(), v }); if (q === myQ) setTimeout(() => draw(true), 0); });
+        }
+      } else if (ans.pending) {
         const k = ans.from;
         const fill = (r) => {
           const rate = r && r.rates && r.rates[ans.to];
@@ -1236,7 +1555,7 @@
         sortable(wl, '.witem', (order) => setSettings({ widgets: order }));
         $$('.add', pane).forEach((b) => { b.onclick = () => setSettings({ widgets: [...S.widgets, b.dataset.w] }).then(draw); });
       } else if (tab === 'apps') {
-        pane.innerHTML = `<div class="sect">Ancladas · arrastra para ordenar</div><div class="wlist"></div><div style="display:flex;gap:8px;padding:10px 0"><button class="btn sm pk">${I('plus')}Anclar una app o archivo…</button><button class="btn sm sr">${I('search')}Buscar una app</button></div>` +
+        pane.innerHTML = `<div class="sect">Ancladas · arrastra para ordenar</div><div class="wlist"></div><div style="display:flex;gap:8px;padding:10px 0"><button class="btn sm pk">${I('plus')}Anclar una app o archivo…</button><button class="btn sm sr">${I('search')}Buscar una app</button><button class="btn sm imp2">${I('pin')}Importar de la barra de Windows</button></div>` +
           row('Mostrar apps abiertas', 'Las apps sin anclar aparecen tras un separador', sw('showRunning', S.showRunning)) +
           `<div class="tip-line">${I('spark')} También puedes arrastrar un .exe o acceso directo al dock.</div>`;
         const wl = $('.wlist', pane);
@@ -1250,11 +1569,19 @@
         });
         sortable(wl, '.witem', (order) => setSettings({ pinned: order.map((i) => S.pinned[+i]) }).then(draw));
         $('.pk', pane).onclick = () => pickAndPin().then(draw);
+        $('.imp2', pane).onclick = () => runAction({ type: 'importpins' }).then(() => setTimeout(draw, 300));
         $('.sr', pane).onclick = () => openPanel('search', segs.search && segs.search.el, { force: true });
       } else if (tab === 'system') {
         pane.innerHTML =
           row('Ocultar la barra de Windows', P.isWin ? 'SurfBar ocupa su lugar. Se restaura al salir.' : 'Solo en Windows', `<button class="sw2${S.hideTaskbar ? ' on' : ''}" data-k="hideTaskbar"${P.isWin ? '' : ' disabled style="opacity:.4"'}></button>`) +
+          row('La tecla Windows abre el Inicio de SurfBar', 'Solo mientras SurfBar reemplaza la barra de Windows. Win+E, Win+D… siguen igual.', sw('winKey', S.winKey)) +
+          row('Apps ancladas de Windows', 'Copia al dock las apps de tu barra de Windows', `<button class="btn sm imp">${I('pin')}Importar</button>`) +
           row('Abrir al iniciar sesión', '', sw('launchAtLogin', S.launchAtLogin)) +
+          row('Historial del portapapeles', 'Solo texto, en memoria; se borra al cerrar SurfBar', sw('clipboardHistory', S.clipboardHistory)) +
+          row('Recordatorio de agua', `Cada ${S.waterEvery} min · meta ${S.waterGoal} vasos`, sw('remindWater', S.remindWater)) +
+          row('Recordatorio de pausas activas', `Cada ${S.breakEvery} min frente a la pantalla`, sw('remindBreaks', S.remindBreaks)) +
+          row('Cuenta regresiva', 'Para el widget Cuenta regresiva', `<div style="display:flex;gap:6px"><input class="field cdt" style="width:130px" maxlength="40" placeholder="Título" value="${esc(S.countdown.title)}"><input class="field cdd" type="date" style="width:150px" value="${esc(S.countdown.date)}"></div>`, 'countdown') +
+          row('Tipo de cambio', 'Para el widget Tipo de cambio', `<select class="field fxp" style="width:160px">${['USD-MXN', 'USD-EUR', 'EUR-MXN', 'USD-COP', 'USD-ARS', 'USD-CLP', 'USD-PEN', 'EUR-USD', 'USD-GBP', 'USD-JPY'].map((x) => `<option${x === S.fxPair ? ' selected' : ''}>${x}</option>`).join('')}</select>`) +
           row('Ocultar en pantalla completa', 'Juegos y videos sin distracciones', sw('autoHideFullscreen', S.autoHideFullscreen)) +
           row('Atajo de búsqueda', `Actual: ${esc(P.hotkey || 'ninguno')}`, `<button class="btn sm hotkey">${esc(S.hotkey.replace('Control', 'Ctrl'))}</button>`) +
           row('Buscador web', '', segc('searchEngine', [['google', 'Google'], ['bing', 'Bing'], ['duckduckgo', 'DuckDuckGo']], S.searchEngine)) +
@@ -1271,6 +1598,10 @@
           res.forEach((r) => { const b = el('button', '', `<b>${esc(r.name)}</b> <span class="muted">${esc(r.region)}</span>`); b.onclick = async () => { await setSettings({ city: { name: r.name, lat: r.lat, lon: r.lon } }); WX = null; loadWeather(true); draw(); toast(`Clima de ${r.name}`, { icon: 'partly' }); }; geo.append(b); });
         }, 300));
         $('.wc', pane).onchange = (ev) => setSettings({ worldCity: ev.target.value });
+        $('.imp', pane).onclick = () => runAction({ type: 'importpins' });
+        const cd = () => setSettings({ countdown: { title: $('.cdt', pane).value.trim() || 'Mi fecha', date: $('.cdd', pane).value } }).then(() => segs.countdown && segs.countdown.update());
+        $('.cdt', pane).onchange = cd; $('.cdd', pane).onchange = cd;
+        $('.fxp', pane).onchange = (ev) => setSettings({ fxPair: ev.target.value }).then(loadFx);
         const hk = $('.hotkey', pane);
         hk.onclick = () => {
           hk.classList.add('rec'); hk.textContent = 'Pulsa la combinación…';
@@ -1361,7 +1692,7 @@
     return { el: e, cleanup: () => { if (S.firstRun) setSettings({ firstRun: false }); } };
   }
 
-  const PANELS = { search: SearchPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel };
+  const PANELS = { search: SearchPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));
@@ -1374,7 +1705,7 @@
   });
   api.onMedia((m) => { M = m; segs.media && segs.media.update(); if (current && current.name === 'media') current.refresh(); });
   api.onPanel((name) => openPanel(name, segs[name] && segs[name].el, { force: true }));
-  api.onPanelToggle((name) => openPanel(name, segs[name] && segs[name].el));
+  api.onPanelToggle((name) => openPanel(name, (segs[name] && segs[name].el) || (name === 'start' && segs.search && segs.search.el) || null));
   api.onToast((t) => toast(t.text, { error: t.error }));
   api.onHotkey((hk) => { P.hotkey = hk; segs.search && segs.search.update(); });
 
@@ -1382,7 +1713,7 @@
   (async function boot() {
     const st = await api.getState();
     P = st.platform || {};
-    D = st.data || D;
+    D = { events: [], notes: '', todos: [], water: { date: '', count: 0 }, focus: { date: '', count: 0 }, ...(st.data || {}) };
     if (st.tick) T = { ...T, ...st.tick };
     M = st.media || null;
     dock.classList.add('enter');
@@ -1393,6 +1724,9 @@
     refreshToggles(); setInterval(refreshToggles, 15000);
     loadWeather(); setInterval(loadWeather, 15 * 60 * 1000);
     if (S.firstRun && !api.demo) setTimeout(() => openPanel('welcome', null), 900);
+    else if (P.isWin && !api.demo && !S.hideTaskbar && !S.taskbarAsked) setTimeout(() => openPanel('replace', null), 1200);
+    loadFx(); loadAir(); loadNet();
+    if (api.onClip) api.onClip((n) => { clipCount = n; segs.clipboard && segs.clipboard.update(); });
     api.ready();
   })();
 

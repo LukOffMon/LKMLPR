@@ -123,3 +123,60 @@ test('widget already on dock: open it, do not remove by default', () => {
   assert.equal(C.interpret('weather', c).actions[0].type, 'panel');
   assert.equal(C.interpret('quita el clima', c).actions[0].value, false);
 });
+
+test('v1.1 commands: settings pages, web, utilities, power, productivity', () => {
+  const now = new Date(2026, 11, 3, 10, 0); // Thu 3 Dec 2026
+  const c = { settings: { widgets: [] }, now };
+  const I = (q) => C.interpret(q, c);
+  const act = (q) => I(q).actions[0];
+  // Windows settings pages
+  for (const [q, uri] of [['pantalla', 'ms-settings:display'], ['sonido', 'ms-settings:sound'], ['windows update', 'ms-settings:windowsupdate'], ['fondo de pantalla', 'ms-settings:personalization-background'], ['impresoras', 'ms-settings:printers'], ['apps de inicio', 'ms-settings:startupapps']]) {
+    assert.equal(I(q).actions.find((a) => a.type === 'url').url, uri, q);
+  }
+  assert.equal(C.SETTINGS_PAGES.length, 19);
+  // web shortcuts
+  assert.match(act('youtube lofi hip hop').url, /youtube\.com\/results\?search_query=lofi%20hip%20hop/);
+  assert.match(act('mapa museo frida kahlo').url, /google\.com\/maps\/search\/museo/);
+  assert.match(act('traduce buenos dias al ingles').url, /tl=en&text=buenos%20dias/);
+  assert.match(act('wiki surf').url, /wikipedia/);
+  assert.equal(C.WEB.length, 10);
+  // utilities
+  const r = +I('aleatorio entre 5 y 7').answer.text; assert.ok(r >= 5 && r <= 7);
+  assert.ok(['Cara', 'Cruz'].includes(I('volado').answer.text));
+  assert.match(I('dado').answer.text, /^[1-6]$/);
+  assert.match(I('uuid').answer.text, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(I('contraseña 24').answer.text.length, 24);
+  assert.equal(I('base64 hola').answer.text, 'aG9sYQ==');
+  assert.equal(I('decodifica base64 aG9sYQ==').answer.text, 'hola');
+  assert.equal(I('mayúsculas Hola Mundo').answer.text, 'HOLA MUNDO');
+  assert.equal(I('contar palabras uno dos tres').answer.text, '3 palabras');
+  assert.equal(I('días hasta navidad').answer.text, '22 días');
+  assert.equal(I('dias hasta 1/1/2027').answer.text, '29 días');
+  assert.match(I('hoy + 10 dias').answer.text, /13 de diciembre de 2026/);
+  assert.equal(I('que semana es').answer.text, 'Semana 49');
+  assert.equal(I('edad 15/06/1990').answer.text, '36 años');
+  assert.equal(I('propina 15% de 480').answer.text, '$72');
+  assert.equal(I('dividir 900 entre 4').answer.text, '$225 c/u');
+  assert.equal(I('de 80 a 100').answer.text, '+25%');
+  assert.equal(I('#ff0080 a rgb').answer.text, 'rgb(255, 0, 128)');
+  assert.equal(I('rgb(255, 0, 128)').answer.text, '#FF0080');
+  assert.equal(I('mi ip').answer.type, 'ip');
+  assert.equal(I('ping').answer.type, 'ping');
+  // power, taskbar, clipboard, productivity
+  assert.deepEqual([act('apagar').type, act('apagar').cmd], ['power', 'shutdown']);
+  assert.equal(act('reiniciar').cmd, 'restart');
+  assert.equal(act('suspender').cmd, 'sleep');
+  assert.equal(act('bandeja').type, 'peek');
+  assert.equal(act('importar barra').type, 'importpins');
+  assert.equal(I('portapapeles').actions.find((a) => a.type === 'panel').panel, 'clipboard');
+  assert.equal(act('limpiar portapapeles').type, 'clipclear');
+  assert.deepEqual([act('tarea pagar la luz').type, act('tarea pagar la luz').text], ['todo', 'pagar la luz']);
+  assert.equal(act('cronómetro').type, 'stopwatch');
+  assert.equal(act('agua').type, 'water');
+  assert.equal(act('pausa activa').seconds, 300);
+  assert.equal(act('ayuda').panel, 'help');
+  // nothing regressed
+  assert.equal(I('12*8.5').answer.text, '102');
+  assert.equal(act('make it pink').value, '#ff3d7f');
+  assert.equal(Object.keys(C.WIDGETS).length, 49);
+});

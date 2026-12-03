@@ -180,6 +180,11 @@ namespace SurfNative {
       var r = new RECT { Left = left, Top = top, Right = right, Bottom = bottom };
       SystemParametersInfo(0x002F, 0, ref r, 0x02);
     }
+    public static void EnsureWorkArea(int[] w) {
+      if (w == null || w.Length != 4) return;
+      int[] c = GetWorkArea();
+      if (c[0] != w[0] || c[1] != w[1] || c[2] != w[2] || c[3] != w[3]) SetWorkArea(w[0], w[1], w[2], w[3]);
+    }
     public static int[] GetWorkArea() { var r = new RECT(); SystemParametersInfo(0x0030, 0, ref r, 0); return new int[] { r.Left, r.Top, r.Right, r.Bottom }; }
 
     // ----- Desktop icons (same command Explorer uses for View > Show desktop icons) -----
@@ -207,6 +212,60 @@ namespace SurfNative {
 
     public static void BroadcastThemeChange() {
       IntPtr r; SendMessageTimeout(new IntPtr(0xffff), 0x001A, IntPtr.Zero, "ImmersiveColorSet", 0x0002, 200, out r);
+    }
+  }
+
+  // ---------- Windows key -> SurfBar ----------
+  // Low-level keyboard hook on its own message-loop thread. A *lone* press of the Windows key
+  // (no other key while it was held) is swallowed by injecting a dummy key before the key-up,
+  // so the Start menu (and the old taskbar with it) doesn't open; SurfBar is told instead.
+  // Combos like Win+E or Win+D are untouched. Injected keys (our own Start button) are ignored.
+  public static class WinKey {
+    delegate IntPtr LLProc(int nCode, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] struct KBD { public uint vk; public uint scan; public uint flags; public uint time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr w; public IntPtr l; public uint time; public int x; public int y; }
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, LLProc fn, IntPtr hMod, uint tid);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    static readonly LLProc proc = Hook; // keep the delegate alive
+    static IntPtr hook = IntPtr.Zero;
+    static System.Threading.Thread thread;
+    static volatile bool enabled;
+    static bool winDown, other;
+    public static bool Active { get { return hook != IntPtr.Zero; } }
+    public static void Enable(bool on) {
+      enabled = on;
+      if (!on || thread != null) return;
+      thread = new System.Threading.Thread(delegate () {
+        hook = SetWindowsHookEx(13, proc, GetModuleHandle(null), 0);
+        MSG m;
+        while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
+      });
+      thread.IsBackground = true;
+      thread.Start();
+    }
+    static IntPtr Hook(int n, IntPtr w, IntPtr l) {
+      if (n >= 0 && enabled) {
+        var k = (KBD)Marshal.PtrToStructure(l, typeof(KBD));
+        if ((k.flags & 0x10) == 0) { // not injected
+          int msg = w.ToInt32();
+          bool down = msg == 0x100 || msg == 0x104, up = msg == 0x101 || msg == 0x105;
+          if (k.vk == 0x5B || k.vk == 0x5C) {
+            if (down && !winDown) { winDown = true; other = false; }
+            else if (up) {
+              bool lone = winDown && !other;
+              winDown = false;
+              if (lone) {
+                keybd_event(0xFF, 0, 0, UIntPtr.Zero); keybd_event(0xFF, 0, 2, UIntPtr.Zero);
+                try { Console.Out.WriteLine("{\"event\":\"winkey\"}"); Console.Out.Flush(); } catch { }
+              }
+            }
+          } else if (winDown && down) other = true;
+        }
+      }
+      return CallNextHookEx(hook, n, w, l);
     }
   }
 
@@ -348,6 +407,28 @@ function Get-Apps {
   , $apps
 }
 
+# ---------- apps pinned on the Windows taskbar ----------
+function Get-TaskbarPins {
+  $dir = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+  $out = New-Object System.Collections.ArrayList
+  if (-not (Test-Path $dir)) { return , $out }
+  $shell = New-Object -ComObject WScript.Shell
+  # Windows keeps the pin order in the Taskband 'Favorites' blob: order by where each name appears in it.
+  $blob = ''
+  try {
+    $fav = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband' -Name Favorites -ErrorAction Stop).Favorites
+    $blob = [System.Text.Encoding]::Unicode.GetString($fav)
+  } catch {}
+  $items = Get-ChildItem -Path $dir -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
+    $t = ''; try { $t = $shell.CreateShortcut($_.FullName).TargetPath } catch {}
+    $pos = if ($blob) { $blob.IndexOf($_.Name) } else { -1 }
+    if ($pos -lt 0) { $pos = 100000 + [int]($_.CreationTime.Ticks / 10000000 % 100000) }
+    [pscustomobject]@{ name = $_.BaseName; lnk = $_.FullName; target = $t; pos = $pos }
+  }
+  foreach ($i in ($items | Sort-Object pos)) { [void]$out.Add(@{ name = $i.name; lnk = $i.lnk; target = $i.target; appId = '' }) }
+  , $out
+}
+
 # ---------- network counters ----------
 function Get-NetBytes {
   $rx = 0L; $tx = 0L
@@ -385,7 +466,10 @@ function Invoke-Cmd($cmd, $a) {
     'tick' {
       $o = @{ windows = [SurfNative.Win]::List($selfPid); fullscreen = [SurfNative.Win]::ForegroundFullscreen(); net = (Get-NetBytes) }
       try { $o.volume = [math]::Round([SurfNative.Audio]::GetVolume() * 100); $o.muted = [SurfNative.Audio]::GetMute(0) } catch { $o.volume = $null }
-      if ($a.taskbar) { if ([SurfNative.Win]::TaskbarVisible()) { [SurfNative.Win]::ShowTaskbar($false) } }
+      if ($a.taskbar) {
+        if ([SurfNative.Win]::TaskbarVisible()) { [SurfNative.Win]::ShowTaskbar($false) }
+        if ($a.work) { [SurfNative.Win]::EnsureWorkArea([int[]]@($a.work)) }
+      }
       return $o
     }
     'media.get' { try { return (Get-Media) } catch { return $null } }
@@ -438,6 +522,9 @@ function Invoke-Cmd($cmd, $a) {
       }
       throw "unknown toggle $($a.id)"
     }
+    'winkey' { [SurfNative.WinKey]::Enable([bool]$a.on); Start-Sleep -Milliseconds 150; return [SurfNative.WinKey]::Active }
+    'taskbar.peek' { [SurfNative.Win]::ShowTaskbar([bool]$a.show); return $true }
+    'taskbar.pins' { return (Get-TaskbarPins) }
     'taskbar.get' { return @{ state = [SurfNative.Win]::GetTaskbarState(); visible = [SurfNative.Win]::TaskbarVisible(); work = [SurfNative.Win]::GetWorkArea() } }
     'taskbar.hide' {
       [SurfNative.Win]::SetTaskbarState(1)
