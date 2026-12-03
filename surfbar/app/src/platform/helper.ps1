@@ -220,6 +220,65 @@ namespace SurfNative {
     }
   }
 
+  // ---------- Desktop layer: put a window behind the desktop icons (animated wallpaper) ----------
+  public static class Desk {
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendMessageTimeoutP(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
+    [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hgt, bool repaint);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfo(uint action, uint param, StringBuilder s, uint ini);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SystemParametersInfoW")] static extern bool SystemParametersInfoSet(uint action, uint param, string s, uint ini);
+
+    // The window that sits between the wallpaper and the icons (created by sending 0x052C to Progman).
+    static IntPtr Layer() {
+      IntPtr progman = FindWindow("Progman", null);
+      if (progman == IntPtr.Zero) return IntPtr.Zero;
+      IntPtr r;
+      SendMessageTimeoutP(progman, 0x052C, new IntPtr(0xD), new IntPtr(0x1), 0, 1000, out r);
+      SendMessageTimeoutP(progman, 0x052C, IntPtr.Zero, IntPtr.Zero, 0, 1000, out r);
+      IntPtr worker = IntPtr.Zero;
+      EnumWindows(delegate (IntPtr h, IntPtr l) {
+        if (FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) worker = FindWindowEx(IntPtr.Zero, h, "WorkerW", null);
+        return true;
+      }, IntPtr.Zero);
+      if (worker == IntPtr.Zero) worker = FindWindowEx(progman, IntPtr.Zero, "WorkerW", null); // Windows 11 24H2+
+      return worker;
+    }
+    public static bool Attach(long hwnd, int x, int y, int w, int h) {
+      IntPtr layer = Layer();
+      if (layer == IntPtr.Zero) return false;
+      IntPtr me = new IntPtr(hwnd);
+      SetParent(me, layer);
+      MoveWindow(me, x, y, w, h, true);
+      ShowWindow(me, 4);
+      return true;
+    }
+    public static void Detach(long hwnd) { SetParent(new IntPtr(hwnd), IntPtr.Zero); RefreshWallpaper(); }
+    // Re-applies the current wallpaper so Windows repaints the desktop after the layer goes away.
+    public static void RefreshWallpaper() {
+      var sb = new StringBuilder(520);
+      if (SystemParametersInfo(0x0073, 520, sb, 0)) SystemParametersInfoSet(0x0014, 0, sb.ToString(), 0x02);
+    }
+    // Is a maximized window in front (so the wallpaper can't be seen and can pause)?
+    public static bool Covered() {
+      IntPtr fg = GetForegroundWindow();
+      if (fg == IntPtr.Zero || IsIconic(fg)) return false;
+      var cls = new StringBuilder(64); GetClassName(fg, cls, 64);
+      string c = cls.ToString();
+      if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
+      return IsZoomed(fg);
+    }
+  }
+
   // ---------- Windows key -> SurfBar ----------
   // Low-level keyboard hook on its own message-loop thread. A *lone* press of the Windows key
   // (no other key while it was held) is swallowed by injecting a dummy key before the key-up,
@@ -434,6 +493,43 @@ function Get-TaskbarPins {
   , $out
 }
 
+# ---------- apps that start with Windows ----------
+$script:approvedRun = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+$script:approvedFolder = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
+function Get-ApprovedState($key, $name) {
+  try { $v = (Get-ItemProperty -Path $key -Name $name -ErrorAction Stop).$name; return -not ($v[0] -band 1) } catch { return $true }
+}
+function Get-StartupApps {
+  $out = New-Object System.Collections.ArrayList
+  foreach ($src in @(@{ key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; source = 'user'; editable = $true },
+                     @{ key = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'; source = 'machine'; editable = $false })) {
+    try {
+      $props = Get-ItemProperty -Path $src.key -ErrorAction Stop
+      foreach ($p in $props.PSObject.Properties) {
+        if ($p.Name -like 'PS*') { continue }
+        $enabled = if ($src.source -eq 'user') { Get-ApprovedState $script:approvedRun $p.Name } else { Get-ApprovedState 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' $p.Name }
+        [void]$out.Add(@{ name = $p.Name; command = [string]$p.Value; source = $src.source; editable = $src.editable; enabled = $enabled })
+      }
+    } catch {}
+  }
+  $folder = [Environment]::GetFolderPath('Startup')
+  if (Test-Path $folder) {
+    Get-ChildItem -Path $folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' } | ForEach-Object {
+      [void]$out.Add(@{ name = $_.Name; command = $_.FullName; source = 'folder'; editable = $true; enabled = (Get-ApprovedState $script:approvedFolder $_.Name) })
+    }
+  }
+  , $out
+}
+# Same 12-byte flag Task Manager writes: 02 = enabled, 03 = disabled. Fully reversible.
+function Set-StartupApp($source, $name, [bool]$enabled) {
+  $key = if ($source -eq 'folder') { $script:approvedFolder } elseif ($source -eq 'user') { $script:approvedRun } else { throw 'Requiere administrador' }
+  if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+  $bytes = [byte[]](0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+  $bytes[0] = if ($enabled) { 2 } else { 3 }
+  if (-not $enabled) { [BitConverter]::GetBytes([DateTime]::Now.ToFileTime()).CopyTo($bytes, 4) }
+  Set-ItemProperty -Path $key -Name $name -Value $bytes -Type Binary
+}
+
 # ---------- network counters ----------
 function Get-NetBytes {
   $rx = 0L; $tx = 0L
@@ -469,7 +565,7 @@ function Invoke-Cmd($cmd, $a) {
   switch ($cmd) {
     'ping' { return 'pong' }
     'tick' {
-      $o = @{ windows = [SurfNative.Win]::List($selfPid); fullscreen = [SurfNative.Win]::ForegroundFullscreen(); net = (Get-NetBytes) }
+      $o = @{ windows = [SurfNative.Win]::List($selfPid); fullscreen = [SurfNative.Win]::ForegroundFullscreen(); covered = [SurfNative.Desk]::Covered(); net = (Get-NetBytes) }
       try { $o.volume = [math]::Round([SurfNative.Audio]::GetVolume() * 100); $o.muted = [SurfNative.Audio]::GetMute(0) } catch { $o.volume = $null }
       if ($a.taskbar) {
         if ([SurfNative.Win]::TaskbarVisible()) { [SurfNative.Win]::ShowTaskbar($false) }
@@ -530,6 +626,51 @@ function Invoke-Cmd($cmd, $a) {
     'winkey' { [SurfNative.WinKey]::Enable([bool]$a.on); Start-Sleep -Milliseconds 150; return [SurfNative.WinKey]::Active }
     'taskbar.peek' { [SurfNative.Win]::ShowTaskbar([bool]$a.show); return $true }
     'taskbar.pins' { return (Get-TaskbarPins) }
+    'desktop.attach' { return [SurfNative.Desk]::Attach([long]$a.hwnd, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h) }
+    'desktop.detach' { [SurfNative.Desk]::Detach([long]$a.hwnd); return $true }
+    'recycle.size' {
+      $sh = New-Object -ComObject Shell.Application
+      $bin = $sh.Namespace(10); $size = 0L; $n = 0
+      foreach ($i in $bin.Items()) { $n++; try { $size += [long]$i.ExtendedProperty('System.Size') } catch {} }
+      return @{ bytes = $size; items = $n }
+    }
+    'startup.list' { return (Get-StartupApps) }
+    'usb.list' {
+      $d = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' -ErrorAction SilentlyContinue | ForEach-Object { @{ letter = $_.DeviceID; label = [string]$_.VolumeName; size = [long]$_.Size; free = [long]$_.FreeSpace } })
+      return , $d
+    }
+    'usb.eject' {
+      if ($a.letter -notmatch '^[A-Z]:$') { throw 'Unidad no válida' }
+      $sh = New-Object -ComObject Shell.Application
+      $item = $sh.Namespace(17).ParseName($a.letter)
+      if (-not $item) { throw 'Unidad no encontrada' }
+      $item.InvokeVerb('Eject')
+      Start-Sleep -Milliseconds 1500
+      return -not (Test-Path ($a.letter + '\'))
+    }
+    'startup.set' { Set-StartupApp $a.source $a.name ([bool]$a.enabled); return $true }
+    'procs.top' {
+      $blocked = 'System','Idle','smss','csrss','wininit','winlogon','services','lsass','svchost','dwm','fontdrvhost','Registry','Memory Compression','explorer','SearchHost','ShellExperienceHost','StartMenuExperienceHost','sihost','ctfmon','MsMpEng','powershell','SurfBar'
+      $list = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $selfPid -and $_.Id -ne $PID } | Group-Object ProcessName | ForEach-Object {
+        $ws = ($_.Group | Measure-Object WorkingSet64 -Sum).Sum
+        $cpu = 0.0; foreach ($p in $_.Group) { try { $cpu += $p.CPU } catch {} }
+        $main = $_.Group | Where-Object { $_.MainWindowTitle } | Select-Object -First 1
+        $path = ''; try { $path = ($_.Group | Select-Object -First 1).Path } catch {}
+        @{ name = $_.Name; count = $_.Count; memMB = [math]::Round($ws / 1MB); cpuSec = [math]::Round($cpu); title = $(if ($main) { $main.MainWindowTitle } else { '' }); path = $path; protected = ($blocked -contains $_.Name) }
+      } | Sort-Object { $_.memMB } -Descending | Select-Object -First 12
+      return , @($list)
+    }
+    'procs.close' {
+      $ps = @(Get-Process -Name $a.name -ErrorAction SilentlyContinue)
+      $blocked = 'System','Idle','smss','csrss','wininit','winlogon','services','lsass','svchost','dwm','explorer','Registry'
+      if ($blocked -contains $a.name) { throw 'Proceso del sistema protegido' }
+      $closed = 0
+      foreach ($p in $ps) {
+        if ($a.force) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop; $closed++ } catch {} }
+        elseif ($p.MainWindowHandle -ne 0) { if ($p.CloseMainWindow()) { $closed++ } }
+      }
+      return $closed
+    }
     'brightness.get' {
       try { return [int](Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1).CurrentBrightness } catch { return $null }
     }

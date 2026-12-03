@@ -101,6 +101,26 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
   const shown = await p.evaluate(() => !document.getElementById('dock').classList.contains('tucked'));
   if (!shown) errs.push('auto-hide did not reveal the dock at the edge');
   await shot('37-autohide-revealed');
+  // v1.4
+  await p.evaluate(() => SurfUI.setSettings({ autoHideDock: false, theme: 'dark', glass: true })); await p.waitForTimeout(800);
+  await shot('38-glass');
+  for (const [name, file, opts] of [['desktop', '39-desktop', {}], ['optimize', '40-opt-clean', { tab: 'clean' }], ['optimize', '41-opt-startup', { tab: 'startup' }], ['optimize', '42-opt-procs', { tab: 'procs' }], ['optimize', '43-opt-power', { tab: 'power' }], ['usb', '44-usb', {}]]) {
+    await p.evaluate(([n, o]) => SurfUI.openPanel(n, null, { force: true, ...o }), [name, opts]); await p.waitForTimeout(1100);
+    await shot(file);
+    await p.evaluate(() => SurfUI.closePanel()); await p.waitForTimeout(250);
+  }
+  for (const q of ['ordenar escritorio', 'limpiar', 'fondo aurora', 'alto rendimiento']) {
+    await p.evaluate((x) => SurfUI.openPanel('search', null, { force: true, query: x }), q); await p.waitForTimeout(400);
+    const first = await p.evaluate(() => (document.querySelector('.results .res') || {}).innerText || '');
+    if (!first.trim()) errs.push('no result for: ' + q);
+  }
+  // wallpaper styles rendered on their own page
+  const wp = await b.newPage({ viewport: { width: 1280, height: 720 } });
+  wp.on('pageerror', (e) => errs.push('wallpaper: ' + e.message));
+  for (const st of ['waves', 'aurora', 'particles', 'gradient']) {
+    await wp.goto('file://' + path.resolve(__dirname, '../src/renderer/wallpaper.html') + `?style=${st}&accent=%233d8bff`); await wp.waitForTimeout(900);
+    await wp.screenshot({ path: path.join(OUT, `45-wall-${st}.png`) });
+  }
   await b.close();
   if (errs.length) { console.error(errs.join('\n')); process.exit(1); }
   console.log('UI OK ->', OUT);

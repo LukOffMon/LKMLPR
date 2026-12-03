@@ -77,6 +77,7 @@
     leaf: '<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19c3-4 6-7 10-9"/>',
     signal: '<path d="M5 19v-3M10 19v-6M15 19v-9M20 19V6"/>',
     chevronUp: '<path d="m6 15 6-6 6 6"/>',
+    usb: '<path d="M12 21V8M12 3l-2.5 3.5h5zM12 15l-4-3V9.5M12 13l4-2.5V8.5"/><circle cx="8" cy="8.5" r="1.3"/><rect x="14.8" y="6.5" width="2.4" height="2.4" rx=".4"/><circle cx="12" cy="21" r="1.2" fill="currentColor"/>',
     star: '<path d="m12 3.8 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z"/>',
   };
   window.ICON = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.spark}</svg>`;

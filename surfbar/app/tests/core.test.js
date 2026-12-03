@@ -178,7 +178,7 @@ test('v1.1 commands: settings pages, web, utilities, power, productivity', () =>
   // nothing regressed
   assert.equal(I('12*8.5').answer.text, '102');
   assert.equal(act('make it pink').value, '#ff3d7f');
-  assert.equal(Object.keys(C.WIDGETS).length, 49);
+  assert.equal(Object.keys(C.WIDGETS).length, 51);
 });
 
 test('v1.3: typos, discounts, brightness, tasks with dates', () => {
@@ -199,4 +199,20 @@ test('v1.3: typos, discounts, brightness, tasks with dates', () => {
   assert.deepEqual([a.text, a.due], ['pagar la luz', '2026-12-04']);
   a = I('tarea llamar a mamá').actions[0];
   assert.deepEqual([a.text, a.due], ['llamar a mamá', null]);
+});
+
+test('v1.4: desktop and system care commands', () => {
+  const c = { settings: { widgets: [] } };
+  const act = (q) => C.interpret(q, c).actions[0];
+  assert.deepEqual([act('ordenar escritorio').panel, act('ordenar escritorio').opts.focus], ['desktop', 'organize']);
+  assert.equal(act('deshacer orden').type, 'deskundo');
+  assert.deepEqual([act('fondo aurora').type, act('fondo aurora').style], ['wallpaper', 'aurora']);
+  assert.equal(act('fondo partículas').style, 'particles');
+  assert.equal(act('quitar fondo animado').enabled, false);
+  assert.deepEqual([act('limpiar').panel, act('limpiar').opts.tab], ['optimize', 'clean']);
+  assert.equal(act('procesos').opts.tab, 'procs');
+  assert.ok(C.interpret('apps al iniciar', c).actions.some((a) => a.opts && a.opts.tab === 'startup'));
+  assert.deepEqual([act('alto rendimiento').type, act('alto rendimiento').plan], ['powerplan', 'high']);
+  assert.equal(act('equilibrado').plan, 'balanced');
+  assert.equal(act('expulsar usb').panel, 'usb');
 });

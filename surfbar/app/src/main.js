@@ -8,6 +8,8 @@ const { spawn } = require('child_process');
 const { createStore } = require('./store');
 const { createPlatform, isWin } = require('./platform');
 const { FileIndex } = require('./files');
+const cleaner = require('./cleaner');
+const organizer = require('./organizer');
 const { createWeb } = require('./web');
 const updater = require('./update');
 let updating = false;
@@ -178,6 +180,8 @@ function updateSettings(patch) {
   if ('launchAtLogin' in patch) applyLoginItem();
   if ('winKey' in patch) applyWinKey();
   if ('shortcuts' in patch) registerExtraShortcuts();
+  if ('wallpaper' in patch || ('accent' in patch && s.wallpaper.enabled)) applyWallpaper();
+  if ('glass' in patch || 'displayId' in patch) sendGlass();
   if ('displayId' in patch) { layoutWindow(); if (s.hideTaskbar) applyTaskbarSoon(); }
   if ('autoHideDock' in patch || 'dockStyle' in patch) { if (s.hideTaskbar) applyTaskbarSoon(); }
   if ('hideTaskbar' in patch) applyTaskbar();
@@ -209,6 +213,7 @@ function registerExtraShortcuts() {
   if (!store.settings.shortcuts) return;
   const reg = (acc, fn) => { try { if (globalShortcut.register(acc, fn)) extraShortcuts.push(acc); } catch { /* taken by another app */ } };
   for (let i = 1; i <= 9; i++) reg(`Control+Alt+${i}`, () => send('pinned:activate', i - 1));
+  reg('Control+Alt+Shift+R', async () => { await restoreTaskbar(); updateSettings({ hideTaskbar: false }); send('toast', { text: 'Barra de Windows restaurada' }); });
   reg('Control+Alt+H', () => { if (win.isVisible()) { manualHidden = true; win.hide(); } else { manualHidden = false; win.showInactive(); } });
   reg('Control+Alt+M', async () => {
     try { const t = (await platform.toggles()) || {}; const on = !(t.mic === false); await platform.setToggle('mic', !on); send('toast', { text: on ? 'Micrófono silenciado' : 'Micrófono activado' }); }
@@ -267,6 +272,7 @@ async function tickOnce() {
     netPrev = { ...t.net, t: Date.now() };
   }
   pushHist(history.rx, rxs); pushHist(history.tx, txs);
+  setWallPaused(!!(t && (t.fullscreen || t.covered)) || screenLocked || (store.settings.wallpaper.battery && onBattery()));
   if (t && store.settings.autoHideFullscreen && win) {
     if (t.fullscreen && win.isVisible() && !win.isFocused()) win.hide();
     else if (!t.fullscreen && !win.isVisible() && !manualHidden) win.showInactive();
@@ -310,6 +316,10 @@ function pollClipboard() {
   let t = '';
   try { t = clipboard.readText(); } catch { return; }
   if (!t || t === lastClip || t.length > 5000) return;
+  try {
+    const f = clipboard.availableFormats().join('|');
+    if (/ExcludeClipboardContentFromMonitorProcessing|CanIncludeInClipboardHistory|Clipboard Viewer Ignore/i.test(f)) { lastClip = t; return; } // password managers
+  } catch { /* formats unavailable: keep going */ }
   lastClip = t;
   const i = clipHistory.indexOf(t); if (i >= 0) clipHistory.splice(i, 1);
   clipHistory.unshift(t);
@@ -567,6 +577,43 @@ function ipc() {
     } catch (e) { updating = false; throw e; }
   });
   h('apps:importTaskbar', () => importTaskbarPins(true));
+  // desktop + system care
+  h('wall:preview', () => ({ accent: store.settings.accent }));
+  h('clean:scan', async () => {
+    const list = cleaner.targets(process.env, app.getPath('userData'));
+    const res = cleaner.scan(list);
+    let bin = null; try { bin = await platform.recycleSize(); } catch { bin = null; }
+    return { items: res, recycle: bin };
+  });
+  h('clean:run', async (ids) => {
+    const list = cleaner.targets(process.env, app.getPath('userData'));
+    const r = cleaner.clean(list, Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : []);
+    console.warn(`cleanup: freed ${r.freed} bytes, ${r.removed} files, ${r.skipped} in use`);
+    return r;
+  });
+  h('desk:plan', () => organizer.plan(app.getPath('desktop')));
+  h('desk:organize', () => {
+    const desktop = app.getPath('desktop');
+    const log = organizer.apply(desktop, organizer.plan(desktop));
+    store.data.organizeLog = log; store.saveData(true);
+    return log.length;
+  });
+  h('desk:undo', () => { const n = organizer.undo(store.data.organizeLog || []); store.data.organizeLog = []; store.saveData(true); return n; });
+  h('desk:canUndo', () => (store.data.organizeLog || []).length);
+  h('startup:list', () => platform.startupList());
+  h('startup:set', (source, name, enabled) => platform.startupSet(source, name, !!enabled));
+  h('procs:top', () => platform.procsTop());
+  h('procs:close', (name, force) => platform.procsClose(String(name), !!force));
+  h('power:plans', () => powerPlans());
+  h('power:set', async (key) => { const guid = PLANS[key] || (/^[0-9a-f-]{36}$/i.test(key) ? key : null); if (!guid || !isWin) return false; await powercfg(['/setactive', guid]); return (await powerPlans()).active === guid; });
+  h('usb:list', () => platform.usbList());
+  h('usb:eject', (letter) => platform.usbEject(String(letter)));
+  h('disks:list', () => {
+    const out = [];
+    if (isWin) { for (const l of 'CDEFGHIJ') { try { const st = fs.statfsSync(`${l}:\\`); out.push({ letter: `${l}:`, total: st.blocks * st.bsize, free: st.bavail * st.bsize }); } catch { /* no drive */ } } }
+    else { try { const st = fs.statfsSync('/'); out.push({ letter: '/', total: st.blocks * st.bsize, free: st.bavail * st.bsize }); } catch { /* none */ } }
+    return out;
+  });
   h('usage:bump', (name) => { if (typeof name !== 'string' || !name) return false; const u = store.data.usage; u[name] = (u[name] || 0) + 1; store.saveData(); return u[name]; });
   h('usage:get', () => store.data.usage);
   h('snippets:set', (list) => { if (!Array.isArray(list)) return false; store.data.snippets = list.filter((x) => typeof x === 'string').map((x) => x.slice(0, 5000)).slice(0, 50); store.saveData(); return true; });
@@ -672,6 +719,7 @@ function ipc() {
       { label: 'Ocultar la barra de Windows', type: 'checkbox', checked: s.hideTaskbar, enabled: isWin, click: (m) => { updateSettings({ hideTaskbar: m.checked }); resolve(null); } },
       { label: 'Dock arriba', type: 'checkbox', checked: s.position === 'top', click: (m) => { updateSettings({ position: m.checked ? 'top' : 'bottom' }); resolve(null); } },
       { type: 'separator' },
+      { label: 'Restaurar la barra de Windows y salir', enabled: isWin && s.hideTaskbar, click: async () => { await restoreTaskbar(); updateSettings({ hideTaskbar: false }); app.quit(); } },
       { label: 'Salir de SurfBar', click: () => app.quit() },
     ]).popup({ window: win, callback: () => setTimeout(() => resolve(null), 50) });
   }));
@@ -680,6 +728,86 @@ function ipc() {
   ipcMain.on('renderer:error', (_e, msg) => { rendererErrors.push(String(msg).slice(0, 500)); });
 }
 let rendererReady = false;
+
+// ---------------------------------------------------------------- animated wallpaper (window behind the desktop icons)
+let wallWin = null, wallPaused = false;
+const onBattery = () => { try { return powerMonitor.isOnBatteryPower(); } catch { return false; } };
+function setWallPaused(v) {
+  if (!wallWin || wallWin.isDestroyed() || v === wallPaused) return;
+  wallPaused = v; wallWin.webContents.send('wall:pause', v);
+}
+function wallRect() {
+  const d = targetDisplay();
+  const phys = screen.dipToScreenRect(null, d.bounds);
+  const all = screen.getAllDisplays().map((x) => screen.dipToScreenRect(null, x.bounds));
+  const minX = Math.min(...all.map((r) => r.x)), minY = Math.min(...all.map((r) => r.y));
+  return { x: phys.x - minX, y: phys.y - minY, w: phys.width, h: phys.height };
+}
+async function applyWallpaper() {
+  const w = store.settings.wallpaper;
+  if (!w.enabled || !isWin) {
+    if (wallWin && !wallWin.isDestroyed()) {
+      const hwnd = Number(wallWin.getNativeWindowHandle().readBigUInt64LE(0));
+      wallWin.destroy(); wallWin = null;
+      try { await platform.desktopDetach(hwnd); } catch { /* repaint best effort */ }
+    }
+    if (w.enabled && !isWin) send('toast', { text: 'El fondo animado solo funciona en Windows', error: true });
+    return;
+  }
+  if (!wallWin || wallWin.isDestroyed()) {
+    const d = targetDisplay();
+    wallWin = new BrowserWindow({
+      x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height, show: false, frame: false, skipTaskbar: true, focusable: false,
+      resizable: false, movable: false, hasShadow: false, backgroundColor: '#05081a', title: 'SurfBar Wallpaper',
+      webPreferences: { preload: path.join(__dirname, 'preload-wall.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
+    });
+    wallWin.setIgnoreMouseEvents(true);
+    await wallWin.loadFile(path.join(__dirname, 'renderer', 'wallpaper.html'));
+    const hwnd = Number(wallWin.getNativeWindowHandle().readBigUInt64LE(0));
+    let ok = false;
+    try { ok = await platform.desktopAttach({ hwnd, ...wallRect() }); } catch (e) { console.error('wallpaper attach', e.message); }
+    if (!ok) { wallWin.destroy(); wallWin = null; send('toast', { text: 'Windows no permitió poner el fondo animado detrás de los iconos', error: true }); updateSettings({ wallpaper: { ...w, enabled: false } }); return; }
+    wallWin.showInactive();
+  }
+  wallWin.webContents.send('wall:settings', { ...w, accent: store.settings.accent });
+}
+
+// ---------------------------------------------------------------- glass: the wallpaper, blurred, behind the dock
+function wallpaperPath() {
+  if (!isWin) return null;
+  try {
+    const p = path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper');
+    if (fs.existsSync(p)) return p;
+  } catch { /* none */ }
+  return null;
+}
+function sendGlass() {
+  if (!win || win.isDestroyed()) return;
+  const s = store.settings;
+  if (!s.glass) { send('glass', null); return; }
+  const p = wallpaperPath();
+  let url = null;
+  try {
+    if (p) { const img = nativeImage.createFromPath(p); if (!img.isEmpty()) url = img.resize({ width: 480 }).toDataURL(); }
+  } catch { url = null; }
+  const d = targetDisplay(), b = win.getBounds();
+  send('glass', { url, screenW: d.bounds.width, screenH: d.bounds.height, offsetX: b.x - d.bounds.x, offsetY: b.y - d.bounds.y });
+}
+
+// ---------------------------------------------------------------- power plans (powercfg)
+const PLANS = { balanced: '381b4222-f694-41f0-9685-ff5bb260df2e', high: '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', saver: 'a1841308-3334-4fc9-8f63-a17a2d0f9b03' };
+function powercfg(args) {
+  return new Promise((resolve) => {
+    const p = spawn('powercfg.exe', args, { windowsHide: true });
+    let out = ''; p.stdout.on('data', (d) => { out += d; }); p.on('error', () => resolve('')); p.on('exit', () => resolve(out));
+  });
+}
+async function powerPlans() {
+  if (!isWin) return { active: null, plans: [] };
+  const list = await powercfg(['/list']);
+  const plans = [...list.matchAll(/([0-9a-f]{8}-[0-9a-f-]{27})\s+\(([^)]+)\)(\s*\*)?/gi)].map((m) => ({ guid: m[1].toLowerCase(), name: m[2].trim(), active: !!m[3] }));
+  return { active: (plans.find((p) => p.active) || {}).guid || null, plans };
+}
 
 // ---------------------------------------------------------------- diagnostic log (userData/surfbar.log, rotated at 1 MB)
 let logFile = '';
@@ -752,6 +880,16 @@ async function selfTest(outFile) {
     }
   });
   await step('files', async () => { await files.build(5000); return { indexed: files.items.length }; });
+  await step('clean.scan', async () => { const r = cleaner.scan(cleaner.targets(process.env, app.getPath('userData'))); return r.map((x) => `${x.id}:${x.files}`).join(' '); });
+  await step('desk.plan', async () => { const p = organizer.plan(app.getPath('desktop')); return { loose: p.moves.length }; });
+  await step('startup.list', async () => { const l = await platform.startupList(); return { count: Array.isArray(l) ? l.length : l ? 1 : 0 }; });
+  await step('procs.top', async () => { const l = await platform.procsTop(); const n = Array.isArray(l) ? l.length : l ? 1 : 0; if (isWin && !n) throw new Error('no processes'); return { count: n }; });
+  await step('wallpaper', async () => {
+    if (!isWin) return 'n/a';
+    store.setSettings({ wallpaper: { ...store.settings.wallpaper, enabled: true } });
+    try { await applyWallpaper(); const ok = !!(wallWin && !wallWin.isDestroyed()); return ok ? 'attached behind the icons' : 'not available in this session'; }
+    finally { store.setSettings({ wallpaper: { ...store.settings.wallpaper, enabled: false } }); await applyWallpaper(); }
+  });
   await step('update.swap', async () => {
     if (!isWin) return 'n/a';
     // runs the real quick-update swap script against a throwaway folder
@@ -786,7 +924,7 @@ async function selfTest(outFile) {
     if (rendererErrors.length) throw new Error(rendererErrors.join(' | '));
     return img.getSize();
   });
-  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'taskbar.pins', 'winkey', 'update.swap', 'taskbar.hide'];
+  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'taskbar.pins', 'winkey', 'update.swap', 'taskbar.hide', 'clean.scan', 'desk.plan', 'procs.top'];
   report.ok = critical.every((k) => report.steps[k] && report.steps[k].ok);
   fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
   quitting = true;
@@ -817,7 +955,9 @@ async function boot() {
   registerHotkey();
   applyLoginItem();
   platform.onEvent((ev) => { if (ev === 'winkey') onWinKey(); });
-  platform.start().then(() => { applyTaskbar(); listApps(); }).catch((e) => { console.error('helper', e.message); listApps(); });
+  win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
+  setInterval(sendGlass, 10 * 60 * 1000); // picks up wallpaper changes
+  platform.start().then(() => { applyTaskbar(); listApps(); applyWallpaper(); }).catch((e) => { console.error('helper', e.message); listApps(); });
   setInterval(tick, 1000);
   setInterval(mediaTick, 2000);
   setInterval(() => screenTick(10), 10000);

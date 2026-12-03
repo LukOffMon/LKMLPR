@@ -46,6 +46,8 @@ const DEFAULTS = Object.freeze({
   compact: false,
   accentFromWindows: false,
   shortcuts: true,
+  wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true },
+  glass: true,
 });
 
 const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
@@ -61,6 +63,9 @@ function sanitize(s) {
   o.opacity = num(o.opacity, 30, 100, DEFAULTS.opacity);
   o.theme = ['dark', 'light', 'auto'].includes(o.theme) ? o.theme : 'dark';
   o.dockStyle = o.dockStyle === 'docked' ? 'docked' : 'floating';
+  const wp = o.wallpaper && typeof o.wallpaper === 'object' ? o.wallpaper : {};
+  o.wallpaper = { enabled: !!wp.enabled, style: ['waves', 'aurora', 'particles', 'gradient'].includes(wp.style) ? wp.style : 'waves', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false };
+  o.glass = o.glass !== false;
   o.displayId = typeof o.displayId === 'number' && isFinite(o.displayId) ? o.displayId : 0;
   o.position = ['bottom', 'top'].includes(o.position) ? o.position : 'bottom';
   o.units = o.units === 'f' ? 'f' : 'c';
@@ -115,6 +120,7 @@ function createStore(dir) {
   d.water = d.water && typeof d.water === 'object' ? d.water : { date: '', count: 0 };
   d.focus = d.focus && typeof d.focus === 'object' ? d.focus : { date: '', count: 0 };
   d.usage = d.usage && typeof d.usage === 'object' && !Array.isArray(d.usage) ? d.usage : {};
+  d.organizeLog = Array.isArray(d.organizeLog) ? d.organizeLog : [];
   d.snippets = Array.isArray(d.snippets) ? d.snippets.filter((x) => typeof x === 'string').slice(0, 50) : [];
   return {
     get settings() { return settingsFile.data; },
