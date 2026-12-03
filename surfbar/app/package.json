@@ -1,7 +1,7 @@
 {
   "name": "surfbar",
   "productName": "SurfBar",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "SurfBar — tu barra de tareas, reinventada.",
   "main": "src/main.js",
   "author": "LKM'r Company",

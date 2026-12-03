@@ -22,7 +22,7 @@
     dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
     city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
     autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,
-    winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
+    winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true }, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
   };
   try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
   if (params.has('reset')) store.settings = { ...defaults };
@@ -101,6 +101,21 @@
     async clipHistory() { return ['https://lukoffmon.github.io/LKMLPR/surfbar/', 'Comprar boletos para el viernes', '4152 3133 0000 1234']; }, async clipClear() { return true; }, onClip() {},
     async openUrl(u) { window.open(u, '_blank', 'noopener'); return true; }, async copy(t) { try { await navigator.clipboard.writeText(t); } catch { /* ignore */ } return true; }, async notify() { return true; },
     async importCalendar() { return []; },
+    care: {
+      async scan() { return { items: [{ id: 'temp', label: 'Archivos temporales', desc: 'Lo que dejan instaladores y apps en tu carpeta Temp', bytes: 1.84e9, files: 3412 }, { id: 'crash', label: 'Volcados de errores', desc: 'Copias de memoria de apps que se cerraron solas', bytes: 3.1e8, files: 6 }, { id: 'wer', label: 'Informes de errores de Windows', desc: 'Reportes ya enviados o en cola', bytes: 4.2e7, files: 58 }], recycle: { bytes: 6.4e8, items: 37 } }; },
+      async clean() { return { freed: 2.19e9, removed: 3476, skipped: 12 }; },
+      async startup() { return [{ name: 'Discord', command: 'C:\\Users\\tú\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe', source: 'user', editable: true, enabled: true }, { name: 'Spotify', command: 'C:\\Users\\tú\\AppData\\Roaming\\Spotify\\Spotify.exe /minimized', source: 'user', editable: true, enabled: false }, { name: 'SecurityHealth', command: '%windir%\\system32\\SecurityHealthSystray.exe', source: 'machine', editable: false, enabled: true }]; },
+      async setStartup() { return true; },
+      async procs() { return [{ name: 'chrome', count: 23, memMB: 2140, title: 'Google Chrome', protected: false }, { name: 'Code', count: 9, memMB: 980, title: 'Visual Studio Code', protected: false }, { name: 'Discord', count: 5, memMB: 610, title: 'Discord', protected: false }, { name: 'explorer', count: 1, memMB: 180, title: '', protected: true }]; },
+      async closeProc() { return 1; },
+      async plans() { return { active: '381b4222-f694-41f0-9685-ff5bb260df2e', plans: [{ guid: '381b4222-f694-41f0-9685-ff5bb260df2e', name: 'Equilibrado', active: true }, { guid: '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', name: 'Alto rendimiento' }] }; },
+      async setPlan() { return true; },
+      async disks() { return [{ letter: 'C:', total: 512e9, free: 171e9 }, { letter: 'D:', total: 1e12, free: 88e9 }]; },
+      async usb() { return [{ letter: 'E:', label: 'KINGSTON', size: 32e9, free: 12e9 }]; },
+      async eject() { return true; },
+    },
+    desk: { async plan() { return { moves: Array(14).fill(0), groups: { 'Imágenes': 6, Documentos: 3, PDF: 2, Instaladores: 2, Otros: 1 } }; }, async organize() { return 14; }, async undo() { return 14; }, async canUndo() { return 0; } },
+    onGlass(cb) { setTimeout(() => cb({ url: null, screenW: innerWidth, screenH: innerHeight, offsetX: 0, offsetY: 0 }), 300); },
     async menuWidget() { return null; }, async usageBump() { return 1; }, async usageGet() { return { 'Visual Studio Code': 9, Navegador: 7, Música: 5, Chat: 3 }; }, async snippetsSet() { return true; }, onPinnedActivate() {},
     async dataExport() { return null; }, async dataImport() { return null; }, async dataResetAll() { return store.settings; }, async openLog() { return true; },
     async diagnostics() { return { version: '1.3.0', electron: '33.4.11', helper: true, tickAvgMs: 38, tickMaxMs: 120, memoryMB: 142, uptimeMin: 37, taskbarHidden: true }; },

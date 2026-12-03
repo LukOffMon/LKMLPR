@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('surf', {
   net: { air: inv('net:air'), ping: inv('net:ping'), ip: inv('net:ip'), weather: inv('net:weather'), geocode: inv('net:geocode'), rates: inv('net:rates'), update: inv('net:update') },
   openUrl: inv('open:url'), copy: inv('clip:write'), clipHistory: inv('clip:history'), clipClear: inv('clip:clear'), notify: inv('notify'), importCalendar: inv('calendar:import'),
   menuApp: inv('menu:app'), menuDock: inv('menu:dock'), menuWidget: inv('menu:widget'), hide: inv('app:hide'),
+  onGlass: on('glass'),
+  care: { scan: inv('clean:scan'), clean: inv('clean:run'), startup: inv('startup:list'), setStartup: inv('startup:set'), procs: inv('procs:top'), closeProc: inv('procs:close'), plans: inv('power:plans'), setPlan: inv('power:set'), disks: inv('disks:list'), usb: inv('usb:list'), eject: inv('usb:eject') },
+  desk: { plan: inv('desk:plan'), organize: inv('desk:organize'), undo: inv('desk:undo'), canUndo: inv('desk:canUndo') },
   usageBump: inv('usage:bump'), usageGet: inv('usage:get'), snippetsSet: inv('snippets:set'), onPinnedActivate: on('pinned:activate'),
   dataExport: inv('data:export'), dataImport: inv('data:import'), dataResetAll: inv('data:resetAll'), diagnostics: inv('app:diagnostics'), openLog: inv('app:openLog'), changelog: inv('app:changelog'),
 });

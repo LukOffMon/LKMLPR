@@ -1,5 +1,30 @@
 # SurfBar — cambios
 
+## 1.4.0
+SurfBar ahora también cuida tu escritorio y tu sistema. Algunas ideas vienen de [WinGlass](https://github.com/Ayoub-Yone/WinGlass) (MIT), adaptadas y escritas de nuevo para SurfBar.
+
+### Escritorio
+- **Fondo animado** detrás de los iconos: Olas, Aurora, Partículas o Degradado, con los colores de SurfBar y reloj grande opcional. No cambia tu fondo de pantalla; al apagarlo, Windows vuelve a pintar el tuyo.
+- **Se pausa solo** cuando una ventana maximizada o en pantalla completa lo tapa, con la pantalla bloqueada o con batería. Está limitado a 30 fps y dibujado a resolución reducida.
+- **Ordenar el escritorio:** agrupa los archivos sueltos en carpetas por tipo (Imágenes, Documentos, Videos…). Antes te muestra qué moverá y se puede deshacer. No toca accesos directos ni carpetas, y si hay nombres repetidos les añade «(2)».
+- **Dock de vidrio:** tu fondo de pantalla, desenfocado, detrás de la barra.
+
+### Sistema más limpio y rápido (panel Optimizar)
+- **Limpieza:** archivos temporales, volcados de errores, informes de errores de Windows y caché antigua de SurfBar. Solo borra lo que tenga más de 24 h, nunca sigue enlaces y se salta lo que esté en uso. Te muestra cuánto liberaste.
+- **Papelera:** su tamaño y un botón para vaciarla, con confirmación.
+- **Apps al iniciar Windows:** las activas o desactivas con el mismo interruptor del Administrador de tareas, y se puede revertir.
+- **Procesos:** los que más memoria usan; los cierras con un clic o forzando. Los procesos del sistema están protegidos.
+- **Plan de energía:** Equilibrado, Alto rendimiento o Economizador.
+- **Discos:** espacio libre por unidad.
+
+### Ideas tomadas de WinGlass
+- **USB:** widget y panel para expulsar memorias de forma segura.
+- **Portapapeles:** el historial ignora lo que copian los gestores de contraseñas.
+- **Rescate:** Ctrl+Alt+Shift+R devuelve la barra de Windows al instante, y el menú del dock tiene «Restaurar la barra de Windows y salir».
+
+### Comandos nuevos
+«ordenar escritorio», «deshacer orden», «fondo olas/aurora/partículas/degradado», «quitar fondo animado», «limpiar», «procesos», «apps al iniciar», «alto rendimiento», «equilibrado», «expulsar usb».
+
 ## 1.3.0
 50 mejoras en los 10 pilares de SurfBar (detalle en `PILARES.md`).
 

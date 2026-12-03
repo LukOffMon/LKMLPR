@@ -24,3 +24,6 @@ npm run dist:win               # instalador + portable (en Windows)
 
 - **Instalador**: `.github/workflows/surfbar.yml` compila en Windows real, ejecuta la autoprueba nativa y sube `SurfBar-Setup-<versión>.exe` y `SurfBar-Portable-<versión>.exe` a la Release `surfbar-v<versión>`. Para sacar una versión nueva, sube `version` en `app/package.json`.
 - **Sitio**: `pages.yml` lo publica en https://lukoffmon.github.io/LKMLPR/surfbar/ con cada push a `main`.
+
+## Créditos
+Algunas ideas de la 1.4 (dock de vidrio, expulsar USB, ignorar copias de gestores de contraseñas, atajo de rescate) se inspiran en [WinGlass](https://github.com/Ayoub-Yone/WinGlass) de Ayoub-Yone (licencia MIT). SurfBar no incluye código de WinGlass: todo está escrito de nuevo para Electron.

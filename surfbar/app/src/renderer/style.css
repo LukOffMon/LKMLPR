@@ -223,6 +223,7 @@ body.pos-top .panel { animation-name: panelInTop; }
   height: 30px; padding: 0 14px; border-radius: 10px; font-weight: 650; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; justify-content: center;
   background: var(--faint); border: 1px solid var(--line); transition: background-color .15s, transform .25s var(--spring), filter .15s;
 }
+.btn { white-space: nowrap; }
 .btn:hover { background: var(--hover); }
 .btn:active { transform: scale(.95); }
 .btn.pri { background: var(--accent); border-color: transparent; color: #fff; box-shadow: 0 6px 18px rgba(var(--accent-rgb), .35); }
@@ -526,6 +527,24 @@ body.docked #dock.tucked { transform: translateY(calc(100% - 2px)); opacity: 1; 
 body.docked.pos-top #dock.tucked { transform: translateY(calc(-100% + 2px)); }
 body.autohide #dock::after { content: ""; position: absolute; left: 30%; right: 30%; height: 3px; border-radius: 3px; background: rgba(var(--accent-rgb), .6); bottom: calc(100% + 6px); opacity: 0; transition: opacity .3s; }
 body.autohide #dock.tucked::after { opacity: 1; bottom: calc(100% + 2px); }
+/* glass dock: wallpaper blurred behind the bar */
+body.glass #dock { background: rgba(var(--surface), calc(var(--op) * .55)); }
+body.glass #dock::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; overflow: hidden;
+  background: var(--wall) var(--wall-x) var(--wall-y) / var(--wall-w) var(--wall-h) no-repeat; filter: blur(22px) saturate(1.7) brightness(.85); clip-path: inset(0 round var(--r)); opacity: .9; }
+body.glass.theme-light #dock::before { filter: blur(22px) saturate(1.4) brightness(1.25); opacity: .8; }
+#dock { isolation: isolate; }
+/* desktop + optimize panels */
+.panel.deskp, .panel.optp { width: 560px; }
+.optp .otabs { margin: 0 16px 6px; align-self: flex-start; }
+.deskp .pbody, .optp .pbody { padding: 4px 18px 16px; }
+.wgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 6px 0 10px; }
+.wcard2 { display: flex; flex-direction: column; gap: 6px; padding: 5px; border-radius: 13px; background: var(--faint); border: 1.5px solid transparent; font-size: 12px; font-weight: 600; transition: transform .25s var(--spring), border-color .2s; }
+.wcard2:hover { transform: translateY(-2px); }
+.wcard2.sel { border-color: var(--accent); }
+.wcard2 canvas { width: 100%; aspect-ratio: 16 / 10; border-radius: 9px; display: block; }
+.kpi.pl.cur { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.sw2[disabled] { cursor: default; }
+
 /* reduce motion (setting) */
 body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
 
