@@ -7,7 +7,7 @@ Una barra de tareas nueva para Windows 10/11: búsqueda que entiende lo que le d
   - `src/platform/helper.ps1` — puente nativo de Windows (C# vía PowerShell): volumen y micrófono (Core Audio), Wi-Fi/Bluetooth (radios de WinRT), ventanas abiertas y cambio de ventana, iconos y miniaturas de alta resolución, multimedia (GSMTC), ocultar/restaurar la barra de Windows, iconos del escritorio, modo oscuro.
   - `src/renderer/` — la interfaz (sin dependencias). `core.js` es el intérprete de lenguaje natural, cuentas, conversiones y zonas horarias; `mock.js` da datos de ejemplo cuando se abre en un navegador (es la demo del sitio).
   - `--restore-taskbar` — devuelve la barra de Windows (lo usa el desinstalador).
-- `site/index.html` — sitio de descarga con demo en vivo (la misma interfaz, en `/surfbar/demo/`).
+- `index.html` — sitio de descarga con demo en vivo (carga la interfaz real desde `app/src/renderer/`).
 
 ## Desarrollo
 
