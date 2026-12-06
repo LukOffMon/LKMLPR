@@ -1,5 +1,33 @@
 # SurfBar — cambios
 
+## 1.5.0
+Tu escritorio vuelve a tener gadgets, SurfBar entiende 25 cosas nuevas y es más fácil de usar para todos. El plan completo, con 365 ideas en 12 ramas, está en `IDEAS.md`.
+
+### Gadgets de escritorio
+- **24 gadgets** que viven en tu escritorio: reloj analógico, reloj grande, calendario del mes, clima (ahora, 6 horas y 5 días), monitor del sistema, red, notas adhesivas de colores, tareas, pomodoro, cuenta regresiva, relojes del mundo, frase del día, marco de fotos, discos, progreso del día/semana/mes/año, luna y sol, reproductor, calculadora, hábitos con racha, cronómetro con vueltas, batería, tiempo en pantalla, agua y accesos a tus apps.
+- **Se arrastran** a donde quieras, se alinean a una cuadrícula y no se salen de la pantalla. Los nuevos buscan un lugar libre para no encimarse. SurfBar recuerda dónde los dejaste.
+- **Clic derecho** en un gadget: tamaño (pequeño, mediano, grande), siempre visible, bloquear posiciones, duplicar, quitar y opciones propias (colores de la nota, ciudades, intervalo de fotos…).
+- **Ajustes → Gadgets:** galería, lista de los que tienes, tamaño, opacidad, cuadrícula y bloqueo. **Ctrl+Alt+G** los muestra u oculta; también desde la bandeja.
+- Las **tareas, el agua y el pomodoro** son los mismos en el dock y en el escritorio: lo que marcas en uno aparece en el otro.
+- Se apartan solos con apps en pantalla completa y casi no trabajan cuando están ocultos.
+
+### Búsqueda: 25 respuestas nuevas
+- Bases: «255 a hex», «binario 10», «0xff», «1010 binario a decimal». Romanos: «2026 a romano», «MCMXC».
+- «es primo 97», «factoriza 360», «mcd 12 18», «mcm 4 6», «promedio 4 8 15», «mediana …».
+- Dinero y salud: «préstamo 100000 12% 24 meses», «interés compuesto 1000 8% 10 años», «imc 70 1.75».
+- Tiempo: «3:45 + 1:30», «de 9:00 a 17:30», «días entre 1/3 y 15/4», «timestamp».
+- Texto: «lorem 40», «al revés hola», «título el gran viaje», «slug Hola Mundo», «elige pizza, tacos o sushi», «tiempo de lectura …».
+- Gadgets: «gadget clima», «pon una nota en el escritorio», «post-it llamar a Ana», «oculta los gadgets».
+
+### Accesibilidad
+- **Tamaño del texto** de 80 % a 150 % y **alto contraste**, en la pestaña nueva Ajustes → Accesibilidad (o «texto más grande», «alto contraste»).
+- Respeta el contraste alto de Windows, muestra el foco del teclado en todos los controles y los avisos se anuncian al lector de pantalla.
+- **Atajos de teclado** en una tarjeta («atajos»).
+
+### Datos y estabilidad
+- La copia de seguridad guarda los gadgets; «Restablecer todo» también los quita.
+- La autoprueba en Windows real abre un gadget; 8 pruebas automáticas nuevas.
+
 ## 1.4.0
 SurfBar ahora también cuida tu escritorio y tu sistema. Algunas ideas vienen de [WinGlass](https://github.com/Ayoub-Yone/WinGlass) (MIT), adaptadas y escritas de nuevo para SurfBar.
 

@@ -100,6 +100,8 @@
     document.body.classList.toggle('reduce-motion', !!S.reduceMotion);
     document.body.classList.toggle('docked', S.dockStyle === 'docked');
     document.body.classList.toggle('compact', !!S.compact);
+    document.body.classList.toggle('contrast', !!S.highContrast || matchMedia('(forced-colors: active), (prefers-contrast: more)').matches);
+    root.setProperty('--ts', String((S.textScale || 100) / 100));
     document.body.classList.toggle('autohide', !!S.autoHideDock);
     document.body.classList.toggle('pos-top', S.position === 'top');
     const structure = JSON.stringify([S.widgets, S.dockToggles, S.pinned.map((p) => p.name), S.showRunning]);
@@ -946,11 +948,27 @@
       ['Web', ['youtube lofi', 'mapa cafeterías', 'wiki surf', 'traduce hola al ingles', 'github electron', 'noticias tecnología', 'amazon audífonos', 'spotify jazz']],
       ['Productividad', ['tarea mañana pagar la luz', 'nota comprar leche', 'evento mañana 5pm dentista', 'temporizador 10', 'pomodoro', 'cronómetro', 'agua', 'pausa activa', 'portapapeles']],
       ['Escritorio y optimización', ['ordenar escritorio', 'deshacer orden', 'fondo olas', 'fondo aurora', 'quitar fondo animado', 'limpiar', 'procesos', 'apps al iniciar', 'alto rendimiento', 'expulsar usb']],
+      ['Gadgets de escritorio', ['gadget reloj grande', 'gadget clima', 'pon una nota en el escritorio', 'post-it llamar a Ana', 'gadget hábitos', 'gadget fotos', 'oculta los gadgets', 'gadgets']],
+      ['Números y dinero (1.5)', ['255 a hex', '0xff', '2026 a romano', 'MCMXC', 'es primo 97', 'factoriza 360', 'promedio 4 8 15', 'mcd 12 18', 'prestamo 100000 12% 24 meses', 'interes compuesto 1000 8% 10 anos', 'imc 70 1.75']],
+      ['Tiempo y texto (1.5)', ['3:45 + 1:30', 'de 9:00 a 17:30', 'dias entre 1/3 y 15/4', 'timestamp', 'lorem 40', 'al reves hola', 'titulo el gran viaje', 'slug Hola Mundo', 'elige pizza, tacos o sushi', 'tiempo de lectura …']],
+      ['Accesibilidad', ['texto más grande', 'texto más pequeño', 'alto contraste', 'atajos']],
       ['Apps y archivos', ['vsc', 'chrome', 'vacaciones', 'descargas', 'papelera']],
     ];
     const e = el('section', 'settings', head('Qué puedes pedirle a SurfBar', 'Haz clic en un ejemplo para probarlo') + `<div class="pbody" style="padding:4px 16px 16px">${groups.map(([g, xs]) => `<div class="sect">${esc(g)}</div><div class="chips">${xs.map((x) => `<button class="chip-btn" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>`).join('')}</div>`);
     wireClose(e);
     $$('.chip-btn', e).forEach((b) => { b.onclick = () => openPanel('search', segs.search && segs.search.el, { force: true, query: b.dataset.q.replace(' …', '') }); });
+    return { el: e };
+  }
+  function KeysPanel() {
+    const hk = (P.hotkey || S.hotkey || 'Alt+Space').replace('Control', 'Ctrl');
+    const keys = [
+      ['En cualquier lugar', [[hk, 'Abrir la búsqueda'], ['Ctrl+Alt+1…9', 'Abrir la app anclada 1…9'], ['Ctrl+Alt+G', 'Mostrar u ocultar los gadgets'], ['Ctrl+Alt+H', 'Mostrar u ocultar el dock'], ['Ctrl+Alt+M', 'Silenciar el micrófono'], ['Ctrl+Alt+Shift+R', 'Devolver la barra de Windows'], ['Windows', 'Inicio de SurfBar (si reemplaza la barra)']]],
+      ['En la búsqueda', [['↑ ↓', 'Moverte por los resultados'], ['Enter', 'Ejecutar el resultado'], ['Ctrl+1…9', 'Ejecutar el resultado 1…9'], ['↑ con la caja vacía', 'Repetir lo último'], ['Esc', 'Cerrar']]],
+      ['En el Inicio', [['Flechas', 'Moverte por las apps'], ['Enter', 'Abrir'], ['Escribir', 'Buscar directo']]],
+      ['En los gadgets', [['Arrastrar', 'Moverlo (se alinea solo)'], ['Clic derecho', 'Tamaño, siempre visible, colores, quitar'], ['Doble clic', 'Abrir el panel completo (sistema, tiempo en pantalla)'], ['Teclas', 'La calculadora acepta el teclado y Ctrl+C']]],
+    ];
+    const e = el('section', 'settings', head('Atajos de teclado', 'SurfBar se puede usar sin ratón') + `<div class="pbody" style="padding:4px 16px 16px">${keys.map(([g, xs]) => `<div class="sect">${esc(g)}</div>${xs.map(([k, d]) => `<div class="srow"><div class="tx"><div class="t">${esc(d)}</div></div><kbd class="kbd">${esc(k)}</kbd></div>`).join('')}`).join('')}</div>`);
+    wireClose(e);
     return { el: e };
   }
   function ReplacePanel() {
@@ -1283,6 +1301,8 @@
   const WIDGET_ICON = { search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
     stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', spacer: 'drag', separator: 'drag' };
 
+  const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons' };
+
   // ------------------------------------------------------------------ panels
   let current = null;
   function openPanel(name, anchor, opts = {}) {
@@ -1364,6 +1384,9 @@
       case 'note': D.notes = (D.notes ? D.notes.replace(/\s+$/, '') + '\n' : '') + `[${new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}] ` + a.text; await api.setData('notes', D.notes); segs.notes && segs.notes.update(); break;
       case 'event': D.events.push({ id: crypto.randomUUID(), ...a.event, color: 'blue', note: '' }); await api.setData('events', D.events); segs.calendar && segs.calendar.update(); break;
       case 'reset': applySettings(await api.resetSettings()); break;
+      case 'gadget': closePanel(); try { await api.gadgets.add(a.gadget, a.opts); } catch (err) { toast(String(err.message || err), { error: true }); return false; } break;
+      case 'gadgets': if (a.clear) await api.gadgets.clear(); else await setSettings({ gadgetsShown: !!a.visible }); break;
+      case 'textScale': { const v = clamp((S.textScale || 100) + a.step, 80, 150); await setSettings({ textScale: v }); a = { ...a, done: `Texto al ${v}%` }; break; }
       case 'openSettings': openPanel('settings', null, { tab: a.section, focus: a.focus, force: true }); return 'panel';
       case 'system':
         if (a.cmd === 'surfSettings') { openPanel('settings', null, { force: true }); return 'panel'; }
@@ -1847,14 +1870,14 @@
     let tab = opts.tab || 'appearance';
     const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs"></nav><div class="tabpane"></div></div>`);
     wireClose(e);
-    const tabs = [['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['apps', 'Apps del dock', 'icons'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
+    const tabs = [['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
     const nav = $('.tabs', e), pane = $('.tabpane', e);
     tabs.forEach(([k, l, ic]) => { const b = el('button', k === tab ? 'sel' : '', `${I(ic)}${l}`); b.onclick = () => { tab = k; $$('button', nav).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; nav.append(b); });
     const row = (t, s, ctl, id) => `<div class="srow"${id ? ` data-id="${id}"` : ''}><div class="tx"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>${ctl}</div>`;
     const sw = (k, v) => `<button class="sw2${v ? ' on' : ''}" data-k="${k}"></button>`;
     const slider = (k, min, max, step, v, fmt) => `<div class="slider"><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${((v - min) / (max - min)) * 100}%"><span class="v">${fmt(v)}</span></div>`;
     const segc = (k, opts2, v) => `<div class="segctl" data-k="${k}">${opts2.map(([val, l]) => `<button data-v="${val}" class="${String(v) === String(val) ? 'sel' : ''}">${l}</button>`).join('')}</div>`;
-    const FMT = { radius: (v) => `${v}%`, dockSize: (v) => `${v}%`, magnification: (v) => `${(+v).toFixed(1)}×`, opacity: (v) => `${v}%` };
+    const FMT = { radius: (v) => `${v}%`, dockSize: (v) => `${v}%`, magnification: (v) => `${(+v).toFixed(1)}×`, opacity: (v) => `${v}%`, gadgetOpacity: (v) => `${v}%`, textScale: (v) => `${v}%` };
 
     function draw() {
       pane.innerHTML = '';
@@ -1892,6 +1915,37 @@
         });
         sortable(wl, '.witem', (order) => setSettings({ widgets: order }));
         $$('.add', pane).forEach((b) => { b.onclick = () => setSettings({ widgets: [...S.widgets, b.dataset.w] }).then(draw); });
+      } else if (tab === 'gadgets') {
+        pane.innerHTML =
+          row('Mostrar gadgets en el escritorio', 'Ctrl+Alt+G los muestra u oculta · se apartan solos en pantalla completa', sw('gadgetsShown', S.gadgetsShown)) +
+          row('Bloquear posiciones', 'Evita moverlos sin querer; clic derecho en un gadget para cambiarlo', sw('gadgetLock', S.gadgetLock)) +
+          row('Alinear a una cuadrícula', 'Al soltarlos quedan alineados', sw('gadgetSnap', S.gadgetSnap)) +
+          row('Opacidad de los gadgets', '', slider('gadgetOpacity', 40, 100, 1, S.gadgetOpacity, FMT.gadgetOpacity)) +
+          `<div class="sect">En tu escritorio</div><div class="wlist gl"><div class="empty">Cargando…</div></div><div class="sect">Galería · clic para ponerlo en el escritorio</div><div class="gallery">${Object.entries(C.GADGETS).map(([k, g]) => `<div class="gcard"><div class="witem" style="background:none;padding:0"><div class="ico">${I(GADGET_ICON[k] || 'widget')}</div></div><div class="tx"><div class="t">${esc(g.label)}</div><div class="s muted" style="font-size:11px">${esc(g.desc)}</div></div><button class="iconbtn add" data-g="${k}" title="Poner en el escritorio" aria-label="Poner ${esc(g.label)} en el escritorio">${I('plus')}</button></div>`).join('')}</div>` +
+          `<div class="tip-line">${I('spark')} Arrastra un gadget para moverlo · clic derecho para tamaño, siempre visible o quitarlo · también puedes escribir «gadget reloj» o «post-it llamar a Ana».</div>`;
+        const drawList = async () => {
+          const list = await api.gadgets.list().catch(() => []);
+          const gl = $('.gl', pane); if (!gl) return;
+          gl.innerHTML = list.length ? '' : '<div class="empty">Aún no hay gadgets. Elige uno de la galería.</div>';
+          list.forEach((g) => {
+            const def = C.GADGETS[g.type]; if (!def) return;
+            const extra = g.type === 'note' && g.opts.text ? ` · «${esc(String(g.opts.text).slice(0, 30))}»` : g.type === 'countdown' && g.opts.title ? ` · ${esc(g.opts.title)}` : '';
+            const it = el('div', 'witem', `<div class="ico">${I(GADGET_ICON[g.type] || 'widget')}</div><div class="tx"><div class="t">${esc(def.label)}${extra}</div><div class="s">${{ s: 'Pequeño', m: 'Mediano', l: 'Grande' }[g.size]}${g.top ? ' · siempre visible' : ''}</div></div><div class="segctl sz">${[['s', 'S'], ['m', 'M'], ['l', 'L']].map(([v, l]) => `<button data-v="${v}" class="${g.size === v ? 'sel' : ''}" aria-label="Tamaño ${l}">${l}</button>`).join('')}</div><button class="iconbtn rm" title="Quitar" aria-label="Quitar ${esc(def.label)}">${I('x')}</button>`);
+            $$('.sz button', it).forEach((b) => { b.onclick = async () => { await api.gadgets.resize(g.id, b.dataset.v); drawList(); }; });
+            $('.rm', it).onclick = async () => { await api.gadgets.remove(g.id); drawList(); };
+            gl.append(it);
+          });
+        };
+        drawList();
+        $$('.add[data-g]', pane).forEach((b) => { b.onclick = async () => { try { await api.gadgets.add(b.dataset.g); toast(`${C.GADGETS[b.dataset.g].label} en el escritorio`, { icon: 'desktop' }); drawList(); } catch (err) { toast(String(err.message || err), { error: true }); } }; });
+      } else if (tab === 'access') {
+        pane.innerHTML =
+          row('Tamaño del texto', 'Paneles, búsqueda y gadgets · también «texto más grande»', slider('textScale', 80, 150, 5, S.textScale, FMT.textScale), 'textScale') +
+          row('Alto contraste', 'Bordes y textos más marcados, fondos más sólidos', sw('highContrast', S.highContrast)) +
+          row('Reducir animaciones', 'Sin rebotes ni transiciones largas', sw('reduceMotion', S.reduceMotion)) +
+          row('Atajos de teclado', 'Todo SurfBar se puede usar sin ratón', `<button class="btn sm keys">${I('spark')}Ver atajos</button>`) +
+          `<div class="tip-line">${I('spark')} SurfBar respeta «Reducir movimiento» y el modo de contraste de Windows. Los avisos se leen en voz alta con Narrador.</div>`;
+        $('.keys', pane).onclick = () => openPanel('keys', null, { force: true });
       } else if (tab === 'apps') {
         pane.innerHTML = `<div class="sect">Ancladas · arrastra para ordenar</div><div class="wlist"></div><div style="display:flex;gap:8px;padding:10px 0"><button class="btn sm pk">${I('plus')}Anclar una app o archivo…</button><button class="btn sm sr">${I('search')}Buscar una app</button><button class="btn sm imp2">${I('pin')}Importar de la barra de Windows</button></div>` +
           row('Mostrar apps abiertas', 'Las apps sin anclar aparecen tras un separador', sw('showRunning', S.showRunning)) +
@@ -2049,7 +2103,7 @@
     return { el: e, cleanup: () => { if (S.firstRun) setSettings({ firstRun: false }); } };
   }
 
-  const PANELS = { search: SearchPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel };
+  const PANELS = { search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));
@@ -2080,7 +2134,12 @@
     if (current && current.tick) current.tick();
   });
   api.onMedia((m) => { M = m; segs.media && segs.media.update(); if (current && current.name === 'media') current.refresh(); });
-  api.onPanel((name) => openPanel(name, segs[name] && segs[name].el, { force: true }));
+  api.onPanel((p) => { const name = typeof p === 'string' ? p : p.name; openPanel(name, segs[name] && segs[name].el, { force: true, ...(p && p.opts ? p.opts : {}) }); });
+  if (api.onData) api.onData(({ key, value }) => {
+    D[key] = value;
+    const seg = { todos: 'todo', notes: 'notes', events: 'calendar', water: 'water', focus: 'pomodoro' }[key];
+    if (seg && segs[seg]) segs[seg].update();
+  });
   api.onPanelToggle((name) => openPanel(name, (segs[name] && segs[name].el) || (name === 'start' && segs.search && segs.search.el) || null));
   api.onToast((t) => toast(t.text, { error: t.error }));
   api.onHotkey((hk) => { P.hotkey = hk; segs.search && segs.search.update(); });

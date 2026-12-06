@@ -1,10 +1,11 @@
 # SurfBar
 
-Una barra de tareas nueva para Windows 10/11: búsqueda que entiende lo que le dices («ponlo rosa», «volumen 30», «hora en tokio»), apps con magnificación estilo Mac, interruptores rápidos reales, calendario, notas, temporizador, su propio Inicio (tecla Windows) y 49 widgets que eliges y ordenas. Cambios por versión en `CHANGELOG.md`; los 10 pilares y sus mejoras en `PILARES.md`.
+Una barra de tareas nueva para Windows 10/11: búsqueda que entiende lo que le dices («ponlo rosa», «volumen 30», «hora en tokio»), apps con magnificación estilo Mac, interruptores rápidos reales, calendario, notas, temporizador, su propio Inicio (tecla Windows) 49 widgets que eliges y ordenas, y 24 gadgets para el escritorio. Cambios por versión en `CHANGELOG.md`; los 10 pilares en `PILARES.md`; el plan de 365 ideas en 12 ramas en `IDEAS.md`.
 
 - `app/` — la aplicación de escritorio (Electron).
   - `src/main.js` — ventana del dock, bandeja, atajo global (Alt+Espacio), tiempo en pantalla, índice de archivos, autoprueba `--self-test=<archivo.json>`.
   - `src/platform/helper.ps1` — puente nativo de Windows (C# vía PowerShell): volumen y micrófono (Core Audio), Wi-Fi/Bluetooth (radios de WinRT), ventanas abiertas y cambio de ventana, iconos y miniaturas de alta resolución, multimedia (GSMTC), ocultar/restaurar la barra de Windows, iconos del escritorio, modo oscuro.
+  - `src/gadgets.js` + `src/renderer/gadget.*` — gadgets de escritorio: una ventana pequeña por gadget, posición y contenido guardados en `data.json`.
   - `src/renderer/` — la interfaz (sin dependencias). `core.js` es el intérprete de lenguaje natural, cuentas, conversiones y zonas horarias; `mock.js` da datos de ejemplo cuando se abre en un navegador (es la demo del sitio).
   - `--restore-taskbar` — devuelve la barra de Windows (lo usa el desinstalador).
 - `index.html` — sitio de descarga con demo en vivo (carga la interfaz real desde `app/src/renderer/`).
@@ -14,7 +15,7 @@ Una barra de tareas nueva para Windows 10/11: búsqueda que entiende lo que le d
 ```bash
 cd surfbar/app
 npm install
-npm test                       # intérprete, cuentas, conversiones, fechas
+npm test                       # intérprete, cuentas, conversiones, fechas, gadgets
 npm run test:ui                # recorre la interfaz en un navegador y guarda capturas
 npm start                      # abre SurfBar
 npm run dist:win               # instalador + portable (en Windows)

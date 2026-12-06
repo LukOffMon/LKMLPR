@@ -12,6 +12,7 @@ const cleaner = require('./cleaner');
 const organizer = require('./organizer');
 const { createWeb } = require('./web');
 const updater = require('./update');
+const { createGadgets } = require('./gadgets');
 let updating = false;
 
 const REPO = 'LukOffMon/LKMLPR';
@@ -24,7 +25,7 @@ const justUpdated = argv.includes('--updated');
 app.setAppUserModelId('com.lkmr.surfbar');
 if (!isWin) app.commandLine.appendSwitch('enable-transparent-visuals');
 
-let store, platform, win, tray, files, web;
+let store, platform, win, tray, files, web, gadgets;
 let quitting = false;
 let awakeId = null;
 let lastTick = null, lastMedia = null;
@@ -40,7 +41,11 @@ const clipHistory = [];
 let lastClip = '';
 
 // ---------------------------------------------------------------- helpers
-const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); };
+const BROADCAST = new Set(['tick', 'settings', 'media']);
+const send = (ch, payload) => {
+  if (win && !win.isDestroyed()) win.webContents.send(ch, payload);
+  if (gadgets && BROADCAST.has(ch)) gadgets.broadcast(ch, payload);
+};
 const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 function barMetrics(s) {
@@ -155,6 +160,8 @@ function createTray() {
     { type: 'separator' },
     { label: 'Ocultar la barra de Windows', type: 'checkbox', checked: store.settings.hideTaskbar, enabled: isWin, click: (m) => updateSettings({ hideTaskbar: m.checked }) },
     { label: 'Mostrar / ocultar SurfBar', click: () => { if (win.isVisible()) win.hide(); else win.showInactive(); } },
+    { label: 'Gadgets de escritorio', type: 'checkbox', checked: store.settings.gadgetsShown, accelerator: 'Control+Alt+G', click: (m) => updateSettings({ gadgetsShown: m.checked }) },
+    { label: 'Agregar un gadget…', click: () => openPanel('settings', { tab: 'gadgets' }) },
     { label: 'Reiniciar SurfBar', click: () => { app.relaunch(); app.quit(); } },
     { type: 'separator' },
     { label: 'Salir', click: () => app.quit() },
@@ -165,11 +172,11 @@ function createTray() {
 }
 let rebuildTray = () => {};
 
-function openPanel(name) {
+function openPanel(name, opts) {
   if (!win) return;
   if (!win.isVisible()) win.showInactive();
   win.focus();
-  send('panel:open', name);
+  send('panel:open', opts ? { name, opts } : name);
 }
 
 // ---------------------------------------------------------------- settings
@@ -182,6 +189,7 @@ function updateSettings(patch) {
   if ('shortcuts' in patch) registerExtraShortcuts();
   if ('wallpaper' in patch || ('accent' in patch && s.wallpaper.enabled)) applyWallpaper();
   if ('glass' in patch || 'displayId' in patch) sendGlass();
+  if (gadgets && ('gadgetsShown' in patch || 'gadgetOpacity' in patch)) gadgets.applyVisibility();
   if ('displayId' in patch) { layoutWindow(); if (s.hideTaskbar) applyTaskbarSoon(); }
   if ('autoHideDock' in patch || 'dockStyle' in patch) { if (s.hideTaskbar) applyTaskbarSoon(); }
   if ('hideTaskbar' in patch) applyTaskbar();
@@ -214,6 +222,7 @@ function registerExtraShortcuts() {
   const reg = (acc, fn) => { try { if (globalShortcut.register(acc, fn)) extraShortcuts.push(acc); } catch { /* taken by another app */ } };
   for (let i = 1; i <= 9; i++) reg(`Control+Alt+${i}`, () => send('pinned:activate', i - 1));
   reg('Control+Alt+Shift+R', async () => { await restoreTaskbar(); updateSettings({ hideTaskbar: false }); send('toast', { text: 'Barra de Windows restaurada' }); });
+  reg('Control+Alt+G', () => { const v = !store.settings.gadgetsShown; updateSettings({ gadgetsShown: v }); send('toast', { text: v ? 'Gadgets visibles' : 'Gadgets ocultos · Ctrl+Alt+G para volver' }); });
   reg('Control+Alt+H', () => { if (win.isVisible()) { manualHidden = true; win.hide(); } else { manualHidden = false; win.showInactive(); } });
   reg('Control+Alt+M', async () => {
     try { const t = (await platform.toggles()) || {}; const on = !(t.mic === false); await platform.setToggle('mic', !on); send('toast', { text: on ? 'Micrófono silenciado' : 'Micrófono activado' }); }
@@ -272,6 +281,7 @@ async function tickOnce() {
     netPrev = { ...t.net, t: Date.now() };
   }
   pushHist(history.rx, rxs); pushHist(history.tx, txs);
+  if (gadgets && t) gadgets.setFullscreen(!!t.fullscreen);
   setWallPaused(!!(t && (t.fullscreen || t.covered)) || screenLocked || (store.settings.wallpaper.battery && onBattery()));
   if (t && store.settings.autoHideFullscreen && win) {
     if (t.fullscreen && win.isVisible() && !win.isFocused()) win.hide();
@@ -453,13 +463,17 @@ function ipc() {
   h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia }));
   h('settings:set', (patch) => updateSettings(patch || {}));
   h('settings:reset', () => { const s = store.resetAppearance(); send('settings', s); applyTaskbar(); return s; });
-  h('data:set', (key, value) => {
+  ipcMain.handle('data:set', async (e, key, value) => {
     if (key === 'events' && Array.isArray(value)) store.data.events = value.slice(0, 5000);
     else if (key === 'notes' && typeof value === 'string') store.data.notes = value.slice(0, 100000);
     else if (key === 'todos' && Array.isArray(value)) store.data.todos = value.slice(0, 500);
     else if ((key === 'water' || key === 'focus') && value && typeof value === 'object') store.data[key] = { date: String(value.date || ''), count: Math.max(0, Math.min(99, +value.count || 0)) };
     else throw new Error('bad key');
     store.saveData();
+    // keep the dock and every gadget showing the same tasks, notes, events, water…
+    const payload = { key, value: store.data[key] };
+    if (win && !win.isDestroyed() && e.sender !== win.webContents) win.webContents.send('data', payload);
+    if (gadgets) gadgets.broadcast('data', payload);
     return true;
   });
   ipcMain.on('mouse:ignore', (_e, ignore) => { if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(!!ignore, { forward: true }); });
@@ -639,8 +653,8 @@ function ipc() {
     const r = await dialog.showSaveDialog(win, { title: 'Guardar copia de seguridad de SurfBar', defaultPath: path.join(app.getPath('documents'), `SurfBar-respaldo-${todayKey()}.json`), filters: [{ name: 'SurfBar', extensions: ['json'] }] });
     holdFocus = false;
     if (r.canceled || !r.filePath) return null;
-    const { events, notes, todos, snippets, usage } = store.data;
-    fs.writeFileSync(r.filePath, JSON.stringify({ app: 'SurfBar', version: app.getVersion(), exported: new Date().toISOString(), settings: store.settings, data: { events, notes, todos, snippets, usage } }, null, 1));
+    const { events, notes, todos, snippets, usage, gadgets: gl } = store.data;
+    fs.writeFileSync(r.filePath, JSON.stringify({ app: 'SurfBar', version: app.getVersion(), exported: new Date().toISOString(), settings: store.settings, data: { events, notes, todos, snippets, usage, gadgets: gl } }, null, 1));
     return r.filePath;
   });
   h('data:import', async () => {
@@ -649,12 +663,12 @@ function ipc() {
     const j = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
     if (!j || j.app !== 'SurfBar' || typeof j.settings !== 'object') throw new Error('Ese archivo no es una copia de SurfBar');
     const s = store.replaceAll(j.settings, j.data);
-    applyTaskbar(); registerHotkey(); send('settings', s);
+    applyTaskbar(); registerHotkey(); send('settings', s); gadgets.sync();
     return { settings: s, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, snippets: store.data.snippets } };
   });
   h('data:resetAll', async () => {
     const s = store.resetAll();
-    store.data.events = []; store.data.todos = []; store.data.notes = ''; store.data.snippets = []; store.data.usage = {}; store.saveData(true);
+    store.data.events = []; store.data.todos = []; store.data.notes = ''; store.data.snippets = []; store.data.usage = {}; gadgets.clear(); store.saveData(true);
     await applyTaskbar(); registerHotkey(); send('settings', s);
     return s;
   });
@@ -723,6 +737,18 @@ function ipc() {
       { label: 'Salir de SurfBar', click: () => app.quit() },
     ]).popup({ window: win, callback: () => setTimeout(() => resolve(null), 50) });
   }));
+  // desktop gadgets (1.5)
+  h('gadgets:list', () => gadgets.list());
+  h('gadget:add', (type, opts) => gadgets.add(String(type), opts));
+  h('gadget:remove', (id) => gadgets.remove(String(id)));
+  h('gadget:clear', () => { gadgets.clear(); return true; });
+  h('gadget:get', (id) => gadgets.record(String(id)));
+  h('gadget:set', (id, patch) => gadgets.setOpts(String(id), patch));
+  h('gadget:resize', (id, size) => { if (['s', 'm', 'l'].includes(size)) gadgets.resize(String(id), size); return true; });
+  h('gadget:menu', async (id, extra) => { const r = await gadgets.menu(String(id), extra); if (r === 'settings') { openPanel('settings', { tab: 'gadgets' }); return null; } return r; });
+  h('gadget:pickFolder', (id) => gadgets.pickFolder(String(id)));
+  h('gadget:photo', (folder, index, width) => gadgets.photoAt(typeof folder === 'string' ? folder : '', +index || 0, Math.max(120, Math.min(1600, +width || 600))));
+  h('gadget:openPanel', (name) => { if (typeof name === 'string' && /^[a-z]{2,20}$/.test(name)) openPanel(name); return true; });
   h('app:hide', () => { manualHidden = true; win.hide(); setTimeout(() => { manualHidden = false; }, 1000 * 60 * 60); return true; });
   ipcMain.on('renderer:ready', () => { rendererReady = true; });
   ipcMain.on('renderer:error', (_e, msg) => { rendererErrors.push(String(msg).slice(0, 500)); });
@@ -890,6 +916,15 @@ async function selfTest(outFile) {
     try { await applyWallpaper(); const ok = !!(wallWin && !wallWin.isDestroyed()); return ok ? 'attached behind the icons' : 'not available in this session'; }
     finally { store.setSettings({ wallpaper: { ...store.settings.wallpaper, enabled: false } }); await applyWallpaper(); }
   });
+  await step('gadgets', async () => {
+    const g = gadgets.add('clock');
+    const t0 = Date.now();
+    while (Date.now() - t0 < 10000 && !rendererErrors.length) { const r = gadgets.record(g.id); if (r) break; await new Promise((r) => setTimeout(r, 200)); }
+    await new Promise((r) => setTimeout(r, 1500));
+    const n = gadgets.count(); gadgets.remove(g.id);
+    if (rendererErrors.length) throw new Error(rendererErrors.join(' | '));
+    return { opened: n };
+  });
   await step('update.swap', async () => {
     if (!isWin) return 'n/a';
     // runs the real quick-update swap script against a throwaway folder
@@ -924,7 +959,7 @@ async function selfTest(outFile) {
     if (rendererErrors.length) throw new Error(rendererErrors.join(' | '));
     return img.getSize();
   });
-  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'taskbar.pins', 'winkey', 'update.swap', 'taskbar.hide', 'clean.scan', 'desk.plan', 'procs.top'];
+  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'gadgets', 'taskbar.pins', 'winkey', 'update.swap', 'taskbar.hide', 'clean.scan', 'desk.plan', 'procs.top'];
   report.ok = critical.every((k) => report.steps[k] && report.steps[k].ok);
   fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
   quitting = true;
@@ -949,9 +984,12 @@ async function boot() {
 
   ipc();
   createWindow();
+  gadgets = createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store, isWin, onChange: () => rebuildTray() });
+  gadgets.setSettingsHandler((patch) => updateSettings(patch));
   if (selfTestOut) { selfTest(selfTestOut); return; }
 
   rebuildTray = createTray();
+  setTimeout(() => gadgets.sync(), 1500);
   registerHotkey();
   applyLoginItem();
   platform.onEvent((ev) => { if (ev === 'winkey') onWinKey(); });

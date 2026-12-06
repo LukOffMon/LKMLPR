@@ -22,7 +22,7 @@
     dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
     city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
     autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,
-    winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true }, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
+    winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true }, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
   };
   try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
   if (params.has('reset')) store.settings = { ...defaults };
@@ -114,6 +114,19 @@
       async usb() { return [{ letter: 'E:', label: 'KINGSTON', size: 32e9, free: 12e9 }]; },
       async eject() { return true; },
     },
+    gadgets: (() => {
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem('surfbar-demo-gadgets') || '[]'); } catch { list = []; }
+      const save = () => { try { localStorage.setItem('surfbar-demo-gadgets', JSON.stringify(list)); } catch { /* private mode */ } };
+      return {
+        async list() { return list.slice(); },
+        async add(type, opts) { const g = { id: Math.random().toString(36).slice(2, 10), type, x: 0, y: 0, size: 'm', top: false, opts: opts || {} }; list.push(g); save(); return g; },
+        async remove(id) { list = list.filter((g) => g.id !== id); save(); return true; },
+        async clear() { list = []; save(); return true; },
+        async resize(id, size) { const g = list.find((x) => x.id === id); if (g) { g.size = size; save(); } return true; },
+      };
+    })(),
+    onData: on('data'),
     desk: { async plan() { return { moves: Array(14).fill(0), groups: { 'Imágenes': 6, Documentos: 3, PDF: 2, Instaladores: 2, Otros: 1 } }; }, async organize() { return 14; }, async undo() { return 14; }, async canUndo() { return 0; } },
     onGlass(cb) { setTimeout(() => cb({ url: null, screenW: innerWidth, screenH: innerHeight, offsetX: 0, offsetY: 0 }), 300); },
     async menuWidget() { return null; }, async usageBump() { return 1; }, async usageGet() { return { 'Visual Studio Code': 9, Navegador: 7, Música: 5, Chat: 3 }; }, async snippetsSet() { return true; }, onPinnedActivate() {},

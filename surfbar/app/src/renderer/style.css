@@ -551,3 +551,17 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
 }
+
+/* ------------------------------------------------------------------ 1.5 accessibility */
+.panel, .toast { font-size: calc(13px * var(--ts, 1)); }
+.panel .srow .t, .panel .row .t, .panel input, .panel textarea { font-size: calc(1em * var(--ts, 1)); }
+body.contrast { --line: rgba(255, 255, 255, .55); --muted: #cfd6e4; --faint: rgba(255, 255, 255, .12); --op: 1; }
+body.contrast.theme-light { --line: rgba(0, 0, 0, .65); --muted: #262c38; --faint: rgba(0, 0, 0, .1); }
+body.contrast .panel { background: rgb(var(--panel)); border-width: 2px; }
+body.contrast #dock { border-width: 2px; }
+body.contrast :focus-visible { outline: 3px solid var(--accent) !important; outline-offset: 2px; }
+:focus-visible { outline: 2px solid rgba(var(--accent-rgb), .8); outline-offset: 2px; }
+.panel kbd.kbd { font-family: inherit; white-space: nowrap; }
+.segctl.sz { flex: none; }
+.segctl.sz button { min-width: 26px; }
+@media (forced-colors: active) { #dock, .panel, .toast { border: 1px solid CanvasText; } }

@@ -478,6 +478,76 @@
     separator: { label: 'Separador', desc: 'Una línea fina entre widgets', words: ['separator', 'separador', 'linea'] },
   };
 
+  // ---------- desktop gadgets (1.5): small windows that live on the desktop ----------
+  // w/h are the medium size in DIP; "multi" gadgets can be added more than once (one note per idea).
+  const GADGETS = {
+    clock: { label: 'Reloj analógico', desc: 'Manecillas, fecha y segundero', w: 200, h: 224, words: ['reloj analogico', 'analog clock', 'reloj de manecillas', 'reloj'] },
+    bigclock: { label: 'Reloj grande', desc: 'Hora y fecha en grande', w: 330, h: 150, words: ['reloj grande', 'big clock', 'reloj digital', 'hora grande'] },
+    calendar: { label: 'Calendario', desc: 'El mes, con puntos en los días con eventos', w: 280, h: 300, words: ['calendario', 'calendar', 'mes', 'agenda'] },
+    weather: { label: 'Clima', desc: 'Ahora, próximas horas y 5 días', w: 300, h: 260, words: ['clima', 'weather', 'pronostico', 'tiempo'] },
+    system: { label: 'Monitor del sistema', desc: 'CPU, memoria y disco en vivo', w: 290, h: 196, words: ['monitor', 'sistema', 'system', 'cpu', 'ram', 'rendimiento'] },
+    network: { label: 'Red', desc: 'Bajada y subida con gráfica', w: 270, h: 150, words: ['red', 'network', 'internet', 'velocidad'] },
+    note: { label: 'Nota adhesiva', desc: 'Una nota de color en tu escritorio', w: 240, h: 240, multi: true, words: ['nota', 'note', 'nota adhesiva', 'sticky', 'post it', 'postit'] },
+    todo: { label: 'Tareas', desc: 'Tu lista de pendientes, la misma del dock', w: 280, h: 320, words: ['tareas', 'todo', 'pendientes', 'tasks'] },
+    pomodoro: { label: 'Pomodoro', desc: 'Enfoque de 25 min y pausa de 5', w: 220, h: 250, words: ['pomodoro', 'enfoque', 'focus'] },
+    countdown: { label: 'Cuenta regresiva', desc: 'Días para tu fecha importante', w: 250, h: 160, multi: true, words: ['cuenta regresiva', 'countdown', 'dias para', 'faltan'] },
+    worldclock: { label: 'Relojes del mundo', desc: 'La hora en tres ciudades', w: 280, h: 214, words: ['relojes del mundo', 'reloj mundial', 'world clock', 'zonas horarias'] },
+    quote: { label: 'Frase del día', desc: 'Una frase distinta cada día', w: 310, h: 150, words: ['frase', 'frase del dia', 'quote', 'cita'] },
+    photo: { label: 'Marco de fotos', desc: 'Las fotos de una carpeta, una tras otra', w: 300, h: 220, multi: true, words: ['fotos', 'marco', 'marco de fotos', 'photo', 'photos', 'imagenes'] },
+    disks: { label: 'Discos', desc: 'Espacio libre de cada unidad', w: 270, h: 180, words: ['discos', 'disco', 'disks', 'almacenamiento', 'espacio'] },
+    progress: { label: 'Progreso', desc: 'Cuánto va del día, semana, mes y año', w: 320, h: 150, words: ['progreso', 'progress', 'progreso del ano', 'progreso del dia'] },
+    moon: { label: 'Luna y sol', desc: 'Fase lunar, amanecer y atardecer', w: 250, h: 170, words: ['luna', 'moon', 'sol', 'amanecer', 'atardecer'] },
+    media: { label: 'Reproductor', desc: 'Controla la música que suena', w: 310, h: 130, words: ['reproductor', 'musica', 'media', 'player', 'spotify'] },
+    calc: { label: 'Calculadora', desc: 'Cuentas rápidas con historial', w: 240, h: 300, words: ['calculadora', 'calculator', 'calc', 'cuentas'] },
+    habits: { label: 'Hábitos', desc: 'Marca tus hábitos de cada día', w: 310, h: 240, words: ['habitos', 'habits', 'rutina', 'racha'] },
+    stopwatch: { label: 'Cronómetro', desc: 'Mide tiempo y marca vueltas', w: 230, h: 210, words: ['cronometro', 'stopwatch', 'vueltas'] },
+    battery: { label: 'Batería', desc: 'Carga y tiempo restante', w: 230, h: 140, words: ['bateria', 'battery', 'pila', 'carga'] },
+    screentime: { label: 'Tiempo en pantalla', desc: 'Hoy, hora por hora', w: 310, h: 170, words: ['tiempo en pantalla', 'screen time', 'uso de hoy'] },
+    water: { label: 'Agua', desc: 'Vasos de agua de hoy', w: 240, h: 150, words: ['agua', 'water', 'hidratacion', 'vasos'] },
+    launcher: { label: 'Accesos', desc: 'Tus apps ancladas en una cuadrícula', w: 280, h: 200, words: ['accesos', 'lanzador', 'launcher', 'apps', 'atajos'] },
+  };
+  const QUOTES = [['La simplicidad es la máxima sofisticación.', 'Leonardo da Vinci'], ['Hecho es mejor que perfecto.', 'Anónimo'], ['No cuentes los días, haz que los días cuenten.', 'Muhammad Ali'], ['El secreto para avanzar es empezar.', 'Mark Twain'], ['La mejor forma de predecir el futuro es crearlo.', 'Peter Drucker'], ['Lo que no se mide no se puede mejorar.', 'Peter Drucker'], ['Un viaje de mil millas comienza con un paso.', 'Lao Tsé'], ['Haz hoy lo que otros no quieren, mañana vivirás como otros no pueden.', 'Jerry Rice'], ['La disciplina es el puente entre metas y logros.', 'Jim Rohn'], ['Si puedes soñarlo, puedes hacerlo.', 'Walt Disney'], ['La creatividad es la inteligencia divirtiéndose.', 'Albert Einstein'], ['Cae siete veces, levántate ocho.', 'Proverbio japonés'], ['El tiempo es lo más valioso que puedes gastar.', 'Theophrastus'], ['La suerte es lo que sucede cuando la preparación se encuentra con la oportunidad.', 'Séneca'], ['Menos, pero mejor.', 'Dieter Rams'], ['Sé el cambio que quieres ver en el mundo.', 'Gandhi'], ['El éxito es la suma de pequeños esfuerzos repetidos día tras día.', 'Robert Collier'], ['Todo parece imposible hasta que se hace.', 'Nelson Mandela'], ['Enfócate en el progreso, no en la perfección.', 'Anónimo'], ['Las olas no se detienen, pero puedes aprender a surfear.', 'Jon Kabat-Zinn'], ['Lo que haces cada día importa más que lo que haces de vez en cuando.', 'Gretchen Rubin'], ['No esperes. El momento nunca será el justo.', 'Napoleon Hill'], ['La calma es un superpoder.', 'Anónimo'], ['Primero haz lo necesario, luego lo posible, y de pronto harás lo imposible.', 'Francisco de Asís'], ['Quien tiene un porqué para vivir puede soportar casi cualquier cómo.', 'Friedrich Nietzsche'], ['La paciencia es amarga, pero su fruto es dulce.', 'Jean-Jacques Rousseau'], ['El mejor momento para plantar un árbol fue hace 20 años; el segundo mejor es ahora.', 'Proverbio chino'], ['Haz una cosa a la vez, y hazla bien.', 'Anónimo'], ['Descansar también es avanzar.', 'Anónimo'], ['La curiosidad es la mecha en la vela del aprendizaje.', 'William Arthur Ward']];
+  const GADGET_SCALE = { s: 0.8, m: 1, l: 1.3 };
+  function gadgetSize(type, size) {
+    const g = GADGETS[type]; if (!g) return null;
+    const k = GADGET_SCALE[size] || 1;
+    return { w: Math.round(g.w * k), h: Math.round(g.h * k) };
+  }
+  // Snap a dropped gadget to a grid and keep it fully inside the work area.
+  function placeGadget(rect, area, grid) {
+    let { x, y } = rect;
+    if (grid > 1) { x = area.x + Math.round((x - area.x) / grid) * grid; y = area.y + Math.round((y - area.y) / grid) * grid; }
+    x = clamp(x, area.x, area.x + Math.max(0, area.width - rect.width));
+    y = clamp(y, area.y, area.y + Math.max(0, area.height - rect.height));
+    return { x, y, width: rect.width, height: rect.height };
+  }
+  // First free spot for a new gadget: columns from the right edge, top to bottom, no overlap.
+  function freeSpot(size, taken, area, gap = 16) {
+    const hit = (r) => taken.some((t) => r.x < t.x + t.width + gap && r.x + r.width + gap > t.x && r.y < t.y + t.height + gap && r.y + r.height + gap > t.y);
+    for (let x = area.x + area.width - size.w - 24; x >= area.x; x -= 32) {
+      for (let y = area.y + 24; y + size.h <= area.y + area.height; y += 32) {
+        const r = { x, y, width: size.w, height: size.h };
+        if (!hit(r)) return { x, y };
+      }
+    }
+    return { x: area.x + area.width - size.w - 24, y: area.y + 24 };
+  }
+  // Habit streak: consecutive days done, ending today (or yesterday if today is not marked yet).
+  function streak(days, today) {
+    const set = new Set(days || []);
+    const d = new Date(today + 'T12:00:00');
+    if (!set.has(ymd(d))) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (set.has(ymd(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  // Moon phase (0 new … 0.5 full) from a known new moon.
+  function moonAge(date) {
+    const syn = 29.530588853;
+    const days = (date.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000;
+    return ((days % syn) + syn) % syn / syn;
+  }
+
   function matchWord(text, dict) {
     const t = norm(text);
     let best = null, bs = 0;
@@ -925,6 +995,108 @@
     if (/^(expulsar|expulsar usb|sacar usb|eject|quitar usb|expulsar memoria)$/.test(q)) push({ key: 'panel:usb', type: 'panel', panel: 'usb', icon: 'usb', title: 'Expulsar una memoria USB', sub: 'Quitar hardware de forma segura', primary: 'Abrir' });
     if (/^(actualizar|actualizar surfbar|actualiza surfbar|update|update surfbar|buscar actualizaciones|nueva version|actualizacion de surfbar|hay actualizaciones)$/.test(q)) push({ key: 'panel:update', type: 'panel', panel: 'update', icon: 'import', title: 'Actualizar SurfBar', sub: 'Busca, descarga e instala la versión nueva', primary: 'Abrir' });
     if (/^(ayuda|help|que puedes hacer|comandos|commands|funciones|que sabes hacer|\?)$/.test(q)) push({ key: 'help', type: 'panel', panel: 'help', icon: 'spark', title: 'Todo lo que puedes pedirle a SurfBar', sub: 'Más de 100 comandos con ejemplos', primary: 'Ver' });
+    moreCommands(raw, q, push, ans, now);
+  }
+
+  // ---------- 1.5: desktop gadgets + more answers ----------
+  const ROMAN = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+  function toRoman(n) { if (!(n >= 1 && n <= 3999) || n % 1) return null; let s = ''; for (const [v, r] of ROMAN) while (n >= v) { s += r; n -= v; } return s; }
+  function fromRoman(s) {
+    const t = String(s).toUpperCase(); if (!/^[MDCLXVI]+$/.test(t)) return null;
+    let n = 0, i = 0; for (const [v, r] of ROMAN) while (t.startsWith(r, i)) { n += v; i += r.length; }
+    return i === t.length && toRoman(n) === t ? n : null;
+  }
+  function factorize(n) { const f = []; let x = n; for (let p = 2; p * p <= x; p++) while (x % p === 0) { f.push(p); x /= p; } if (x > 1) f.push(x); return f; }
+  const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a; };
+  const numList = (s) => (String(s).match(/-?\d+(?:[.,]\d+)?/g) || []).map((x) => parseFloat(x.replace(',', '.')));
+  const LOREM = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.';
+  const toMin = (h, m) => (+h) * 60 + (+m || 0);
+  const fmtHM = (min) => { const s = min < 0 ? '−' : ''; min = Math.abs(min); return `${s}${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`; };
+
+  function moreCommands(raw, q, push, ans, now) {
+    let m;
+    // gadgets: "gadget reloj", "agrega una nota al escritorio", "gadgets", "oculta los gadgets"
+    if (/^(gadgets|gadgets de escritorio|mis gadgets|widgets de escritorio|desktop gadgets)$/.test(q)) push({ key: 'panel:gadgets', type: 'openSettings', section: 'gadgets', icon: 'widget', title: 'Gadgets de escritorio', sub: 'Relojes, notas, clima, monitor y más sobre tu escritorio', primary: 'Abrir' });
+    if (/^(oculta|ocultar|esconde|esconder|hide)\s+(los\s+)?gadgets$/.test(q)) push({ key: 'gadgets:hide', type: 'gadgets', visible: false, icon: 'widget', title: 'Ocultar los gadgets del escritorio', sub: 'Ctrl+Alt+G los vuelve a mostrar', primary: 'Ocultar', done: 'Gadgets ocultos' });
+    if (/^(muestra|mostrar|ensena|show)\s+(los\s+)?gadgets$/.test(q)) push({ key: 'gadgets:show', type: 'gadgets', visible: true, icon: 'widget', title: 'Mostrar los gadgets del escritorio', sub: 'Gadgets de escritorio', primary: 'Mostrar', done: 'Gadgets visibles' });
+    if (/^(quita|quitar|borra|borrar|elimina|eliminar|remove)\s+(todos\s+)?(los\s+)?gadgets$/.test(q)) push({ key: 'gadgets:clear', type: 'gadgets', clear: true, icon: 'trash', title: 'Quitar todos los gadgets del escritorio', sub: 'Se pueden volver a agregar desde Ajustes', primary: 'Quitar', done: 'Gadgets quitados' });
+    if ((m = q.match(/^(?:gadget|agrega(?:r)?(?:\s+(?:un|una|el|la))?\s+gadget(?:\s+de)?)\s+(.+?)(?:\s+(?:en|al)\s+(?:el\s+)?escritorio)?$/)) || (m = q.match(/^(?:agrega(?:r)?|pon(?:er)?|anade|anadir)\s+(?:(?:un|una|el|la)\s+)?(.+?)\s+(?:en|al)\s+(?:el\s+)?escritorio$/))) {
+      const gm = matchWord(m[1].replace(/^(de|del|un|una)\s+/, ''), GADGETS);
+      if (gm && gm.score >= 0.6) push({ key: 'gadget:' + gm.key, type: 'gadget', gadget: gm.key, icon: 'widget', title: `Poner ${GADGETS[gm.key].label} en el escritorio`, sub: `Gadget · ${GADGETS[gm.key].desc}`, primary: 'Poner', done: `${GADGETS[gm.key].label} en el escritorio` });
+    }
+    if ((m = raw.match(/^\s*(?:post[- ]?it|nota adhesiva|sticky)[:\s]+(.{1,500})$/i))) push({ key: 'gadget:note:text', type: 'gadget', gadget: 'note', opts: { text: m[1].trim() }, icon: 'note', title: `Pegar en el escritorio: «${m[1].trim().slice(0, 40)}»`, sub: 'Gadget · nota adhesiva', primary: 'Pegar', done: 'Nota en el escritorio' });
+    // number bases: "255 a hex", "0xff a decimal", "binario 10", "1010 binario a decimal"
+    if ((m = q.match(/^(\d+)\s+(?:a|en|to|in)\s+(hex|hexadecimal|binario|binary|bin|octal|oct)$/)) || (m = q.match(/^(hex|hexadecimal|binario|binary|bin|octal|oct)\s+(?:de\s+)?(\d+)$/))) {
+      const n = /^\d+$/.test(m[1]) ? +m[1] : +m[2], base = /^\d+$/.test(m[1]) ? m[2] : m[1];
+      const b = /^h/.test(base) ? 16 : /^b/.test(base) ? 2 : 8;
+      if (Number.isSafeInteger(n)) { const s = n.toString(b).toUpperCase(); ans((b === 16 ? '0x' : b === 2 ? '0b' : '0o') + s, `${n} en base ${b}`, 'calc', s); }
+    }
+    if ((m = q.match(/^0x([0-9a-f]+)(?:\s+(?:a|en|to)\s+(?:decimal|dec))?$/)) || (m = q.match(/^([0-9a-f]+)\s+hex(?:adecimal)?\s+(?:a|en|to)\s+(?:decimal|dec)$/))) ans(parseInt(m[1], 16), `0x${m[1].toUpperCase()} en decimal`, 'calc');
+    if ((m = q.match(/^0b([01]+)(?:\s+(?:a|en|to)\s+(?:decimal|dec))?$/)) || (m = q.match(/^([01]+)\s+(?:binario|binary|bin)\s+(?:a|en|to)\s+(?:decimal|dec)$/))) ans(parseInt(m[1], 2), `${m[1]} en binario = decimal`, 'calc');
+    // roman numerals
+    if ((m = q.match(/^(\d{1,4})\s+(?:a|en|to)\s+romano(?:s)?$/)) || (m = q.match(/^(?:romano|roman)\s+(\d{1,4})$/))) { const r = toRoman(+m[1]); if (r) ans(r, `${m[1]} en números romanos`, 'spark'); }
+    if ((m = raw.match(/^\s*([MDCLXVI]{2,})\s*$/)) || (m = raw.match(/^\s*(?:romano|roman)\s+([MDCLXVImdclxvi]+)\s*$/i)) || (m = raw.match(/^\s*([MDCLXVImdclxvi]+)\s+(?:a|en|to)\s+(?:numero|number|decimal|arabigo)s?\s*$/i))) { const n = fromRoman(m[1]); if (n) ans(n, `${m[1].toUpperCase()} en números arábigos`, 'spark'); }
+    // primes / factors / gcd / lcm
+    if ((m = q.match(/^(?:es primo|is prime|primo)\s+(\d{1,15})$/)) || (m = q.match(/^(\d{1,15})\s+(?:es primo|is prime)$/))) { const n = +m[1]; const f = factorize(n); ans(n > 1 && f.length === 1 ? 'Sí, es primo' : 'No es primo', n > 1 ? `${n} = ${f.join(' × ')}` : `${n} no es primo`, 'calc', f.join(' × ')); }
+    if ((m = q.match(/^(?:factoriza|factorizar|factores de|factores primos de|factor)\s+(\d{2,15})$/))) ans(factorize(+m[1]).join(' × '), `Factores primos de ${m[1]}`, 'calc');
+    if ((m = q.match(/^(?:mcd|gcd|maximo comun divisor(?: de)?)\s+(.+)$/))) { const l = numList(m[1]).map(Math.round); if (l.length >= 2) ans(l.reduce(gcd), `Máximo común divisor de ${l.join(', ')}`, 'calc'); }
+    if ((m = q.match(/^(?:mcm|lcm|minimo comun multiplo(?: de)?)\s+(.+)$/))) { const l = numList(m[1]).map(Math.round).filter((x) => x); if (l.length >= 2) ans(l.reduce((a, b) => Math.abs(a * b) / gcd(a, b)), `Mínimo común múltiplo de ${l.join(', ')}`, 'calc'); }
+    // statistics: "promedio 4 8 15", "suma 3, 4, 5", "mediana ..."
+    if ((m = q.match(/^(promedio|media|average|avg|suma|sum|mediana|median|maximo|max|minimo|min)\s+(?:de\s+)?(.+)$/))) {
+      const l = numList(m[2]);
+      if (l.length >= 2) {
+        const k = m[1], sum = l.reduce((a, b) => a + b, 0), s = l.slice().sort((a, b) => a - b);
+        const med = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+        const [v, label] = /^(suma|sum)$/.test(k) ? [sum, 'Suma'] : /^(mediana|median)$/.test(k) ? [med, 'Mediana'] : /^(maximo|max)$/.test(k) ? [s[s.length - 1], 'Máximo'] : /^(minimo|min)$/.test(k) ? [s[0], 'Mínimo'] : [sum / l.length, 'Promedio'];
+        ans(fmtNum(v, 4), `${label} de ${l.length} números · suma ${fmtNum(sum, 4)} · promedio ${fmtNum(sum / l.length, 4)}`, 'calc', v);
+      }
+    }
+    // health: "imc 70 1.75", "imc 70kg 175cm"
+    if ((m = q.match(/^(?:imc|bmi|indice de masa corporal)\s+(\d+(?:[.,]\d+)?)\s*(?:kg)?\s+(\d+(?:[.,]\d+)?)\s*(m|cm)?$/))) {
+      const kg = +m[1].replace(',', '.'); let h = +m[2].replace(',', '.'); if (m[3] === 'cm' || h > 3) h /= 100;
+      if (kg > 0 && h > 0.5) { const v = kg / (h * h); const cat = v < 18.5 ? 'bajo peso' : v < 25 ? 'peso saludable' : v < 30 ? 'sobrepeso' : 'obesidad'; ans(fmtNum(v, 1), `IMC con ${fmtNum(kg)} kg y ${fmtNum(h, 2)} m · ${cat} (referencia OMS)`, 'spark'); }
+    }
+    // loans: "prestamo 100000 12% 24 meses" -> monthly payment
+    if ((m = q.match(/^(?:prestamo|credito|loan|mensualidad|hipoteca)\s+\$?(\d+(?:[.,]\d+)?)\s+(?:al\s+)?(\d+(?:[.,]\d+)?)\s*%(?:\s+anual)?\s+(?:a\s+)?(\d+)\s*(meses|months|anos|years)?$/))) {
+      const P = +m[1].replace(',', '.'), r = +m[2].replace(',', '.') / 100 / 12, n = +m[3] * (/^(anos|years)$/.test(m[4] || '') ? 12 : 1);
+      if (n > 0) { const pay = r ? (P * r) / (1 - Math.pow(1 + r, -n)) : P / n; ans(`$${fmtNum(pay, 2)} al mes`, `${n} pagos · total $${fmtNum(pay * n, 2)} · intereses $${fmtNum(pay * n - P, 2)}`, 'money', pay.toFixed(2)); }
+    }
+    if ((m = q.match(/^(?:interes compuesto|compound interest|inversion|invertir)\s+\$?(\d+(?:[.,]\d+)?)\s+(?:al\s+)?(\d+(?:[.,]\d+)?)\s*%(?:\s+anual)?\s+(?:a|por|durante)?\s*(\d+)\s*(anos|years)?$/))) {
+      const P = +m[1].replace(',', '.'), r = +m[2].replace(',', '.') / 100, n = +m[3];
+      const v = P * Math.pow(1 + r, n); ans(`$${fmtNum(v, 2)}`, `$${fmtNum(P, 2)} al ${fmtNum(r * 100)}% durante ${n} años · ganas $${fmtNum(v - P, 2)}`, 'money', v.toFixed(2));
+    }
+    // time math: "3:45 + 1:30", "de 9:00 a 17:30", "9am a 5pm"
+    if ((m = q.match(/^(\d{1,3}):(\d{2})\s*([+-])\s*(\d{1,3}):(\d{2})$/))) { const v = toMin(m[1], m[2]) + (m[3] === '+' ? 1 : -1) * toMin(m[4], m[5]); ans(fmtHM(v), `${m[1]}:${m[2]} ${m[3]} ${m[4]}:${m[5]} (horas:minutos)`, 'clock'); }
+    if ((m = q.match(/^(?:de\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+(?:a|to|hasta)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/)) && (m[2] || m[3] || m[5] || m[6])) {
+      const h24 = (h, ap) => (ap === 'pm' && +h < 12 ? +h + 12 : ap === 'am' && +h === 12 ? 0 : +h);
+      let a = toMin(h24(m[1], m[3]), m[2]), b = toMin(h24(m[4], m[6] || m[3]), m[5]);
+      if (b < a) b += 24 * 60;
+      const d = b - a; ans(`${Math.floor(d / 60)} h ${d % 60} min`, `De ${m[1]}${m[2] ? ':' + m[2] : ''}${m[3] || ''} a ${m[4]}${m[5] ? ':' + m[5] : ''}${m[6] || ''} · ${fmtNum(d / 60, 2)} horas`, 'clock', fmtNum(d / 60, 2));
+    }
+    // days between two dates: "dias entre 1/3 y 15/4"
+    if ((m = q.match(/^(?:dias entre|days between)\s+(.+?)\s+(?:y|and|a)\s+(.+)$/))) {
+      const a = parseDate(m[1], new Date(1900, 0, 1)), b = parseDate(m[2], new Date(1900, 0, 1));
+      if (a && b) { const n = Math.abs(dayDiff(b, a)); ans(`${n} ${n === 1 ? 'día' : 'días'}`, `${fmtLong(a)} → ${fmtLong(b)} · ${fmtNum(n / 7, 1)} semanas`, 'calendar', n); }
+    }
+    // unix time
+    if (/^(timestamp|unix|unix time|marca de tiempo|epoch)$/.test(q)) { const s = Math.floor(now.getTime() / 1000); ans(s, 'Segundos desde 1970 (hora Unix) · Enter para copiar', 'clock'); }
+    if ((m = q.match(/^(?:timestamp|unix)?\s*(\d{10}|\d{13})$/)) && /^(timestamp|unix)/.test(q)) { const n = +m[1]; const d = new Date(m[1].length === 13 ? n : n * 1000); ans(cap(fmtLong(d)) + ' ' + d.toTimeString().slice(0, 5), `Hora Unix ${m[1]}`, 'clock'); }
+    // text tools
+    if ((m = q.match(/^(?:lorem|lorem ipsum|texto de relleno)(?:\s+(\d+))?$/))) { const n = Math.min(200, +(m[1] || 30)); const w = LOREM.split(' '); const t = Array.from({ length: n }, (_, i) => w[i % w.length]).join(' ').replace(/[,.]$/, '') + '.'; ans(t.length > 90 ? t.slice(0, 90) + '…' : t, `${n} palabras de texto de relleno · Enter para copiar`, 'note', t); }
+    if ((m = raw.match(/^\s*(?:al reves|al revés|invierte|invertir|reverse)\s+(.+)$/i))) ans([...m[1]].reverse().join(''), 'Texto al revés', 'spark');
+    if ((m = raw.match(/^\s*(?:titulo|título|title case|capitaliza|capitalizar)\s+(.+)$/i))) ans(m[1].toLowerCase().replace(/(^|\s)(\p{L})/gu, (x, s, c) => s + c.toUpperCase()), 'Cada palabra con mayúscula', 'spark');
+    if ((m = raw.match(/^\s*(?:slug|url amigable)\s+(.+)$/i))) ans(norm(m[1]).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), 'Texto para una URL', 'spark');
+    if ((m = raw.match(/^\s*(?:elige|escoge|decide|pick|choose)(?:\s+entre)?\s*[:]?\s+(.+)$/i))) {
+      const opts = m[1].split(/\s*(?:,|\bo\b|\bor\b|\by\b|\/)\s*/i).map((x) => x.trim()).filter(Boolean);
+      if (opts.length >= 2) ans(opts[rnd(opts.length)], `Elegido al azar entre ${opts.length} opciones · escribe de nuevo para otra`, 'spark');
+    }
+    if ((m = raw.match(/^\s*(?:tiempo de lectura|reading time)\s*[:]?\s+(.+)$/i))) { const w = m[1].trim().split(/\s+/).length; const min = Math.max(1, Math.round(w / 220)); ans(`${min} min`, `${w} palabras a 220 por minuto`, 'note', min); }
+    // accessibility shortcuts
+    if (/^(texto mas grande|letra mas grande|agrandar texto|bigger text|zoom in)$/.test(q)) push({ key: 'a11y:text+', type: 'textScale', step: 10, icon: 'spark', title: 'Texto más grande en SurfBar', sub: 'Accesibilidad', primary: 'Aplicar', done: 'Texto más grande' });
+    if (/^(texto mas pequeno|letra mas chica|letra mas pequena|smaller text|zoom out)$/.test(q)) push({ key: 'a11y:text-', type: 'textScale', step: -10, icon: 'spark', title: 'Texto más pequeño en SurfBar', sub: 'Accesibilidad', primary: 'Aplicar', done: 'Texto más pequeño' });
+    if (/^(alto contraste|high contrast|contraste alto|mas contraste)$/.test(q)) push({ key: 'a11y:contrast', type: 'setting', setting: 'highContrast', value: true, icon: 'spark', title: 'Activar alto contraste', sub: 'Accesibilidad · bordes y textos más marcados', primary: 'Activar', done: 'Alto contraste activado' });
+    if (/^(quitar alto contraste|contraste normal|sin alto contraste)$/.test(q)) push({ key: 'a11y:contrast:off', type: 'setting', setting: 'highContrast', value: false, icon: 'spark', title: 'Quitar alto contraste', sub: 'Accesibilidad', primary: 'Aplicar', done: 'Contraste normal' });
+    if (/^(atajos|atajos de teclado|shortcuts|keyboard shortcuts|teclas)$/.test(q)) push({ key: 'panel:keys', type: 'panel', panel: 'keys', icon: 'spark', title: 'Atajos de teclado de SurfBar', sub: 'Todas las combinaciones en una tarjeta', primary: 'Ver' });
   }
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -934,6 +1106,6 @@
   return {
     norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    SETTINGS, TOGGLES, WIDGETS, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
+    SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });

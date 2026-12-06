@@ -2,6 +2,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { GADGETS } = require('./renderer/core.js');
 
 const DEFAULTS = Object.freeze({
   accent: '#3d8bff',
@@ -48,6 +49,12 @@ const DEFAULTS = Object.freeze({
   shortcuts: true,
   wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true },
   glass: true,
+  gadgetsShown: true,
+  gadgetLock: false,
+  gadgetSnap: true,
+  gadgetOpacity: 94,
+  textScale: 100,
+  highContrast: false,
 });
 
 const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
@@ -66,10 +73,14 @@ function sanitize(s) {
   const wp = o.wallpaper && typeof o.wallpaper === 'object' ? o.wallpaper : {};
   o.wallpaper = { enabled: !!wp.enabled, style: ['waves', 'aurora', 'particles', 'gradient'].includes(wp.style) ? wp.style : 'waves', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false };
   o.glass = o.glass !== false;
+  o.gadgetsShown = o.gadgetsShown !== false;
+  o.gadgetSnap = o.gadgetSnap !== false;
+  o.gadgetOpacity = num(o.gadgetOpacity, 40, 100, DEFAULTS.gadgetOpacity);
+  o.textScale = num(o.textScale, 80, 150, DEFAULTS.textScale);
   o.displayId = typeof o.displayId === 'number' && isFinite(o.displayId) ? o.displayId : 0;
   o.position = ['bottom', 'top'].includes(o.position) ? o.position : 'bottom';
   o.units = o.units === 'f' ? 'f' : 'c';
-  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts']) o[k] = !!o[k];
+  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast']) o[k] = !!o[k];
   o.countdown = o.countdown && typeof o.countdown.title === 'string' ? { title: o.countdown.title.slice(0, 40), date: /^\d{4}-\d{2}-\d{2}$/.test(o.countdown.date) ? o.countdown.date : '' } : { ...DEFAULTS.countdown };
   o.fxPair = /^[A-Z]{3}-[A-Z]{3}$/.test(o.fxPair) ? o.fxPair : DEFAULTS.fxPair;
   o.waterGoal = num(o.waterGoal, 1, 20, DEFAULTS.waterGoal);
@@ -83,6 +94,23 @@ function sanitize(s) {
   o.hotkey = typeof o.hotkey === 'string' && o.hotkey.length < 40 ? o.hotkey : DEFAULTS.hotkey;
   o.searchEngine = ['google', 'bing', 'duckduckgo'].includes(o.searchEngine) ? o.searchEngine : 'google';
   return o;
+}
+
+// Desktop gadgets: [{ id, type, x, y, size, top, opts }] (positions in DIP, opts is small per-gadget state).
+function sanitizeGadgets(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [], ids = new Set();
+  for (const g of list) {
+    if (!g || typeof g !== 'object' || !GADGETS[g.type]) continue;
+    let id = typeof g.id === 'string' && /^[\w-]{1,40}$/.test(g.id) ? g.id : Math.random().toString(36).slice(2, 10);
+    while (ids.has(id)) id += 'x';
+    ids.add(id);
+    let opts = g.opts && typeof g.opts === 'object' && !Array.isArray(g.opts) ? g.opts : {};
+    try { if (JSON.stringify(opts).length > 20000) opts = {}; } catch { opts = {}; }
+    out.push({ id, type: g.type, x: typeof g.x === 'number' && isFinite(g.x) ? Math.round(g.x) : 0, y: typeof g.y === 'number' && isFinite(g.y) ? Math.round(g.y) : 0, size: ['s', 'm', 'l'].includes(g.size) ? g.size : 'm', top: !!g.top, opts });
+    if (out.length >= 40) break;
+  }
+  return out;
 }
 
 class JsonFile {
@@ -121,6 +149,7 @@ function createStore(dir) {
   d.focus = d.focus && typeof d.focus === 'object' ? d.focus : { date: '', count: 0 };
   d.usage = d.usage && typeof d.usage === 'object' && !Array.isArray(d.usage) ? d.usage : {};
   d.organizeLog = Array.isArray(d.organizeLog) ? d.organizeLog : [];
+  d.gadgets = sanitizeGadgets(d.gadgets);
   d.snippets = Array.isArray(d.snippets) ? d.snippets.filter((x) => typeof x === 'string').slice(0, 50) : [];
   return {
     get settings() { return settingsFile.data; },
@@ -141,6 +170,7 @@ function createStore(dir) {
         for (const k of ['events', 'todos', 'snippets']) if (Array.isArray(data[k])) dataFile.data[k] = data[k];
         if (typeof data.notes === 'string') dataFile.data.notes = data.notes;
         if (data.usage && typeof data.usage === 'object') dataFile.data.usage = data.usage;
+        if (Array.isArray(data.gadgets)) dataFile.data.gadgets = sanitizeGadgets(data.gadgets);
         dataFile.save(true);
       }
       return settingsFile.data;
@@ -155,4 +185,4 @@ function createStore(dir) {
   };
 }
 
-module.exports = { createStore, sanitize, DEFAULTS };
+module.exports = { createStore, sanitize, sanitizeGadgets, DEFAULTS };
