@@ -13,6 +13,8 @@ const organizer = require('./organizer');
 const { createWeb } = require('./web');
 const updater = require('./update');
 const { createGadgets } = require('./gadgets');
+const { createLiquid, SITE: LIQUID_SITE } = require('./liquid');
+const { createLiquidPlayer } = require('./liquid-player');
 let updating = false;
 
 const REPO = 'LukOffMon/LKMLPR';
@@ -25,7 +27,7 @@ const justUpdated = argv.includes('--updated');
 app.setAppUserModelId('com.lkmr.surfbar');
 if (!isWin) app.commandLine.appendSwitch('enable-transparent-visuals');
 
-let store, platform, win, tray, files, web, gadgets;
+let store, platform, win, tray, files, web, gadgets, liquid, player, liquidWin = null;
 let quitting = false;
 let awakeId = null;
 let lastTick = null, lastMedia = null;
@@ -41,7 +43,7 @@ const clipHistory = [];
 let lastClip = '';
 
 // ---------------------------------------------------------------- helpers
-const BROADCAST = new Set(['tick', 'settings', 'media']);
+const BROADCAST = new Set(['tick', 'settings', 'media', 'liquid']);
 const cleanErr = (e) => String((e && e.message) || e || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const send = (ch, payload) => {
   if (win && !win.isDestroyed()) win.webContents.send(ch, payload);
@@ -216,6 +218,7 @@ function updateSettings(patch) {
   const s = store.setSettings(patch);
   if ('hotkey' in patch) registerHotkey();
   if ('launchAtLogin' in patch) applyLoginItem();
+  if (patch.liquid === false && player) player.cmd('pause').catch(() => {});
   if ('winKey' in patch || 'winNumbers' in patch) applyWinKey();
   if ('widgets' in patch || 'trayHost' in patch) applyTrayHost();
   if ('shortcuts' in patch) registerExtraShortcuts();
@@ -517,7 +520,7 @@ const validDeviceId = (id) => typeof id === 'string' && id.length < 400 && /^[\w
 // ---------------------------------------------------------------- IPC
 function ipc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
-  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia }));
+  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia, liquid: player ? player.state() : null }));
   h('settings:set', (patch) => updateSettings(patch || {}));
   h('settings:reset', () => { const s = store.resetAppearance(); send('settings', s); applyTaskbar(); return s; });
   ipcMain.handle('data:set', async (e, key, value) => {
@@ -564,6 +567,24 @@ function ipc() {
   h('sys:volume', (v) => platform.setVolume(Math.max(0, Math.min(100, Math.round(v)))));
   h('sys:mute', (m) => platform.setMute(!!m));
   h('sys:media', (cmd) => platform.mediaCmd(cmd).then(() => setTimeout(mediaTick, 350)));
+  // Liquid: SurfBar's own music player
+  const LCMD = ['play', 'pause', 'toggle', 'next', 'prev', 'seek', 'volume', 'shuffle', 'repeat', 'mix'];
+  h('liquid:state', () => player.state());
+  h('liquid:cmd', (c, arg) => { if (!LCMD.includes(c)) throw new Error('comando de Liquid desconocido'); return player.cmd(c, arg); });
+  h('liquid:home', async () => { await liquid.ready().catch(() => null); return { ready: liquid.loaded, playlists: liquid.playlists().map((p) => ({ id: p.id, name: p.name, desc: p.desc, cover: p.cover, count: p.ids.length })), recent: player.recent().slice(0, 12) }; });
+  h('liquid:playlist', async (id) => { await liquid.ready().catch(() => null); const p = liquid.playlist(String(id)); return p ? { id: p.id, name: p.name, desc: p.desc, cover: p.cover, tracks: liquid.tracks(p.ids.slice(0, 400)) } : null; });
+  h('liquid:search', async (q) => { await liquid.ready().catch(() => null); return liquid.search(String(q || '').slice(0, 80), 60); });
+  h('liquid:queue', () => player.queue());
+  h('liquid:playTrack', (id, context) => player.playTrack(String(id), Array.isArray(context) ? context.map(String).slice(0, 1000) : null));
+  h('liquid:playPlaylist', (id, shuffle) => player.playPlaylist(String(id), !!shuffle));
+  h('liquid:playSearch', async (q) => {
+    await liquid.ready().catch(() => null);
+    const found = liquid.search(String(q || '').slice(0, 80), 60);
+    if (!found.length) return null;
+    await player.playIds(found.map((t) => t.id), 0);
+    return found[0];
+  });
+  h('liquid:open', () => shell.openExternal(LIQUID_SITE));
   h('sys:toggles', async () => {
     let t = {};
     try { t = (await platform.toggles()) || {}; } catch { t = {}; }
@@ -911,6 +932,45 @@ async function applyWallpaper() {
   wallWin.webContents.send('wall:settings', { ...w, accent: store.settings.accent });
 }
 
+// ---------------------------------------------------------------- Liquid: music from lukoffmon.github.io/LiquidBrush
+// The library comes from Liquid's public lists; songs play in a hidden window created on the first play.
+function createLiquidWindow(onEvt) {
+  let pending = [], ready = false;
+  liquidWin = new BrowserWindow({
+    show: false, width: 320, height: 200, skipTaskbar: true, focusable: false, title: 'SurfBar · Liquid',
+    webPreferences: { preload: path.join(__dirname, 'preload-liquid.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
+  });
+  const wc = liquidWin.webContents;
+  ipcMain.removeAllListeners('liquid:evt');
+  ipcMain.on('liquid:evt', (e, v) => {
+    if (!liquidWin || liquidWin.isDestroyed() || e.sender !== liquidWin.webContents) return;
+    if (v && v.type === 'ready') { ready = true; for (const c of pending) wc.send('liquid:audio', c); pending = []; }
+    onEvt(v);
+  });
+  wc.on('render-process-gone', () => { liquidWin = null; onEvt({ type: 'error', message: 'el reproductor se cerró' }); });
+  liquidWin.loadFile(path.join(__dirname, 'renderer', 'liquid.html'));
+  return {
+    send: (c) => { if (!liquidWin || liquidWin.isDestroyed()) return; if (ready) wc.send('liquid:audio', c); else pending.push(c); },
+    destroy: () => { try { if (liquidWin && !liquidWin.isDestroyed()) liquidWin.destroy(); } catch { /* ignore */ } liquidWin = null; },
+  };
+}
+
+function setupLiquid() {
+  liquid = createLiquid({ fetchImpl: (u, o) => net.fetch(u, o), dir: app.getPath('userData') });
+  if (!store.data.liquid || typeof store.data.liquid !== 'object') store.data.liquid = {};
+  player = createLiquidPlayer({
+    liquid,
+    data: store.data.liquid,
+    save: (now) => store.saveData(now),
+    broadcast: (st) => send('liquid', st),
+    createWindow: createLiquidWindow,
+    // Liquid takes over: pause whatever else was playing (never SurfBar's own session)
+    onPlayStart: () => { if (lastMedia && lastMedia.playing && !/surfbar/i.test(String(lastMedia.app || ''))) platform.mediaCmd('pause').catch(() => {}); },
+  });
+  // library warm-up in the background, so the first search or play is instant
+  setTimeout(() => { if (store.settings.liquid) liquid.ready().then(() => send('liquid', player.state())).catch((e) => console.warn('Liquid library', e.message)); }, 5000);
+}
+
 // ---------------------------------------------------------------- glass: the wallpaper, blurred, behind the dock
 function wallpaperPath() {
   if (!isWin) return null;
@@ -994,6 +1054,14 @@ async function selfTest(outFile) {
   await step('toggles', () => platform.toggles());
   await step('taskbar.get', () => platform.taskbarGet());
   await step('media', () => platform.media());
+  await step('liquid', async () => {
+    // Liquid's lists and catalog download and turn into a playable library (network: not a critical step)
+    const l = await liquid.ready(true);
+    if (!l || !l.tracks.length) throw new Error('Liquid sin canciones');
+    const bad = l.tracks.slice(0, 50).filter((t) => !/^https:\/\//.test(t.u));
+    if (bad.length) throw new Error(`${bad.length} canciones sin URL válida`);
+    return `${l.tracks.length} canciones, ${l.playlists.length} playlists`;
+  });
   await step('taskbar.pins', async () => { const p = await platform.taskbarPins(); return { count: Array.isArray(p) ? p.length : p ? 1 : 0 }; });
   await step('winkey', async () => { if (!isWin) return 'n/a'; const on = await platform.winKey(true); await platform.winKey(false); if (!on) throw new Error('hook not installed'); return 'hook ok'; });
   await step('taskbar.hide', async () => {
@@ -1112,6 +1180,8 @@ async function boot() {
     app.exit(0); return;
   }
 
+  setupLiquid();
+
   if (isWin && app.isPackaged) {
     const left = updater.cleanupStaged(process.resourcesPath);
     if (left.length) console.warn('an earlier quick update did not finish; removed', left.join(', '));
@@ -1167,6 +1237,7 @@ if (!restoreOnly && !selfTestOut && !app.requestSingleInstanceLock()) {
     try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
     try { if (store && store.settings.hideTaskbar) await Promise.race([restoreTaskbar(), new Promise((r) => setTimeout(r, 3000))]); } catch { /* ignore */ }
     try { if (trayOn) await Promise.race([platform.trayStop(), new Promise((r) => setTimeout(r, 2500))]); } catch { /* ignore */ }
+    try { if (player) player.destroy(); } catch { /* ignore */ }
     if (store) store.flush();
     if (platform) platform.stop();
     app.exit(0);

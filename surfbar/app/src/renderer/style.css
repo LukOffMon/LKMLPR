@@ -638,3 +638,68 @@ body.contrast :focus-visible { outline: 3px solid var(--accent) !important; outl
 .wrow .tx .t .ic { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; margin-left: 4px; color: var(--muted); }
 .seg.volume .name { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%; }
 .seg.volume .name:hover { color: var(--accent); }
+
+/* ---------- Liquid player (1.7) */
+.seg.media .art { background-size: cover; background-position: center; }
+.seg.media .art.liq:not([style*="url"]) { background: linear-gradient(135deg, hsla(var(--mh, 200), 80%, 62%, .9), hsla(calc(var(--mh, 200) + 70), 75%, 40%, .9)); }
+.panel.liquidp { width: 400px; height: min(620px, calc(100vh - var(--bar) - 40px)); }
+.liquidp .pbody { display: flex; flex-direction: column; gap: 10px; padding: 2px 14px 12px; min-height: 0; flex: 1; }
+.liquidp .lnow { display: grid; grid-template-columns: 112px 1fr; gap: 14px; align-items: center; padding: 10px; border-radius: 18px; background: linear-gradient(135deg, hsla(var(--mh, 200), 60%, 50%, .16), transparent 70%), var(--faint); }
+.liquidp .lbig { width: 112px; height: 112px; border-radius: 14px; background-size: cover; background-position: center; display: grid; place-items: center; color: #fff; box-shadow: 0 10px 26px rgba(0, 0, 0, .35); transition: transform .4s var(--spring); }
+.liquidp .lnow.on .lbig { transform: scale(1.03); }
+.liquidp .lbig .ic { width: 40px; height: 40px; }
+.liquidp .lmeta { min-width: 0; display: grid; gap: 3px; }
+.liquidp .lsrc { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.liquidp .lsrc .ic { width: 13px; height: 13px; }
+.liquidp .lt2 { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.liquidp .la2 { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.liquidp .lseek { width: 100%; height: 16px; margin-top: 4px; }
+.liquidp .ltimes { display: flex; justify-content: space-between; font-size: 10.5px; margin-top: -2px; }
+.liquidp .prog { height: 4px; border-radius: 9px; background: var(--line); overflow: hidden; margin-top: 6px; }
+.liquidp .prog i { display: block; height: 100%; background: var(--accent); transition: width 1s linear; }
+.liquidp .lctl { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 2px; }
+.liquidp .lctl button { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--text); opacity: .85; transition: transform .2s var(--spring), background .15s; }
+.liquidp .lctl button:hover { background: var(--faint); opacity: 1; }
+.liquidp .lctl button .ic { width: 16px; height: 16px; }
+.liquidp .lctl .big { width: 40px; height: 40px; background: var(--accent); color: #fff; opacity: 1; }
+.liquidp .lctl .big:active { transform: scale(.92); }
+.liquidp .lctl .big .ic { width: 18px; height: 18px; }
+.liquidp .lctl .on { color: var(--accent); opacity: 1; }
+.liquidp .lvol { display: flex; align-items: center; gap: 6px; opacity: .8; }
+.liquidp .lvol .ic { width: 14px; height: 14px; flex: none; }
+.liquidp .lvol input { height: 14px; }
+.liquidp .lalt { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 12px; background: var(--faint); font-size: 12px; }
+.liquidp .lalt[hidden] { display: none; }
+.liquidp .lalt span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.liquidp .lalt .ic { width: 15px; height: 15px; color: var(--accent); flex: none; }
+.liquidp .ltabs { align-self: flex-start; }
+.liquidp .lbody { flex: 1; min-height: 0; overflow: auto; margin: 0 -6px; padding: 0 6px; }
+.liquidp .lbody .sect { margin: 10px 2px 6px; }
+.liquidp .lmix { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; text-align: left; background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 30%, transparent), var(--faint)); transition: transform .2s var(--spring); }
+.liquidp .lmix:hover { transform: translateY(-1px); }
+.liquidp .lmix > .ic { width: 22px; height: 22px; color: var(--accent); flex: none; }
+.liquidp .lmix > span { display: grid; gap: 2px; font-size: 12px; }
+.liquidp .lmix b { font-size: 13.5px; }
+.liquidp .lgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.liquidp .lpl { display: grid; gap: 4px; text-align: left; padding: 0; border-radius: 12px; min-width: 0; }
+.liquidp .lpc { aspect-ratio: 1; border-radius: 12px; background-size: cover; background-position: center; box-shadow: 0 6px 16px rgba(0, 0, 0, .25); transition: transform .25s var(--spring); }
+.liquidp .lpl:hover .lpc { transform: scale(1.04); }
+.liquidp .lpn { font-size: 12px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.liquidp .lpk { font-size: 10.5px; margin-top: -3px; }
+.liquidp .llist { display: grid; gap: 2px; }
+.liquidp .lrow { display: grid; grid-template-columns: 38px 1fr auto; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 10px; text-align: left; width: 100%; }
+.liquidp .lrow:hover { background: var(--faint); }
+.liquidp .lrow.cur { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.liquidp .lrow.cur .lt { color: var(--accent); }
+.liquidp .lcv { width: 38px; height: 38px; border-radius: 8px; background-size: cover; background-position: center; }
+.liquidp .ltx { display: grid; min-width: 0; }
+.liquidp .lt { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.liquidp .la { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.liquidp .ld { font-size: 11px; color: var(--muted); }
+.liquidp .lq { margin-bottom: 8px; }
+.liquidp .lplhead { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.liquidp .lplhead .t { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.liquidp .lplhead .s { font-size: 11.5px; }
+.liquidp .lbody::-webkit-scrollbar { width: 8px; }
+.liquidp .lbody::-webkit-scrollbar-track { background: transparent; }
+.liquidp .lbody::-webkit-scrollbar-thumb { background: var(--line); border-radius: 9px; border: 2px solid transparent; background-clip: padding-box; }

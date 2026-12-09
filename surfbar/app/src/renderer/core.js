@@ -433,7 +433,7 @@
     system: { label: 'Rendimiento', desc: 'CPU y memoria en vivo', words: ['system', 'cpu', 'ram', 'memory', 'memoria', 'rendimiento', 'sistema', 'performance'] },
     screentime: { label: 'Tiempo en pantalla', desc: 'Cuánto llevas hoy frente a la PC', words: ['screen time', 'tiempo en pantalla', 'screentime', 'uso'] },
     weather: { label: 'Clima', desc: 'Temperatura y cielo de tu ciudad', words: ['weather', 'clima', 'tiempo', 'temperatura', 'forecast', 'pronostico'] },
-    media: { label: 'Reproduciendo', desc: 'Controla la música de cualquier app', words: ['media', 'music', 'musica', 'player', 'reproductor', 'now playing', 'spotify'] },
+    media: { label: 'Reproductor', desc: 'Liquid, o la música de cualquier app', words: ['media', 'music', 'musica', 'player', 'reproductor', 'now playing', 'spotify'] },
     pomodoro: { label: 'Pomodoro', desc: 'Temporizador de enfoque 25:00', words: ['pomodoro', 'timer', 'temporizador', 'focus timer'] },
     network: { label: 'Red', desc: 'Velocidad de bajada y subida', words: ['network', 'red', 'internet', 'speed', 'velocidad', 'net'] },
     battery: { label: 'Batería', desc: 'Carga y estado de la batería', words: ['battery', 'bateria', 'pila', 'carga'] },
@@ -501,7 +501,7 @@
     disks: { label: 'Discos', desc: 'Espacio libre de cada unidad', w: 270, h: 180, words: ['discos', 'disco', 'disks', 'almacenamiento', 'espacio'] },
     progress: { label: 'Progreso', desc: 'Cuánto va del día, semana, mes y año', w: 320, h: 150, words: ['progreso', 'progress', 'progreso del ano', 'progreso del dia'] },
     moon: { label: 'Luna y sol', desc: 'Fase lunar, amanecer y atardecer', w: 250, h: 170, words: ['luna', 'moon', 'sol', 'amanecer', 'atardecer'] },
-    media: { label: 'Reproductor', desc: 'Controla la música que suena', w: 310, h: 130, words: ['reproductor', 'musica', 'media', 'player', 'spotify'] },
+    media: { label: 'Reproductor', desc: 'Liquid, o la música que suene en Windows', w: 310, h: 150, words: ['reproductor', 'musica', 'media', 'player', 'spotify', 'liquid'] },
     calc: { label: 'Calculadora', desc: 'Cuentas rápidas con historial', w: 240, h: 300, words: ['calculadora', 'calculator', 'calc', 'cuentas'] },
     habits: { label: 'Hábitos', desc: 'Marca tus hábitos de cada día', w: 310, h: 240, words: ['habitos', 'habits', 'rutina', 'racha'] },
     stopwatch: { label: 'Cronómetro', desc: 'Mide tiempo y marca vueltas', w: 230, h: 210, words: ['cronometro', 'stopwatch', 'vueltas'] },
@@ -1051,8 +1051,27 @@
   const toMin = (h, m) => (+h) * 60 + (+m || 0);
   const fmtHM = (min) => { const s = min < 0 ? '−' : ''; min = Math.abs(min); return `${s}${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`; };
 
+  // Which player the dock, the panel and the gadget show: Liquid when it plays (or was the last thing used),
+  // otherwise whatever Windows reports. With nothing at all, Liquid is ready to start.
+  function pickPlayer(L, M, enabled) {
+    const sys = M && M.title && !/surfbar/i.test(String(M.app || '')) ? M : null;
+    const liq = enabled !== false && L && L.track ? L : null;
+    if (liq && liq.playing) return 'liquid';
+    if (sys && sys.playing) return 'system';
+    if (liq) return 'liquid';
+    if (sys) return 'system';
+    return enabled !== false ? 'liquid' : 'none';
+  }
+
   function moreCommands(raw, q, push, ans, now) {
     let m;
+    // Liquid: "liquid", "liquid tame impala", "escucha bad bunny", "pon after dark en liquid", "musica aleatoria"
+    if (/^(liquid|liquid bullet|abre liquid|abrir liquid|mi musica|playlists|mis playlists)$/.test(q)) push({ key: 'panel:liquid', type: 'panel', panel: 'media', icon: 'music', title: 'Liquid', sub: 'Tu música: playlists, búsqueda y cola', primary: 'Abrir' });
+    if (/^(liquid aleatorio|mezcla|mezcla de liquid|musica aleatoria|pon algo de musica|ponme musica|ponme algo|sorprendeme)$/.test(q)) push({ key: 'liquid:mix', type: 'liquid', mix: true, icon: 'music', title: 'Mezcla aleatoria de Liquid', sub: 'Liquid · 100 canciones al azar', done: 'Sonando una mezcla de Liquid', primary: 'Reproducir' });
+    if ((m = q.match(/^(?:liquid|escucha(?:r)?|reproduce|reproducir|play|pon(?:er|me)?)\s+(.+?)\s+en\s+liquid$/)) || (m = q.match(/^(?:liquid|escucha(?:r)?|reproduce|reproducir)\s+(.+)$/))) {
+      const what = m[1].trim();
+      if (what.length >= 2 && !/^(la\s+)?(musica|cancion|algo)$/.test(what)) push({ key: 'liquid:' + what, type: 'liquid', query: what, icon: 'music', title: `Reproducir «${what}» en Liquid`, sub: 'Liquid · busca y pone la mejor coincidencia', primary: 'Reproducir' });
+    }
     // gadgets: "gadget reloj", "agrega una nota al escritorio", "gadgets", "oculta los gadgets"
     if (/^(gadgets|gadgets de escritorio|mis gadgets|widgets de escritorio|desktop gadgets)$/.test(q)) push({ key: 'panel:gadgets', type: 'openSettings', section: 'gadgets', icon: 'widget', title: 'Gadgets de escritorio', sub: 'Relojes, notas, clima, monitor y más sobre tu escritorio', primary: 'Abrir' });
     if (/^(oculta|ocultar|esconde|esconder|hide)\s+(los\s+)?gadgets$/.test(q)) push({ key: 'gadgets:hide', type: 'gadgets', visible: false, icon: 'widget', title: 'Ocultar los gadgets del escritorio', sub: 'Ctrl+Alt+G los vuelve a mostrar', primary: 'Ocultar', done: 'Gadgets ocultos' });
@@ -1144,6 +1163,6 @@
   return {
     norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
+    pickPlayer, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });

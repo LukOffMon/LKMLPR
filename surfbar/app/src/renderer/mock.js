@@ -22,7 +22,7 @@
     dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
     city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
     autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,
-    winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true }, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
+    liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true }, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
   };
   try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
   if (params.has('reset')) store.settings = { ...defaults };
@@ -68,12 +68,51 @@
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // Demo Liquid: a few real songs and playlists from lukoffmon.github.io/LiquidBrush (covers load from there)
+  const liq = (() => {
+    const SITE = 'https://lukoffmon.github.io/LiquidBrush/';
+    const T = [['Let It Happen', 'Tame Impala', 467, 4], ['Afterthought', 'Tame Impala', 243, 33], ['See You Again', 'Tyler, The Creator, Kali Uchis', 180, 12], ['Chlorine', 'Twenty One Pilots', 324, 22], ['Wait a Minute!', 'WILLOW', 196, 7], ['Mr. Vain', 'Culture Beat', 257, 21], ['Infrunami', 'Steve Lacy', 133, 18], ['Right Here', 'Chase Atlantic', 248, 39], ['We Fell in Love in October', 'girl in red', 184, 8], ['Livin\' la Vida Loca', 'Ricky Martin', 244, 30]]
+      .map(([t, a, d, c], i) => ({ id: 'demo:' + i, t, a, d, c: `${SITE}covers/songs/song-${String(c).padStart(2, '0')}.jpg` }));
+    const PL = [['sueno-pastel', 'Sueño Pastel', 2], ['cosmos-acido', 'Cosmos Ácido', 5], ['noche-de-perreo', 'Noche de Perreo', 7], ['clasicos', 'Clásicos Cromados', 9], ['indie', 'Indie de Ventana', 11], ['latino', 'Latino Líquido', 12]]
+      .map(([id, name, c]) => ({ id, name, desc: '', cover: `${SITE}covers/cover-${String(c).padStart(2, '0')}-sm.jpg`, count: 40 + c * 7 }));
+    const st = { track: null, playing: false, time: 0, duration: 0, volume: 80, shuffle: false, repeat: 'off', hasPrev: false, hasNext: true, error: '', loading: false, ready: true };
+    let queue = T.map((t) => t.id), qi = 0;
+    const push = () => emit('liquid', { ...st });
+    const go = (i) => { qi = (i + queue.length) % queue.length; const t = T.find((x) => x.id === queue[qi]); Object.assign(st, { track: t, time: 0, duration: t.d, playing: true }); if (media.playing) { media.playing = false; emit('media', media); } push(); };
+    setInterval(() => { if (st.playing && st.track) { st.time += 1; if (st.time >= st.duration) go(qi + 1); else push(); } }, 1000);
+    return {
+      state: () => ({ ...st }),
+      api: {
+        state: async () => ({ ...st }),
+        async cmd(c, arg) {
+          if (c === 'toggle') c = st.playing ? 'pause' : 'play';
+          if (c === 'play') { if (!st.track) go(0); else { st.playing = true; if (media.playing) { media.playing = false; emit('media', media); } push(); } }
+          else if (c === 'pause') { st.playing = false; push(); }
+          else if (c === 'next') go(qi + 1); else if (c === 'prev') { if (st.time > 3) { st.time = 0; push(); } else go(qi - 1); }
+          else if (c === 'seek') { st.time = Math.max(0, +arg || 0); push(); } else if (c === 'volume') { st.volume = +arg; push(); }
+          else if (c === 'shuffle') { st.shuffle = !st.shuffle; push(); } else if (c === 'repeat') { st.repeat = { off: 'all', all: 'one', one: 'off' }[st.repeat]; push(); }
+          else if (c === 'mix') { queue = T.map((t) => t.id).sort(() => Math.random() - 0.5); go(0); }
+          return true;
+        },
+        home: async () => ({ ready: true, playlists: PL, recent: st.track ? [st.track] : [] }),
+        playlist: async (id) => { const p = PL.find((x) => x.id === id); return p ? { ...p, tracks: T } : null; },
+        search: async (q) => { const w = String(q).toLowerCase(); return T.filter((t) => (t.t + ' ' + t.a).toLowerCase().includes(w)); },
+        queue: async () => queue.slice(qi + 1).map((id) => T.find((t) => t.id === id)),
+        async playTrack(id, ctx) { queue = (ctx && ctx.length ? ctx : [id]).filter((x) => T.some((t) => t.id === x)); go(Math.max(0, queue.indexOf(id))); return true; },
+        async playPlaylist(_id, shuffle) { queue = T.map((t) => t.id); if (shuffle) queue.sort(() => Math.random() - 0.5); go(0); return true; },
+        async playSearch(q) { const r = T.filter((t) => (t.t + ' ' + t.a).toLowerCase().includes(String(q).toLowerCase())); if (!r.length) return null; queue = r.map((t) => t.id); go(0); return r[0]; },
+        open: async () => { window.open(SITE, '_blank'); return true; },
+      },
+    };
+  })();
+
   window.surf = {
     demo: true,
-    async getState() { return { settings: clampS(store.settings), data, platform: { isWin: true, os: 'demo', version: '1.3.0', hotkey: 'Alt+Space', user: 'Invitado' }, tick: tickData(), media }; },
+    async getState() { return { settings: clampS(store.settings), data, platform: { isWin: true, os: 'demo', version: '1.3.0', hotkey: 'Alt+Space', user: 'Invitado' }, tick: tickData(), media, liquid: liq.state() }; },
     async setSettings(p) { store.settings = clampS({ ...store.settings, ...p }); save(); return store.settings; },
     async resetSettings() { const keep = { pinned: store.settings.pinned, widgets: store.settings.widgets, recent: store.settings.recent }; store.settings = { ...defaults, ...keep }; save(); return store.settings; },
     async setData(k, v) { data[k] = v; return true; },
+    liquid: liq.api, onLiquid: on('liquid'),
     onSettings: on('settings'), onTick: on('tick'), onMedia: on('media'), onPanel: on('panel'), onPanelToggle: on('panelToggle'), onBlur: on('blur'), onToast: on('toast'), onHotkey: on('hotkey'),
     ignoreMouse() {}, focus() {}, release() {}, ready() { window.__surfReady = true; }, reportError(m) { console.error('[surf]', m); },
     apps: {

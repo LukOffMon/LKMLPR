@@ -1,5 +1,21 @@
 # SurfBar — cambios
 
+## 1.7.0
+SurfBar trae **Liquid** conectado: tu música de [Liquid](https://lukoffmon.github.io/LiquidBrush/) suena desde el dock y desde el escritorio, sin abrir el navegador.
+
+### Liquid en el reproductor
+- **El reproductor del dock, su panel y el gadget son Liquid.** Toca play y suena una mezcla de toda tu biblioteca (unas 4.700 canciones); si cierras SurfBar, al volver sigue en la misma canción y el mismo segundo.
+- **Panel del reproductor** con portada, barra para adelantar, aleatorio, repetir, volumen propio y tres pestañas: **Playlists** (las 53 de Liquid, más «Escuchaste hace poco»), **Buscar** (canción o artista, sin importar acentos) y **A continuación**.
+- **Si no usas Liquid, controla lo que suene:** cuando Spotify, YouTube u otra app es la que está sonando, el reproductor la muestra y la controla como antes. Al poner Liquid, pausa la otra app.
+- Cuando se acaba la cola, Liquid sigue con una mezcla en lugar de quedarse callado.
+- Liquid aparece en el control de multimedia de Windows y responde a las teclas de música del teclado.
+- **Gadget Reproductor** más grande, con portada, barra de avance (clic para adelantar) y de dónde viene la música.
+- Desde la búsqueda: «liquid tame impala», «escucha bad bunny», «pon after dark en liquid», «música aleatoria», «liquid» (abre el panel).
+- Se puede apagar en Ajustes → Widgets → «Liquid en el reproductor».
+
+### Estabilidad
+- La autoprueba en Windows comprueba que la biblioteca de Liquid se descarga y es reproducible; 7 pruebas automáticas nuevas.
+
 ## 1.6.1
 SurfBar ya no se queda cerrado después de actualizarse.
 

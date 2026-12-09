@@ -24,6 +24,7 @@
   const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const WD = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const cleanErr = (err) => String((err && err.message) || err || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
   // ------------------------------------------------------------------ state
@@ -32,6 +33,7 @@
   let P = {};              // platform info
   let T = { windows: [], volume: null, muted: false, cpu: 0, mem: 0, rx: 0, tx: 0, history: { cpu: [], mem: [], rx: [], tx: [] }, screen: { total: 0, hours: [] } };
   let M = null;            // media
+  let L = null;            // Liquid player state
   let TOG = {};            // toggle states
   let APPS = [];
   let WX = null;
@@ -596,28 +598,53 @@
   };
 
   // ---------- media
+  // Which player is "the" player right now (see core.pickPlayer): Liquid, or whatever Windows is playing.
+  const which = () => C.pickPlayer(L, M, S.liquid);
+  // { title, sub, playing, cover, hue, liquid, time, duration } for whichever player shows
+  function nowInfo() {
+    if (which() === 'liquid') {
+      const t = L && L.track;
+      return { liquid: true, title: t ? t.t : 'Liquid', sub: t ? t.a || 'Liquid' : (L && L.error) || 'Toca play: suena una mezcla de tu música', playing: !!(L && L.playing), cover: t ? t.c : '', hue: t ? hash(t.t + t.a) % 360 : 200, time: L ? L.time : 0, duration: L ? L.duration : 0, loading: !!(L && L.loading) };
+    }
+    const m = M && M.title && !/surfbar/i.test(String(M.app || '')) ? M : null;
+    return { liquid: false, title: m ? m.title : 'Nada sonando', sub: m ? m.artist || appLabel(m.app) : 'Pon música en cualquier app', playing: !!(m && m.playing), cover: '', hue: m ? hash(m.title + m.artist) % 360 : 350, time: m ? m.position : 0, duration: m ? m.duration : 0, app: m ? appLabel(m.app) : '' };
+  }
   const W_media = () => {
     const e = el('div', '', `<button class="art">${I('music')}</button><button class="stack info"><span class="ttl"></span><span class="art2"></span></button><div class="ctl"><button class="pv" title="Anterior">${I('prev')}</button><button class="pp" title="Reproducir / pausar"></button><button class="nx" title="Siguiente">${I('next')}</button></div>`);
-    e.addEventListener('wheel', (ev) => { ev.preventDefault(); const v = clamp((T.volume ?? 50) + (ev.deltaY < 0 ? 4 : -4), 0, 100); T.volume = v; lastVol = v; segs.volume && segs.volume.update(); api.sys.volume(v); showDone(`Volumen ${v}%`); }, { passive: false });
+    e.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      if (which() === 'liquid' && L && L.track) { const v = clamp((L.volume ?? 80) + (ev.deltaY < 0 ? 4 : -4), 0, 100); L.volume = v; api.liquid.cmd('volume', v); showDone(`Volumen de Liquid ${v}%`); return; }
+      const v = clamp((T.volume ?? 50) + (ev.deltaY < 0 ? 4 : -4), 0, 100); T.volume = v; lastVol = v; segs.volume && segs.volume.update(); api.sys.volume(v); showDone(`Volumen ${v}%`);
+    }, { passive: false });
     $('.pv', e).onclick = () => mediaCmd('prev');
     $('.nx', e).onclick = () => mediaCmd('next');
     $('.pp', e).onclick = () => mediaCmd('toggle');
     $('.info', e).onclick = () => openPanel('media', e);
     $('.art', e).onclick = () => openPanel('media', e);
+    let coverShown = '';
     return {
       el: e,
       update() {
-        const m = M;
-        $('.ttl', e).textContent = m && m.title ? m.title : 'Nada sonando';
-        $('.art2', e).textContent = m && m.title ? (m.artist || appLabel(m.app)) : 'Pon música en cualquier app';
-        $('.pp', e).innerHTML = I(m && m.playing ? 'pause' : 'play');
-        $('.art', e).classList.toggle('playing', !!(m && m.playing));
-        e.style.setProperty('--mh', m && m.title ? hash(m.title + m.artist) % 360 : 350);
+        const n = nowInfo();
+        $('.ttl', e).textContent = n.title;
+        $('.art2', e).textContent = n.liquid && n.title !== 'Liquid' ? `${n.sub} · Liquid` : n.sub;
+        $('.pp', e).innerHTML = I(n.playing ? 'pause' : 'play');
+        $('.pp', e).title = n.playing ? 'Pausar' : n.liquid ? 'Reproducir en Liquid' : 'Reproducir';
+        const art = $('.art', e);
+        art.classList.toggle('playing', n.playing);
+        art.classList.toggle('liq', n.liquid);
+        if (n.cover !== coverShown) { coverShown = n.cover; art.style.backgroundImage = n.cover ? `url("${n.cover.replace(/"/g, '%22')}")` : ''; art.innerHTML = n.cover ? '' : I(n.liquid ? 'liquid' : 'music'); }
+        e.style.setProperty('--mh', n.hue);
       },
     };
   };
   const appLabel = (id) => { const s = String(id || ''); if (/spotify/i.test(s)) return 'Spotify'; if (/chrome/i.test(s)) return 'Chrome'; if (/edge/i.test(s)) return 'Edge'; if (/firefox/i.test(s)) return 'Firefox'; return s.split(/[!.\\]/)[0] || ''; };
   async function mediaCmd(cmd) {
+    if (which() === 'liquid') {
+      if (L) { L.playing = cmd === 'toggle' ? !L.playing : cmd === 'play' ? true : cmd === 'pause' ? false : L.playing; segs.media && segs.media.update(); }
+      try { await api.liquid.cmd(cmd); } catch (err) { toast(cleanErr(err), { error: true }); }
+      return;
+    }
     if (M) { M.playing = cmd === 'toggle' ? !M.playing : cmd === 'play' ? true : cmd === 'pause' ? false : M.playing; segs.media && segs.media.update(); }
     try { await api.sys.media(cmd); } catch { /* ignore */ }
   }
@@ -1008,6 +1035,7 @@
       ['Web', ['youtube lofi', 'mapa cafeterías', 'wiki surf', 'traduce hola al ingles', 'github electron', 'noticias tecnología', 'amazon audífonos', 'spotify jazz']],
       ['Productividad', ['tarea mañana pagar la luz', 'nota comprar leche', 'evento mañana 5pm dentista', 'temporizador 10', 'pomodoro', 'cronómetro', 'agua', 'pausa activa', 'portapapeles']],
       ['Escritorio y optimización', ['ordenar escritorio', 'deshacer orden', 'fondo olas', 'fondo aurora', 'quitar fondo animado', 'limpiar', 'procesos', 'apps al iniciar', 'alto rendimiento', 'expulsar usb']],
+      ['Liquid · tu música', ['liquid', 'liquid tame impala', 'escucha bad bunny', 'pon after dark en liquid', 'música aleatoria', 'siguiente canción', 'pausa']],
       ['Gadgets de escritorio', ['gadget reloj grande', 'gadget clima', 'pon una nota en el escritorio', 'post-it llamar a Ana', 'gadget hábitos', 'gadget fotos', 'oculta los gadgets', 'gadgets']],
       ['Números y dinero (1.5)', ['255 a hex', '0xff', '2026 a romano', 'MCMXC', 'es primo 97', 'factoriza 360', 'promedio 4 8 15', 'mcd 12 18', 'prestamo 100000 12% 24 meses', 'interes compuesto 1000 8% 10 anos', 'imc 70 1.75']],
       ['Tiempo y texto (1.5)', ['3:45 + 1:30', 'de 9:00 a 17:30', 'dias entre 1/3 y 15/4', 'timestamp', 'lorem 40', 'al reves hola', 'titulo el gran viaje', 'slug Hola Mundo', 'elige pizza, tacos o sushi', 'tiempo de lectura …']],
@@ -1676,6 +1704,13 @@
       case 'volume': T.volume = a.value; T.muted = false; segs.volume && segs.volume.update(); await api.sys.volume(a.value); break;
       case 'toggle': if (!(await setToggle(a.toggle, a.value))) return false; break;
       case 'media': await mediaCmd(a.cmd); break;
+      case 'liquid': {
+        if (a.mix) { await api.liquid.cmd('mix'); break; }
+        const t = await api.liquid.playSearch(a.query);
+        if (!t) { toast(`No encontré «${a.query}» en Liquid`, { error: true, icon: 'music' }); return false; }
+        toast(`Sonando: ${t.t}${t.a ? ' · ' + t.a : ''}`, { icon: 'music' });
+        break;
+      }
       case 'widget': await setSettings({ widgets: a.value ? [...S.widgets.filter((w) => w !== a.widget), a.widget] : S.widgets.filter((w) => w !== a.widget) }); break;
       case 'panel': openPanel(a.panel, segs[a.panel] && segs[a.panel].el, { force: true, ...(a.opts || {}) }); return 'panel';
       case 'timer': startTimer(a.seconds, a.label || (a.pomodoro ? 'Pomodoro' : 'Temporizador')); break;
@@ -2141,17 +2176,97 @@
     loadWeather();
     return { el: e, refresh: draw };
   }
-  function MediaPanel() {
-    const e = el('section', 'data', '');
+  // Reproductor: Liquid (playlists, search, queue) with the system player on top when another app is the one playing.
+  function MediaPanel(opts = {}) {
+    const e = el('section', 'data liquidp', '');
+    let tab = opts.tab || 'home', home = null, query = opts.q || '', results = null, plOpen = null, seeking = false, searchTimer = 0;
+    const mmss = (sec) => { sec = Math.max(0, Math.floor(sec || 0)); return `${Math.floor(sec / 60)}:${pad(sec % 60)}`; };
+    const coverCss = (url, hue) => (url ? `background-image:url('${String(url).replace(/['"()\\]/g, (c) => '%' + c.charCodeAt(0).toString(16))}')` : `background:linear-gradient(135deg,hsl(${hue} 70% 55%),hsl(${(hue + 60) % 360} 70% 35%))`);
+    const trackRow = (t, i) => `<button class="lrow${L && L.track && L.track.id === t.id ? ' cur' : ''}" data-i="${i}"><span class="lcv" style="${coverCss(t.c, hash(t.t + t.a) % 360)}"></span><span class="ltx"><span class="lt">${esc(t.t)}</span><span class="la">${esc(t.a || '')}</span></span><span class="ld tabnum">${t.d ? mmss(t.d) : ''}</span></button>`;
+
+    function nowCard() {
+      const n = nowInfo();
+      const lq = n.liquid;
+      const pct = n.duration ? Math.min(100, (n.time / n.duration) * 100) : 0;
+      return `<div class="lnow${n.playing ? ' on' : ''}"><div class="lbig" style="${coverCss(n.cover, n.hue)}">${n.cover ? '' : I(lq ? 'liquid' : 'music')}</div><div class="lmeta"><div class="lsrc">${lq ? `${I('liquid')}Liquid` : esc(n.app || 'Windows')}</div><div class="lt2">${esc(n.title)}</div><div class="la2 muted">${esc(n.sub)}</div>
+        ${lq && L && L.track ? `<input class="lseek" type="range" min="0" max="${Math.max(1, Math.round(n.duration))}" step="1" value="${Math.round(n.time)}" style="--p:${pct}%" aria-label="Posición"><div class="ltimes tabnum muted"><span class="tc">${mmss(n.time)}</span><span>${mmss(n.duration)}</span></div>` : n.duration ? `<div class="prog"><i style="width:${pct}%"></i></div>` : ''}
+        <div class="lctl">${lq ? `<button class="lsh${L && L.shuffle ? ' on' : ''}" title="Aleatorio">${I('shuffle')}</button>` : ''}<button class="pv" title="Anterior">${I('prev')}</button><button class="pp big" title="${n.playing ? 'Pausar' : 'Reproducir'}">${I(n.playing ? 'pause' : 'play')}</button><button class="nx" title="Siguiente">${I('next')}</button>${lq ? `<button class="lrp${L && L.repeat !== 'off' ? ' on' : ''}" title="${{ off: 'Repetir: no', all: 'Repetir todo', one: 'Repetir esta' }[(L && L.repeat) || 'off']}">${I(L && L.repeat === 'one' ? 'repeat1' : 'repeat')}</button>` : ''}</div>
+        ${lq && L ? `<div class="lvol">${I('vol')}<input type="range" min="0" max="100" step="1" value="${L.volume ?? 80}" style="--p:${L.volume ?? 80}%" aria-label="Volumen de Liquid"></div>` : ''}</div></div>`;
+    }
+    function wireNow(box) {
+      $('.pv', box).onclick = () => mediaCmd('prev'); $('.nx', box).onclick = () => mediaCmd('next'); $('.pp', box).onclick = () => mediaCmd('toggle');
+      const sh = $('.lsh', box); if (sh) sh.onclick = () => api.liquid.cmd('shuffle');
+      const rp = $('.lrp', box); if (rp) rp.onclick = () => api.liquid.cmd('repeat');
+      const sk = $('.lseek', box);
+      if (sk) {
+        sk.oninput = () => { seeking = true; sk.style.setProperty('--p', `${(sk.value / sk.max) * 100}%`); $('.tc', box).textContent = mmss(+sk.value); };
+        sk.onchange = () => { seeking = false; api.liquid.cmd('seek', +sk.value); };
+      }
+      const vol = $('.lvol input', box);
+      if (vol) vol.oninput = debounce(() => { vol.style.setProperty('--p', `${vol.value}%`); api.liquid.cmd('volume', +vol.value); }, 40);
+    }
+    function drawNow() {
+      if (seeking) return;
+      const box = $('.nowbox', e); if (!box) return;
+      box.innerHTML = nowCard(); wireNow(box);
+      // the system player is on top but Liquid has something loaded: a small line to switch back
+      const alt = $('.lalt', e);
+      if (alt) {
+        const showAlt = which() === 'system' && S.liquid && L && L.track;
+        alt.hidden = !showAlt;
+        if (showAlt) { alt.innerHTML = `${I('liquid')}<span>En pausa en Liquid: <b>${esc(L.track.t)}</b></span><button class="btn sm">${I('play')}Seguir</button>`; $('button', alt).onclick = () => api.liquid.cmd('play'); }
+      }
+      $$('.lrow', e).forEach((r) => r.classList.toggle('cur', !!(L && L.track && r.dataset.id === L.track.id)));
+    }
+
     function draw() {
-      const m = M;
-      e.innerHTML = head('Reproduciendo', m && m.app ? appLabel(m.app) : 'Controla cualquier app de música o video') + `<div class="mediabig"><div class="cover">${I('music')}</div><div><div style="font-weight:700;font-size:15px">${esc(m && m.title ? m.title : 'Nada sonando')}</div><div class="muted">${esc(m && m.title ? [m.artist, m.album].filter(Boolean).join(' · ') : 'Reproduce algo en Spotify, YouTube o cualquier reproductor')}</div></div>${m && m.duration ? `<div class="prog"><i style="width:${Math.min(100, (m.position / m.duration) * 100)}%"></i></div>` : ''}<div class="ctl"><button class="pv">${I('prev')}</button><button class="pp">${I(m && m.playing ? 'pause' : 'play')}</button><button class="nx">${I('next')}</button></div></div>`;
-      e.style.setProperty('--mh', m && m.title ? hash(m.title + m.artist) % 360 : 350);
+      e.innerHTML = head('Reproductor', S.liquid ? 'Liquid · tu música, o la app que esté sonando' : 'Controla la música de cualquier app', S.liquid ? `<button class="iconbtn lweb" title="Abrir Liquid en el navegador">${I('external')}</button>` : '') +
+        `<div class="pbody"><div class="nowbox"></div><div class="lalt" hidden></div>${S.liquid ? `<div class="otabs segctl ltabs">${[['home', 'Playlists'], ['search', 'Buscar'], ['queue', 'A continuación']].map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'sel' : ''}">${l}</button>`).join('')}</div><div class="lbody"></div>` : `<div class="tip-line">${I('liquid')} Activa Liquid en Ajustes → Widgets para escuchar tu música aquí.</div>`}</div>`;
       wireClose(e);
-      $('.pv', e).onclick = () => mediaCmd('prev'); $('.nx', e).onclick = () => mediaCmd('next'); $('.pp', e).onclick = () => mediaCmd('toggle');
+      const web = $('.lweb', e); if (web) web.onclick = () => api.liquid.open();
+      $$('.ltabs button', e).forEach((b) => { b.onclick = () => { tab = b.dataset.t; plOpen = null; $$('.ltabs button', e).forEach((x) => x.classList.toggle('sel', x === b)); drawBody(); }; });
+      drawNow();
+      if (S.liquid) drawBody();
+    }
+    function listInto(box, tracks, ctxIds) {
+      box.innerHTML = tracks.map((t, i) => trackRow(t, i)).join('') || '<div class="empty">Nada por aquí</div>';
+      $$('.lrow', box).forEach((r) => { const t = tracks[+r.dataset.i]; r.dataset.id = t.id; r.onclick = () => { api.liquid.playTrack(t.id, ctxIds || tracks.map((x) => x.id)).catch((err) => toast(cleanErr(err), { error: true })); }; });
+    }
+    async function drawBody() {
+      const b = $('.lbody', e); if (!b) return;
+      if (tab === 'home') {
+        if (plOpen) {
+          b.innerHTML = `<div class="lplhead"><button class="iconbtn back" title="Volver">${I('prev')}</button><div style="flex:1;min-width:0"><div class="t">${esc(plOpen.name)}</div><div class="s muted">${plOpen.tracks.length} canciones</div></div><button class="btn sm pri pla">${I('play')}Reproducir</button><button class="btn sm shf" title="Aleatorio">${I('shuffle')}</button></div><div class="llist"></div>`;
+          $('.back', b).onclick = () => { plOpen = null; drawBody(); };
+          $('.pla', b).onclick = () => api.liquid.playPlaylist(plOpen.id, false);
+          $('.shf', b).onclick = () => api.liquid.playPlaylist(plOpen.id, true);
+          listInto($('.llist', b), plOpen.tracks);
+          return;
+        }
+        if (!home) { b.innerHTML = '<div class="empty">Cargando Liquid…</div>'; try { home = await api.liquid.home(); } catch { home = { ready: false, playlists: [], recent: [] }; } if (tab !== 'home' || plOpen) return; }
+        if (!home.ready && !home.playlists.length) { b.innerHTML = `<div class="empty">${I('liquid')}<br>No se pudo cargar Liquid. Revisa tu internet.<br><button class="btn sm retry" style="margin-top:8px">${I('undo')}Reintentar</button></div>`; $('.retry', b).onclick = () => { home = null; drawBody(); }; return; }
+        b.innerHTML = `<button class="lmix">${I('shuffle')}<span><b>Mezcla aleatoria</b><span class="muted">100 canciones de toda tu biblioteca</span></span></button>${home.recent.length ? `<div class="sect">Escuchaste hace poco</div><div class="llist rec"></div>` : ''}<div class="sect">Playlists</div><div class="lgrid">${home.playlists.map((p, i) => `<button class="lpl" data-i="${i}" title="${esc(p.desc)}"><span class="lpc" style="${coverCss(p.cover, hash(p.name) % 360)}"></span><span class="lpn">${esc(p.name)}</span><span class="lpk muted">${p.count} canciones</span></button>`).join('')}</div>`;
+        $('.lmix', b).onclick = () => api.liquid.cmd('mix');
+        const rec = $('.llist.rec', b); if (rec) listInto(rec, home.recent.slice(0, 5));
+        $$('.lpl', b).forEach((x) => { x.onclick = async () => { const p = home.playlists[+x.dataset.i]; b.innerHTML = '<div class="empty">Abriendo…</div>'; plOpen = await api.liquid.playlist(p.id); if (!plOpen) { toast('Esa playlist ya no está en Liquid', { error: true }); } drawBody(); }; });
+      } else if (tab === 'search') {
+        b.innerHTML = `<input class="field lq" placeholder="Canción o artista…" value="${esc(query)}" spellcheck="false"><div class="llist res"></div>`;
+        const inp = $('.lq', b), res = $('.res', b);
+        const run = async () => { query = inp.value.trim(); if (!query) { res.innerHTML = '<div class="empty">Escribe para buscar entre toda tu música de Liquid</div>'; return; } results = await api.liquid.search(query); if (inp.value.trim() !== query) return; listInto(res, results); if (!results.length) res.innerHTML = `<div class="empty">No encontré «${esc(query)}»</div>`; };
+        inp.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(run, 160); };
+        inp.onkeydown = (ev) => { if (ev.key === 'Enter' && results && results.length) api.liquid.playTrack(results[0].id, results.map((t) => t.id)); };
+        run(); setTimeout(() => inp.focus(), 30);
+      } else {
+        const q = await api.liquid.queue();
+        if (tab !== 'queue') return;
+        b.innerHTML = '<div class="llist"></div>';
+        listInto($('.llist', b), q);
+        if (!q.length) $('.llist', b).innerHTML = '<div class="empty">La cola está vacía. Cuando se acabe, Liquid sigue con una mezcla.</div>';
+      }
     }
     draw();
-    return { el: e, refresh: draw };
+    let liqOn = S.liquid;
+    return { el: e, refresh: () => { drawNow(); if (tab === 'queue' && S.liquid && !$('.lbody .lq', e)) drawBody(); }, onSettings: () => { if (S.liquid !== liqOn) { liqOn = S.liquid; draw(); } } };
   }
   function NotesPanel() {
     const e = el('section', 'notes', head('Notas', 'Se guardan solas') + `<div class="pbody"><textarea class="field" spellcheck="true" placeholder="Escribe una idea, una lista, un número…"></textarea><div class="tip-line">${I('spark')} También desde la búsqueda: <b>nota comprar leche</b></div></div>`);
@@ -2220,7 +2335,7 @@
         $('.rst', pane).onclick = async () => { applySettings(await api.resetSettings()); draw(); toast('Aspecto restablecido', { icon: 'undo' }); };
       } else if (tab === 'widgets') {
         const off = Object.keys(WIDGET_IMPL).filter((w) => !S.widgets.includes(w));
-        pane.innerHTML = `<div class="sect">En tu dock · arrastra para ordenar</div><div class="wlist"></div><div class="sect">Galería</div><div class="gallery">${off.map((w) => `<div class="gcard"><div class="witem" style="background:none;padding:0"><div class="ico">${I(WIDGET_ICON[w])}</div></div><div class="tx"><div class="t">${esc(C.WIDGETS[w].label)}</div><div class="s muted" style="font-size:11px">${esc(C.WIDGETS[w].desc)}</div></div><button class="iconbtn add" data-w="${w}" title="Agregar">${I('plus')}</button></div>`).join('') || '<div class="empty">Ya tienes todos los widgets.</div>'}</div>`;
+        pane.innerHTML = row('Liquid en el reproductor', 'Tu música de Liquid en el dock y en el gadget. Si suena otra app, el reproductor la controla a ella', sw('liquid', S.liquid)) + `<div class="sect">En tu dock · arrastra para ordenar</div><div class="wlist"></div><div class="sect">Galería</div><div class="gallery">${off.map((w) => `<div class="gcard"><div class="witem" style="background:none;padding:0"><div class="ico">${I(WIDGET_ICON[w])}</div></div><div class="tx"><div class="t">${esc(C.WIDGETS[w].label)}</div><div class="s muted" style="font-size:11px">${esc(C.WIDGETS[w].desc)}</div></div><button class="iconbtn add" data-w="${w}" title="Agregar">${I('plus')}</button></div>`).join('') || '<div class="empty">Ya tienes todos los widgets.</div>'}</div>`;
         const wl = $('.wlist', pane);
         S.widgets.forEach((w) => {
           if (!C.WIDGETS[w]) return;
@@ -2452,6 +2567,7 @@
     if (current && current.tick) current.tick();
   });
   api.onMedia((m) => { M = m; segs.media && segs.media.update(); if (current && current.name === 'media') current.refresh(); });
+  if (api.onLiquid) api.onLiquid((l) => { L = l; segs.media && segs.media.update(); if (current && current.name === 'media') current.refresh(); });
   api.onPanel((p) => { const name = typeof p === 'string' ? p : p.name; openPanel(name, segs[name] && segs[name].el, { force: true, ...(p && p.opts ? p.opts : {}) }); });
   if (api.onData) api.onData(({ key, value }) => {
     D[key] = value;
@@ -2469,6 +2585,7 @@
     D = { events: [], notes: '', todos: [], snippets: [], water: { date: '', count: 0 }, focus: { date: '', count: 0 }, ...(st.data || {}) };
     if (st.tick) T = { ...T, ...st.tick };
     M = st.media || null;
+    L = st.liquid || null;
     dock.classList.add('enter');
     applySettings(st.settings);
     requestAnimationFrame(() => requestAnimationFrame(() => dock.classList.remove('enter')));

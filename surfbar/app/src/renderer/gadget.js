@@ -44,6 +44,7 @@
   };
 
   // ------------------------------------------------------------------ state
+  let L = null; // Liquid player state
   let S = null, D = {}, T = null, M = null, G = { id: ID, type: TYPE, size: 'm', opts: {} };
   const root = $('#g');
   root.classList.add('g-' + TYPE);
@@ -345,19 +346,44 @@
     };
   };
 
+  // Reproductor: Liquid when it plays or was the last thing used; otherwise whatever Windows is playing
   GD.media = () => ({
     media: true,
     mount(r) {
-      r.innerHTML = `<div class="media"><div class="art">${I('music')}</div><div class="meta"><div class="ti" style="font-weight:600"></div><div class="ar muted"></div><div class="ctl"><button class="ibtn pv" title="Anterior">${I('prev')}</button><button class="ibtn pp" title="Reproducir / pausar"></button><button class="ibtn nx" title="Siguiente">${I('next')}</button></div></div></div>`;
-      const cmd = (c) => { if (M) M.playing = c === 'toggle' ? !M.playing : M.playing; this.update(); api.sys.media(c).catch(() => {}); };
+      r.innerHTML = `<div class="media"><button class="art" title="Abrir el reproductor">${I('music')}</button><div class="meta"><div class="src"></div><div class="ti" style="font-weight:600"></div><div class="ar muted"></div><div class="bar"><i></i></div><div class="ctl"><button class="ibtn pv" title="Anterior">${I('prev')}</button><button class="ibtn pp" title="Reproducir / pausar"></button><button class="ibtn nx" title="Siguiente">${I('next')}</button></div></div></div>`;
+      const cmd = (c) => {
+        if (this.liq()) { if (L) L.playing = c === 'toggle' ? !L.playing : L.playing; this.update(); (api.liquid ? api.liquid.cmd(c) : Promise.resolve()).catch(() => {}); return; }
+        if (M) M.playing = c === 'toggle' ? !M.playing : M.playing; this.update(); api.sys.media(c).catch(() => {});
+      };
       $('.pv', r).onclick = () => cmd('prev'); $('.nx', r).onclick = () => cmd('next'); $('.pp', r).onclick = () => cmd('toggle');
+      $('.art', r).onclick = () => api.openPanel('media');
+      $('.bar', r).onclick = (ev) => { if (!this.liq() || !L || !L.duration) return; const b = ev.currentTarget.getBoundingClientRect(); api.liquid.cmd('seek', ((ev.clientX - b.left) / b.width) * L.duration); };
+      this.cover = null;
     },
+    liq() { return C.pickPlayer(L, M, S && S.liquid) === 'liquid'; },
     update() {
-      const m = M;
-      $('.ti').textContent = m && m.title ? m.title : 'Nada sonando';
-      $('.ar').textContent = m && m.title ? (m.artist || '') : 'Pon música en cualquier app';
-      $('.pp').innerHTML = I(m && m.playing ? 'pause' : 'play');
-      $('.art').style.background = m && m.title ? `linear-gradient(135deg, hsl(${hash(m.title) % 360} 70% 55%), hsl(${(hash(m.title) + 60) % 360} 70% 40%))` : '';
+      const lq = this.liq();
+      const t = lq && L ? L.track : null;
+      const m = !lq && M && M.title && !/surfbar/i.test(String(M.app || '')) ? M : null;
+      const title = lq ? (t ? t.t : 'Liquid') : m ? m.title : 'Nada sonando';
+      const sub = lq ? (t ? t.a : (L && L.error) || 'Toca play: suena tu música') : m ? m.artist || '' : 'Pon música en cualquier app';
+      const playing = lq ? !!(L && L.playing) : !!(m && m.playing);
+      $('.src').innerHTML = lq ? `${I('liquid')}Liquid` : m ? 'Windows' : '';
+      $('.ti').textContent = title;
+      $('.ar').textContent = sub;
+      $('.pp').innerHTML = I(playing ? 'pause' : 'play');
+      const time = lq ? (L ? L.time : 0) : m ? m.position : 0, dur = lq ? (L ? L.duration : 0) : m ? m.duration : 0;
+      $('.bar').hidden = !dur;
+      $('.bar i').style.width = dur ? `${Math.min(100, (time / dur) * 100)}%` : '0';
+      const cover = t && t.c ? t.c : '';
+      if (cover !== this.cover) {
+        this.cover = cover;
+        const art = $('.art');
+        art.style.backgroundImage = cover ? `url("${cover.replace(/"/g, '%22')}")` : '';
+        art.innerHTML = cover ? '' : I(lq ? 'liquid' : 'music');
+      }
+      if (!cover) $('.art').style.background = title && title !== 'Nada sonando' ? `linear-gradient(135deg, hsl(${hash(title) % 360} 70% 55%), hsl(${(hash(title) + 60) % 360} 70% 40%))` : '';
+      document.body.classList.toggle('playing', playing);
     },
   });
 
@@ -502,7 +528,7 @@
 
   (async function boot() {
     const st = await api.getState();
-    D = st.data || {}; T = st.tick || null; M = st.media || null;
+    D = st.data || {}; T = st.tick || null; M = st.media || null; L = st.liquid || null;
     G = (await api.gadget.get(ID)) || G;
     applySettings(st.settings);
     await g.mount(root);
@@ -511,7 +537,7 @@
     api.onSettings((s) => { applySettings(s); safe(() => g.update()); });
     if (g.tick) api.onTick((t) => { T = t; safe(() => g.update()); });
     else api.onTick((t) => { T = t; });
-    if (g.media) api.onMedia((m) => { M = m; safe(() => g.update()); });
+    if (g.media) { api.onMedia((m) => { M = m; safe(() => g.update()); }); if (api.onLiquid) api.onLiquid((l) => { L = l; safe(() => g.update()); }); }
     api.onData(({ key, value }) => { D[key] = value; if (g.data && g.data.includes(key) && !(document.activeElement && document.activeElement.matches('input, textarea'))) safe(() => g.update()); });
     api.onRecord((rec) => { G = rec; applySettings(S); safe(() => g.update()); });
     window.__gadgetReady = true;
@@ -529,12 +555,13 @@
     setInterval(() => { const t = tick(); tickers.forEach((cb) => cb(t)); }, 1000);
     return {
       demo: true,
-      getState: async () => ({ settings: { accent: '#3d8bff', theme: params.get('theme') || 'dark', showSeconds: true, clock24: false, city: { name: 'Ciudad de México' }, waterGoal: 8, textScale: 100, highContrast: params.has('contrast'), gadgetLock: false, pinned: ['Navegador', 'Música', 'Notas', 'Terminal', 'Fotos', 'Calculadora'].map((name) => ({ name })) }, data: { events: [{ date: d(0), time: '17:00', title: 'Dentista' }, { date: d(3), title: 'Cumpleaños de Ana' }, { date: d(9), time: '10:00', title: 'Junta de equipo' }], todos: [{ id: '1', text: 'Pagar la luz', done: false, due: d(1) }, { id: '2', text: 'Comprar café', done: false }, { id: '3', text: 'Llamar a mamá', done: true }], water: { date: ymd(today), count: 5 }, focus: { date: ymd(today), count: 3 } }, tick: tick(), media: { title: 'Ocean Eyes', artist: 'Lo-fi Café', playing: true } }),
+      getState: async () => ({ settings: { accent: '#3d8bff', theme: params.get('theme') || 'dark', showSeconds: true, clock24: false, city: { name: 'Ciudad de México' }, waterGoal: 8, textScale: 100, highContrast: params.has('contrast'), gadgetLock: false, pinned: ['Navegador', 'Música', 'Notas', 'Terminal', 'Fotos', 'Calculadora'].map((name) => ({ name })) }, data: { events: [{ date: d(0), time: '17:00', title: 'Dentista' }, { date: d(3), title: 'Cumpleaños de Ana' }, { date: d(9), time: '10:00', title: 'Junta de equipo' }], todos: [{ id: '1', text: 'Pagar la luz', done: false, due: d(1) }, { id: '2', text: 'Comprar café', done: false }, { id: '3', text: 'Llamar a mamá', done: true }], water: { date: ymd(today), count: 5 }, focus: { date: ymd(today), count: 3 } }, tick: tick(), media: { title: 'Ocean Eyes', artist: 'Lo-fi Café', playing: true, position: 80, duration: 200 }, liquid: params.has('liquid') ? { track: { id: 'demo:0', t: 'Let It Happen', a: 'Tame Impala', d: 467, c: 'https://lukoffmon.github.io/LiquidBrush/covers/songs/song-04.jpg' }, playing: true, time: 160, duration: 467, volume: 80, shuffle: false, repeat: 'off' } : null }),
       setData: async () => true,
       onSettings: noop, onMedia: noop, onData: noop, onRecord: noop, onTick: (cb) => { tickers.push(cb); return () => {}; },
       gadget: { get: async () => store, set: async (_id, p) => { store.opts = { ...store.opts, ...p }; localStorage.setItem('surf-gadget-' + ID, JSON.stringify(store)); return store; }, menu: async () => null, pickFolder: async () => null, photo: async () => ({ error: 'Vista previa: elige una carpeta en la app' }), add: async () => null },
       net: { weather: async () => ({ city: 'Ciudad de México', temp: 22, feels: 21, label: 'Parcialmente nublado', icon: 'partly', isDay: true, hi: 25, lo: 12, sunrise: `${ymd(today)}T07:02`, sunset: `${ymd(today)}T18:04`, hourly: hist(8, (i) => ({ t: new Date(Date.now() + i * 3600e3).toISOString(), temp: 22 - Math.round(i / 2), icon: i > 4 ? 'cloud' : 'partly', pop: i * 5 })), daily: hist(6, (i) => ({ t: d(i), hi: 24 + (i % 3), lo: 11 + (i % 2), icon: ['sun', 'partly', 'rain', 'cloud', 'sun', 'storm'][i], label: 'Pronóstico', pop: i * 10 })) }) },
       sys: { media: async () => true, command: async () => true },
+      liquid: { state: async () => null, cmd: async () => true }, onLiquid: noop,
       apps: { launch: async () => true, icon: async () => null },
       disks: async () => [{ letter: 'C:', total: 512e9, free: 183e9 }, { letter: 'D:', total: 1e12, free: 40e9 }],
       copy: async () => true, notify: async () => true, openPanel: async () => true,

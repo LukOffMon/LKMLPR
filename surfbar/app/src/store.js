@@ -57,6 +57,7 @@ const DEFAULTS = Object.freeze({
   highContrast: false,
   trayHost: true,
   winNumbers: true,
+  liquid: true,
   trayMigrated: false,
 });
 
@@ -86,6 +87,7 @@ function sanitize(s) {
   for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast', 'trayMigrated']) o[k] = !!o[k];
   o.trayHost = o.trayHost !== false;
   o.winNumbers = o.winNumbers !== false;
+  o.liquid = o.liquid !== false;
   o.countdown = o.countdown && typeof o.countdown.title === 'string' ? { title: o.countdown.title.slice(0, 40), date: /^\d{4}-\d{2}-\d{2}$/.test(o.countdown.date) ? o.countdown.date : '' } : { ...DEFAULTS.countdown };
   o.fxPair = /^[A-Z]{3}-[A-Z]{3}$/.test(o.fxPair) ? o.fxPair : DEFAULTS.fxPair;
   o.waterGoal = num(o.waterGoal, 1, 20, DEFAULTS.waterGoal);

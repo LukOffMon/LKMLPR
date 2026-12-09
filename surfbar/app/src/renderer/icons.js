@@ -78,6 +78,11 @@
     signal: '<path d="M5 19v-3M10 19v-6M15 19v-9M20 19V6"/>',
     chevronUp: '<path d="m6 15 6-6 6 6"/>',
     usb: '<path d="M12 21V8M12 3l-2.5 3.5h5zM12 15l-4-3V9.5M12 13l4-2.5V8.5"/><circle cx="8" cy="8.5" r="1.3"/><rect x="14.8" y="6.5" width="2.4" height="2.4" rx=".4"/><circle cx="12" cy="21" r="1.2" fill="currentColor"/>',
+    shuffle: '<path d="M3.5 7h3.2a4 4 0 0 1 3.3 1.8l4 6.4a4 4 0 0 0 3.3 1.8h3.2M3.5 17h3.2a4 4 0 0 0 3.3-1.8l.6-1M14 8.8l.4-.6A4 4 0 0 1 17.7 6.5h2.8"/><path d="m18 4 2.5 2.5L18 9M18 15l2.5 2.5L18 20"/>',
+    repeat: '<path d="M4.5 11V9.5a3 3 0 0 1 3-3h12M16.5 3.5l3 3-3 3M19.5 13v1.5a3 3 0 0 1-3 3h-12M7.5 20.5l-3-3 3-3"/>',
+    repeat1: '<path d="M4.5 11V9.5a3 3 0 0 1 3-3h12M16.5 3.5l3 3-3 3M19.5 13v1.5a3 3 0 0 1-3 3h-12M7.5 20.5l-3-3 3-3"/><path d="M11.3 10.6 12.6 10v4.5" stroke-width="1.6"/>',
+    list: '<path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.5" cy="6.5" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="17.5" r="1" fill="currentColor"/>',
+    liquid: '<path d="M12 3.2c3.3 4.1 5.8 7.4 5.8 10.6a5.8 5.8 0 0 1-11.6 0c0-3.2 2.5-6.5 5.8-10.6z"/><path d="M9.2 14.2a2.9 2.9 0 0 0 2.4 2.7"/>',
     star: '<path d="m12 3.8 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z"/>',
   };
   window.ICON = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.spark}</svg>`;

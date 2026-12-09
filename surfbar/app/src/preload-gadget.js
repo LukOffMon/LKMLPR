@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('surf', {
   gadget: { get: inv('gadget:get'), set: inv('gadget:set'), menu: inv('gadget:menu'), pickFolder: inv('gadget:pickFolder'), photo: inv('gadget:photo'), add: inv('gadget:add') },
   net: { weather: inv('net:weather') },
   sys: { media: inv('sys:media'), command: inv('sys:command') },
+  liquid: { state: inv('liquid:state'), cmd: inv('liquid:cmd') }, onLiquid: on('liquid'),
   apps: { launch: inv('apps:launch'), icon: inv('apps:icon') },
   disks: inv('disks:list'),
   copy: inv('clip:write'), notify: inv('notify'), openPanel: inv('gadget:openPanel'),
