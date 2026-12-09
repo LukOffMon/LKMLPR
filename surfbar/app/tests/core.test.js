@@ -166,7 +166,8 @@ test('v1.1 commands: settings pages, web, utilities, power, productivity', () =>
   assert.deepEqual([act('apagar').type, act('apagar').cmd], ['power', 'shutdown']);
   assert.equal(act('reiniciar').cmd, 'restart');
   assert.equal(act('suspender').cmd, 'sleep');
-  assert.equal(act('bandeja').type, 'peek');
+  assert.equal(act('bandeja').panel, 'tray'); // 1.6: the real tray
+  assert.equal(act('barra de windows').type, 'peek');
   assert.equal(act('importar barra').type, 'importpins');
   assert.equal(I('portapapeles').actions.find((a) => a.type === 'panel').panel, 'clipboard');
   assert.equal(act('limpiar portapapeles').type, 'clipclear');
@@ -178,7 +179,7 @@ test('v1.1 commands: settings pages, web, utilities, power, productivity', () =>
   // nothing regressed
   assert.equal(I('12*8.5').answer.text, '102');
   assert.equal(act('make it pink').value, '#ff3d7f');
-  assert.equal(Object.keys(C.WIDGETS).length, 51);
+  assert.equal(Object.keys(C.WIDGETS).length, 55);
 });
 
 test('v1.3: typos, discounts, brightness, tasks with dates', () => {

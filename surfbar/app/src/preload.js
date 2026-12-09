@@ -28,5 +28,10 @@ contextBridge.exposeInMainWorld('surf', {
   gadgets: { list: inv('gadgets:list'), add: inv('gadget:add'), remove: inv('gadget:remove'), clear: inv('gadget:clear'), resize: inv('gadget:resize') }, onData: on('data'),
   desk: { plan: inv('desk:plan'), organize: inv('desk:organize'), undo: inv('desk:undo'), canUndo: inv('desk:canUndo') },
   usageBump: inv('usage:bump'), usageGet: inv('usage:get'), snippetsSet: inv('snippets:set'), onPinnedActivate: on('pinned:activate'),
+  // 1.6: system tray of other apps, sound devices + mixer, devices, graphics, printers, network
+  tray: { list: inv('tray:list'), click: inv('tray:click') }, onTray: on('tray'),
+  audio: { devices: inv('audio:devices'), setDefault: inv('audio:default'), mixer: inv('audio:mixer'), mixerSet: inv('audio:mixerSet'), mic: inv('mic:volume') },
+  devices: { list: inv('devices:list'), props: inv('devices:props'), open: inv('devices:open'), bluetooth: inv('bt:list'), gpus: inv('gpu:list'), gpuTools: inv('gpu:tools'), printers: inv('printers:list'), setPrinter: inv('printers:default'), printerQueue: inv('printers:queue') },
+  network: { info: inv('net:info'), wifi: inv('wifi:list'), connect: inv('wifi:connect'), disconnect: inv('wifi:disconnect') },
   dataExport: inv('data:export'), dataImport: inv('data:import'), dataResetAll: inv('data:resetAll'), diagnostics: inv('app:diagnostics'), openLog: inv('app:openLog'), changelog: inv('app:changelog'),
 });

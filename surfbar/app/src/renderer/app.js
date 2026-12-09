@@ -203,6 +203,11 @@
     { id: 'darkMode', icon: 'contrast', label: 'Modo oscuro de Windows', sub: 'Apps y sistema' },
     { id: 'nightLight', icon: 'night', label: 'Luz nocturna', sub: 'Abre la configuración', ext: true },
     { id: 'dnd', icon: 'moon', label: 'No molestar', sub: 'Abre la configuración', ext: true },
+    { id: 'project', icon: 'desktop', label: 'Proyectar', sub: 'Duplicar o extender pantalla (Win+P)', ext: true },
+    { id: 'cast', icon: 'desktop', label: 'Transmitir', sub: 'A una pantalla inalámbrica (Win+K)', ext: true },
+    { id: 'batterySaver', icon: 'battery', label: 'Ahorro de energía', sub: 'Abre la configuración', ext: true },
+    { id: 'accessibility', icon: 'contrast', label: 'Accesibilidad', sub: 'Lupa, narrador, subtítulos…', ext: true },
+    { id: 'vpn', icon: 'lock', label: 'VPN', sub: 'Abre la configuración', ext: true },
   ];
   const tdef = (id) => TOGGLE_DEFS.find((t) => t.id === id);
   async function refreshToggles() {
@@ -213,7 +218,7 @@
   }
   async function setToggle(id, value) {
     const def = tdef(id);
-    if (def && def.ext) { await api.sys.toggle(id, true); toast(`${def.label}: abierto en Configuración`, { icon: 'external' }); return; }
+    if (def && def.ext) { await api.sys.toggle(id, true); if (!/Win\+/.test(def.sub)) toast(`${def.label}: abierto en Configuración`, { icon: 'external' }); return; }
     const prev = TOG[id];
     TOG[id] = value;
     segs.toggles && segs.toggles.update();
@@ -252,6 +257,18 @@
   };
 
   // ---------- volume
+  let OUT_NAME = '';
+  async function refreshOutName() {
+    if (!api.audio) return;
+    try { const d = await api.audio.devices(); const def = d.out.find((x) => x.isDefault); OUT_NAME = def ? shortDev(def.name, def.adapter) : ''; } catch { /* keep */ }
+    segs.volume && segs.volume.update();
+  }
+  // "Speakers" alone says little: use the adapter name when the device name is generic
+  function shortDev(name, adapter) {
+    const generic = /^(altavoces|speakers|auriculares|headphones|aud[ií]fonos?|micr[oó]fono|microphone|headset|digital audio|salida digital)$/i;
+    return (generic.test(String(name).trim()) && adapter ? adapter.replace(/\s*\(R\)/gi, '') : String(name)).slice(0, 28);
+  }
+  setTimeout(refreshOutName, 1500); setInterval(refreshOutName, 30000);
   const W_volume = () => {
     const e = el('div', '', `<div class="row"><span class="vi"></span><span class="name">Altavoces</span><span class="pct tabnum"></span></div><div class="bar"><i></i></div>`);
     let dragging = false, lastSend = 0, pending = null;
@@ -272,10 +289,15 @@
     e.addEventListener('pointerup', end); e.addEventListener('pointercancel', end);
     e.addEventListener('wheel', (ev) => { ev.preventDefault(); const v = clamp((T.volume ?? 50) + (ev.deltaY < 0 ? 2 : -2), 0, 100); T.volume = v; T.muted = false; upd(); api.sys.volume(v); }, { passive: false });
     $('.vi', e).addEventListener('click', () => { const m = !T.muted; T.muted = m; TOG.mute = m; upd(); api.sys.mute(m); });
+    $('.name', e).addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    $('.name', e).addEventListener('click', (ev) => { ev.stopPropagation(); openPanel('sound', e); });
+    $('.name', e).title = 'Salida de audio y mezclador';
+    e.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); openPanel('sound', e); });
     function upd() {
       const v = T.volume;
       $('.vi', e).innerHTML = I(T.muted || v === 0 ? 'mute' : 'vol');
       $('.pct', e).textContent = v == null ? '—' : `${v}%`;
+      $('.name', e).textContent = OUT_NAME || 'Altavoces';
       $('.bar i', e).style.width = `${v ?? 0}%`;
       e.classList.toggle('muted', !!T.muted);
     }
@@ -867,6 +889,44 @@
   const W_cleaner = infoW('spark', () => [CLEAN ? fmtBytes(totalClean()) : '—', 'para liberar'], 0, (e) => openPanel('optimize', e, { tab: 'clean' }));
   setInterval(() => { if (S && S.widgets.includes('cleaner')) loadClean(); }, 30 * 60 * 1000);
   const W_usb = btnW('usb', 'Expulsar una memoria USB', (e) => openPanel('usb', e));
+  // 1.6: the real notification area. Left click, right click (the app's own menu), double and middle click
+  // reach the app exactly as from the Windows tray.
+  let TRAY = [];
+  const TRAY_INLINE = 6;
+  const trayErr = (err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { error: true });
+  const trayName = (ic) => (ic.tip || '').split('\n')[0] || (ic.path || '').split(/[\\/]/).pop() || 'App';
+  function trayButton(ic, big) {
+    const b = el('button', 'trayic' + (big ? ' big' : ''));
+    b.title = trayName(ic);
+    b.setAttribute('aria-label', b.title);
+    if (ic.png) { const img = new Image(); img.alt = ''; img.draggable = false; img.src = ic.png; b.append(img); } else b.innerHTML = I('spark');
+    const fire = (button) => api.tray.click(ic.key, button).then((ok) => { if (!ok) toast('Esa app ya no responde en la bandeja', { error: true }); }).catch(trayErr);
+    b.onclick = (ev) => { ev.stopPropagation(); fire('left'); };
+    b.ondblclick = (ev) => { ev.stopPropagation(); fire('double'); };
+    b.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); fire('right'); };
+    b.onauxclick = (ev) => { if (ev.button === 1) { ev.preventDefault(); fire('middle'); } };
+    return b;
+  }
+  const W_tray = () => {
+    const e = el('div', 'traybox');
+    const draw = () => {
+      e.innerHTML = '';
+      if (!P.isWin) { e.append(el('span', 'muted', 'Bandeja')); return; }
+      TRAY.slice(0, TRAY_INLINE).forEach((ic) => e.append(trayButton(ic)));
+      const more = el('button', 'trayic more', I('chevronUp'));
+      more.title = TRAY.length > TRAY_INLINE ? `${TRAY.length - TRAY_INLINE} iconos más` : 'Bandeja del sistema';
+      more.onclick = (ev) => { ev.stopPropagation(); openPanel('tray', e); };
+      e.append(more);
+      requestAnimationFrame(fitDock);
+    };
+    draw();
+    return { el: e, update: draw };
+  };
+  if (api.onTray) api.onTray((list) => { const next = Array.isArray(list) ? list : []; const changed = JSON.stringify(next.map((i) => [i.key, i.changed])) !== JSON.stringify(TRAY.map((i) => [i.key, i.changed])); TRAY = next; if (!changed) return; segs.tray && segs.tray.update(); if (current && current.name === 'tray') current.refresh(); });
+  if (api.tray) api.tray.list().then((l) => { TRAY = Array.isArray(l) ? l : []; segs.tray && segs.tray.update(); }).catch(() => {});
+  const W_devices = btnW('chip', 'Dispositivos: Bluetooth, sonido, gráficos, impresoras', (e) => openPanel('devices', e));
+  const W_notifications = btnW('spark', 'Centro de notificaciones de Windows (Win+N)', () => api.sys.command('notifications'));
+  const W_taskview = btnW('icons', 'Vista de tareas y escritorios virtuales (Win+Tab)', () => api.sys.command('taskView'));
   const W_spacer = () => { const e = el('div', ''); e.style.cssText = 'width:calc(var(--bar)*.6);background:transparent;padding:0'; return { el: e }; };
   const W_separator = () => { const e = el('div', ''); e.style.cssText = 'width:1px;padding:0;margin:0 2px;height:55%;align-self:center;background:var(--line)'; return { el: e }; };
   // reminders
@@ -1096,12 +1156,267 @@
     const body = $('.pbody', e);
     async function draw() {
       let ds = []; try { ds = await api.care.usb(); } catch { ds = []; }
-      if (!ds.length) { body.innerHTML = '<div class="empty">No hay memorias USB conectadas.</div>'; return; }
-      body.innerHTML = ds.map((d, i) => `<div class="trow"><div class="tic">${I('usb')}</div><div class="tx"><div class="t">${esc(d.label || 'Memoria USB')} (${esc(d.letter)})</div><div class="s">${fmtBytes(d.free)} libres de ${fmtBytes(d.size)}</div></div><button class="btn sm pri ej" data-i="${i}">Expulsar</button></div>`).join('');
-      $$('.ej', body).forEach((b) => { b.onclick = async () => { const d = ds[+b.dataset.i]; b.disabled = true; b.textContent = 'Expulsando…'; try { const ok = await api.care.eject(d.letter); toast(ok ? `Ya puedes quitar ${d.label || d.letter}` : `${d.letter} sigue en uso: cierra lo que la esté usando`, { icon: 'usb', error: !ok }); } catch (err) { toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { error: true }); } draw(); }; });
+      const safe = `<div class="links"><button class="btn sm sr">${I('external')}Quitar hardware de forma segura (Windows)</button></div>`;
+      if (!ds.length) { body.innerHTML = '<div class="empty">No hay memorias ni discos USB conectados.</div>' + safe; $('.sr', body).onclick = () => api.sys.command('safeRemove'); return; }
+      body.innerHTML = ds.map((d, i) => `<div class="trow"><div class="tic">${I(d.fixed ? 'disk' : 'usb')}</div><div class="tx"><div class="t">${esc(d.label || (d.fixed ? 'Disco USB' : 'Memoria USB'))} (${esc(d.letter)})</div><div class="s">${fmtBytes(d.free)} libres de ${fmtBytes(d.size)}</div></div><button class="btn sm pri ej" data-i="${i}">Expulsar</button></div>`).join('') + safe;
+      $('.sr', body).onclick = () => api.sys.command('safeRemove');
+      $$('.ej', body).forEach((b) => { b.onclick = async () => { const d = ds[+b.dataset.i]; b.disabled = true; b.textContent = 'Expulsando…'; try { const ok = await api.care.eject(d.letter); toast(ok ? `Ya puedes quitar ${d.label || d.letter}` : `${d.letter} sigue en uso o Windows no la deja expulsar aquí: cierra lo que la use o usa «Quitar hardware de forma segura»`, { icon: 'usb', error: !ok, ms: ok ? 2600 : 7000 }); } catch (err) { toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { error: true }); } draw(); }; });
     }
     draw();
     return { el: e };
+  }
+
+  // ================================================================== 1.6 panels
+  const errText = (err) => String((err && err.message) || err || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  const winOnly = (body) => { if (P.isWin) return false; body.innerHTML = '<div class="empty">Solo en Windows.</div>'; return true; };
+  const linkRow = (items) => `<div class="links">${items.map(([kind, val, icon, label]) => `<button class="btn sm" data-${kind}="${esc(val)}">${I(icon)}${esc(label)}</button>`).join('')}</div>`;
+  function wireLinks(root, go) {
+    $$('[data-c]', root).forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); api.sys.command(b.dataset.c); }; });
+    $$('[data-u]', root).forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); api.openUrl(b.dataset.u); }; });
+    $$('[data-dev]', root).forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); api.devices.open(b.dataset.dev); }; });
+    if (go) $$('[data-goto]', root).forEach((b) => { b.onclick = () => go(b.dataset.goto); });
+  }
+  const slider = (r, lab) => { r.style.setProperty('--p', r.value + '%'); if (lab) lab.textContent = r.value + '%'; };
+  const holdDrag = (r) => { r.addEventListener('pointerdown', () => { dragLock = true; }); r.addEventListener('pointerup', () => { dragLock = false; }); };
+
+  // ---------- system tray (all icons)
+  function TrayPanel() {
+    const e = el('section', 'data trayp', head('Bandeja del sistema', 'Clic: abrir · clic derecho: el menú de la app') + '<div class="pbody"><div class="traygrid"></div><div class="s muted note hint"></div></div>');
+    wireClose(e);
+    const grid = $('.traygrid', e);
+    function draw() {
+      grid.innerHTML = '';
+      if (!P.isWin) { grid.innerHTML = '<div class="empty">Solo en Windows.</div>'; return; }
+      if (!TRAY.length) grid.innerHTML = '<div class="empty">Aún no hay iconos.<br>Las apps los agregan unos segundos después de que SurfBar arranca.</div>';
+      TRAY.forEach((ic, i) => {
+        const r = el('div', 'trow');
+        r.style.setProperty('--i', i);
+        r.append(trayButton(ic, true));
+        const tx = el('div', 'tx', `<div class="t">${esc(trayName(ic))}</div><div class="s">${esc((ic.path || '').split(/[\\/]/).pop())}</div>`);
+        tx.style.cursor = 'pointer';
+        tx.onclick = () => api.tray.click(ic.key, 'left').catch(trayErr);
+        tx.oncontextmenu = (ev) => { ev.preventDefault(); api.tray.click(ic.key, 'right').catch(trayErr); };
+        r.append(tx);
+        grid.append(r);
+      });
+      $('.hint', e).textContent = S.widgets.includes('tray') ? '' : 'Pon el widget «Bandeja del sistema» en el dock para tener estos iconos siempre a mano.';
+    }
+    draw();
+    return { el: e, refresh: draw };
+  }
+
+  // ---------- sound: output, input, per-app volume
+  function SoundPanel() {
+    const e = el('section', 'settings optp soundp', head('Sonido', 'Salida, micrófono y volumen de cada app') + '<div class="pbody"><div class="empty">Leyendo dispositivos…</div></div>');
+    wireClose(e);
+    const body = $('.pbody', e);
+    if (winOnly(body)) return { el: e };
+    let devs = { out: [], in: [] }, mix = [], mic = null;
+    const devRow = (d) => `<button class="srow devpick${d.isDefault ? ' cur' : ''}" data-id="${esc(d.id)}"><span class="radio${d.isDefault ? ' on' : ''}"></span><div class="tx"><div class="t">${esc(d.name)}</div><div class="s">${esc(d.adapter || '')}</div></div></button>`;
+    async function load() {
+      [devs, mix, mic] = await Promise.all([api.audio.devices().catch(() => ({ out: [], in: [] })), api.audio.mixer().catch(() => []), api.audio.mic().catch(() => null)]);
+      draw();
+    }
+    function draw() {
+      const st = body.scrollTop;
+      body.innerHTML = `<div class="sect">Salida</div>${devs.out.map(devRow).join('') || '<div class="empty">No hay salidas de audio activas.</div>'}
+        <div class="sliders"><label>${I('vol')}<input type="range" class="mv" min="0" max="100" step="1" aria-label="Volumen general"><b class="tabnum mvp"></b></label></div>
+        <div class="sect">Micrófono</div>${devs.in.map(devRow).join('') || '<div class="empty">No hay micrófonos activos.</div>'}
+        ${mic != null ? `<div class="sliders"><label>${I('mic')}<input type="range" class="micv" min="0" max="100" step="1" aria-label="Nivel del micrófono"><b class="tabnum micp"></b></label></div>` : ''}
+        <div class="sect">Volumen por app</div><div class="mixer"></div>
+        ${linkRow([['c', 'soundPanel', 'external', 'Panel de sonido clásico'], ['u', 'ms-settings:apps-volume', 'gear', 'Mezclador de Windows'], ['u', 'ms-settings:sound', 'gear', 'Configuración de sonido']])}`;
+      $$('.devpick', body).forEach((b) => { b.onclick = async () => { if (b.classList.contains('cur')) return; try { await api.audio.setDefault(b.dataset.id); toast('Dispositivo de audio cambiado', { icon: 'vol' }); } catch (err) { toast(errText(err), { error: true }); } await load(); refreshOutName(); }; });
+      const mv = $('.mv', body), mvp = $('.mvp', body);
+      mv.value = T.volume ?? 50; slider(mv, mvp); holdDrag(mv);
+      mv.addEventListener('input', debounce(() => { slider(mv, mvp); T.volume = +mv.value; T.muted = false; segs.volume && segs.volume.update(); api.sys.volume(+mv.value); }, 30));
+      const micv = $('.micv', body);
+      if (micv) {
+        const micp = $('.micp', body); micv.value = mic; slider(micv, micp); holdDrag(micv);
+        micv.addEventListener('input', () => slider(micv, micp));
+        micv.addEventListener('change', () => { mic = +micv.value; api.audio.mic(mic).catch((err) => toast(errText(err), { error: true })); });
+      }
+      drawMixer();
+      wireLinks(body);
+      body.scrollTop = st;
+    }
+    function drawMixer() {
+      const box = $('.mixer', body); if (!box) return;
+      box.innerHTML = mix.length ? '' : '<div class="empty" style="padding:14px">Ninguna app está usando el sonido.</div>';
+      mix.forEach((m) => {
+        const r = el('div', 'srow mixrow' + (m.active ? ' on' : ''));
+        const ic = el('div', 'mixic');
+        if (m.system) ic.innerHTML = I('vol'); else iconInto(ic, { name: m.name, path: m.path, target: m.path });
+        r.append(ic);
+        const tx = el('div', 'tx', `<div class="t">${esc(m.name)}${m.active ? ' <span class="live" title="Sonando ahora">●</span>' : ''}</div><div class="rr"><input type="range" min="0" max="100" step="1" aria-label="Volumen de ${esc(m.name)}"><b class="tabnum"></b></div>`);
+        r.append(tx);
+        const mb = el('button', 'iconbtn' + (m.muted ? ' on' : ''), I(m.muted ? 'mute' : 'vol'));
+        mb.title = m.muted ? 'Activar sonido' : 'Silenciar';
+        r.append(mb);
+        const rg = $('input', tx), lab = $('b', tx);
+        rg.value = m.volume; slider(rg, lab); holdDrag(rg);
+        const push = debounce(() => api.audio.mixerSet(m.pid, { volume: +rg.value }).catch(() => {}), 40);
+        rg.addEventListener('input', () => { slider(rg, lab); m.volume = +rg.value; push(); });
+        mb.onclick = async () => { m.muted = !m.muted; try { await api.audio.mixerSet(m.pid, { mute: m.muted }); } catch (err) { toast(errText(err), { error: true }); } drawMixer(); };
+        box.append(r);
+      });
+    }
+    load();
+    // apps start and stop playing: refresh the mixer while the panel is open (never while dragging)
+    const sig = (l) => JSON.stringify(l.map((x) => [x.pid, x.active, x.muted]));
+    const iv = setInterval(async () => { if (dragLock) return; try { const m2 = await api.audio.mixer(); if (sig(m2) !== sig(mix)) { mix = m2; drawMixer(); } } catch { /* keep */ } }, 3000);
+    return { el: e, cleanup: () => clearInterval(iv) };
+  }
+
+  // ---------- devices: what Device Manager and Settings → Bluetooth & devices show
+  const CLASS_ES = { AudioEndpoint: 'Entradas y salidas de audio', Battery: 'Baterías', Biometric: 'Biométricos', Bluetooth: 'Bluetooth', Camera: 'Cámaras', Image: 'Cámaras y escáneres', Computer: 'Equipo', DiskDrive: 'Unidades de disco', Display: 'Adaptadores de pantalla', Firmware: 'Firmware', HIDClass: 'Dispositivos de interfaz humana', Keyboard: 'Teclados', MEDIA: 'Sonido, video y juegos', Monitor: 'Monitores', Mouse: 'Mouse y dispositivos señaladores', Net: 'Adaptadores de red', Ports: 'Puertos (COM y LPT)', PrintQueue: 'Colas de impresión', Printer: 'Impresoras', Processor: 'Procesadores', SCSIAdapter: 'Controladoras de almacenamiento', SecurityDevices: 'Dispositivos de seguridad', SoftwareComponent: 'Componentes de software', SoftwareDevice: 'Dispositivos de software', System: 'Dispositivos del sistema', USB: 'Controladoras USB', USBDevice: 'Dispositivos USB', Volume: 'Volúmenes de almacenamiento', WPD: 'Dispositivos portátiles', HDC: 'Controladoras IDE ATA/ATAPI', SmartCardReader: 'Lectores de tarjetas inteligentes', Sensor: 'Sensores', Extension: 'Extensiones', VolumeSnapshot: 'Instantáneas de volumen', XboxComposite: 'Periféricos Xbox' };
+  const PROBLEM_ES = { 1: 'no está bien configurado', 3: 'el controlador está dañado o falta memoria', 10: 'no puede iniciar', 12: 'no hay recursos libres', 14: 'necesita reiniciar la PC', 18: 'hay que reinstalar el controlador', 19: 'el registro tiene datos dañados', 21: 'Windows lo está quitando', 22: 'está deshabilitado', 24: 'no está presente o falta el controlador', 28: 'no tiene controlador instalado', 29: 'el firmware lo deshabilitó', 31: 'Windows no pudo cargar el controlador', 32: 'su servicio está deshabilitado', 37: 'el controlador no se pudo iniciar', 39: 'el controlador está dañado o falta', 41: 'el controlador cargó pero no encuentra el hardware', 43: 'Windows lo detuvo porque reportó problemas', 45: 'no está conectado', 47: 'está preparado para quitarse', 48: 'el controlador fue bloqueado por incompatible', 52: 'no se pudo verificar la firma del controlador' };
+  const problemText = (code) => (PROBLEM_ES[code] ? `Error ${code}: ${PROBLEM_ES[code]}` : `Error ${code}`);
+  const VENDOR = { nvidia: 'NVIDIA', amd: 'AMD', intel: 'Intel' };
+  function DevicesPanel(opts) {
+    let tab = opts.tab || 'summary';
+    const e = el('section', 'settings optp devp', head('Dispositivos', 'Bluetooth, sonido, gráficos, impresoras y el Administrador de dispositivos') + '<div class="otabs segctl"></div><div class="pbody"></div>');
+    wireClose(e);
+    const tabsEl = $('.otabs', e), body = $('.pbody', e);
+    const TABS = [['summary', 'Resumen'], ['bt', 'Bluetooth'], ['gpu', 'Gráficos'], ['print', 'Impresoras'], ['all', 'Todos']];
+    tabsEl.innerHTML = TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'sel' : ''}">${l}</button>`).join('');
+    const go = (t) => { tab = t; $$('button', tabsEl).forEach((x) => x.classList.toggle('sel', x.dataset.t === t)); draw(); };
+    $$('button', tabsEl).forEach((b) => { b.onclick = () => go(b.dataset.t); });
+    const wait = (t) => { body.innerHTML = `<div class="empty">${t}</div>`; };
+    let onlyProblems = !!opts.problems, filter = '';
+    const card = (t, icon, title, sub, warn) => `<button class="srow sumrow${warn ? ' warn' : ''}" data-goto="${t}"><div class="tic">${I(icon)}</div><div class="tx"><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div>${I('chevron')}</button>`;
+    async function draw() {
+      if (winOnly(body)) return;
+      const want = tab;
+      if (tab === 'summary') {
+        wait('Revisando tu equipo…');
+        const [all, gpus, bt, prn, usb] = await Promise.all([api.devices.list().catch(() => []), api.devices.gpus().catch(() => []), api.devices.bluetooth().catch(() => []), api.devices.printers().catch(() => []), api.care.usb().catch(() => [])]);
+        if (tab !== want) return;
+        const probs = all.filter((d) => d.problem), btOn = bt.filter((d) => d.connected), defP = prn.find((p) => p.isDefault), g = gpus[0];
+        body.innerHTML = (probs.length ? card('problems', 'x', `${probs.length} ${probs.length === 1 ? 'dispositivo con problemas' : 'dispositivos con problemas'}`, probs.slice(0, 2).map((d) => d.name).join(' · '), true) : '')
+          + card('bt', 'bluetooth', 'Bluetooth', bt.length ? `${btOn.length} conectados de ${bt.length} emparejados${btOn.filter((d) => d.battery != null).map((d) => ` · ${d.name} ${d.battery}%`).join('')}` : 'Sin dispositivos emparejados')
+          + card('sound', 'vol', 'Sonido', OUT_NAME ? `Salida: ${OUT_NAME} · micrófono y mezclador` : 'Salida, micrófono y mezclador')
+          + card('gpu', 'chip', gpus.length ? gpus.map((x) => x.name).join(' + ') : 'Gráficos', g ? `Driver ${g.driver}${g.vram ? ` · ${fmtBytes(g.vram)}` : ''}${g.refresh ? ` · ${g.refresh} Hz` : ''} · panel de control` : 'Tarjeta de video')
+          + card('print', 'file', 'Impresoras', defP ? `Predeterminada: ${defP.name}` : `${prn.length} impresoras`)
+          + card('usb', 'usb', 'USB', usb.length ? usb.map((u) => `${u.label || 'Unidad'} (${u.letter})`).join(' · ') : 'Ninguna unidad USB conectada')
+          + card('all', 'icons', 'Todos los dispositivos', `${all.length} dispositivos · como el Administrador de dispositivos`)
+          + linkRow([['c', 'devmgmt', 'external', 'Administrador de dispositivos'], ['u', 'ms-settings:bluetooth', 'plus', 'Agregar un dispositivo'], ['c', 'msinfo', 'chip', 'Información del sistema']]);
+        wireLinks(body, (t) => { if (t === 'sound' || t === 'usb') openPanel(t, null, { force: true }); else if (t === 'problems') { onlyProblems = true; go('all'); } else go(t); });
+      } else if (tab === 'bt') {
+        wait('Buscando dispositivos Bluetooth…');
+        const [bt, tg] = await Promise.all([api.devices.bluetooth().catch((err) => ({ err })), api.sys.toggles().catch(() => ({}))]);
+        if (tab !== want) return;
+        const radio = tg.bluetooth;
+        let html = radio == null ? '' : `<div class="srow"><div class="tx"><div class="t">Bluetooth</div><div class="s">${radio ? 'Activado' : 'Desactivado'}</div></div><button class="sw2 btr${radio ? ' on' : ''}" aria-label="Bluetooth"></button></div>`;
+        if (bt.err) html += `<div class="empty">No pude leer Bluetooth: ${esc(errText(bt.err))}</div>`;
+        else if (!bt.length) html += `<div class="empty">${radio == null ? 'Este equipo no tiene Bluetooth o está apagado.' : 'No hay dispositivos emparejados.'}</div>`;
+        else html += bt.sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)).map((d) => `<div class="srow"><div class="tic${d.connected ? ' on' : ''}">${I('bluetooth')}</div><div class="tx"><div class="t">${esc(d.name)}</div><div class="s">${d.connected ? 'Conectado' : 'Emparejado · sin conectar'}${d.le ? ' · Bluetooth LE' : ''}</div></div>${d.battery != null ? `<span class="batt${d.battery <= 20 ? ' low' : ''}" title="Batería">${I('battery')}${d.battery}%</span>` : ''}${d.id ? `<button class="iconbtn" data-dev="${esc(d.id)}" title="Propiedades del dispositivo">${I('gear')}</button>` : ''}</div>`).join('');
+        html += '<div class="s muted note">Para conectar, desconectar o emparejar uno nuevo, Windows pide hacerlo desde su configuración.</div>' + linkRow([['u', 'ms-settings:bluetooth', 'plus', 'Agregar o conectar'], ['u', 'ms-settings:connecteddevices', 'gear', 'Todos los dispositivos']]);
+        body.innerHTML = html;
+        const sw = $('.btr', body); if (sw) sw.onclick = async () => { const ok = await setToggle('bluetooth', !radio); if (ok) setTimeout(draw, 1200); };
+        wireLinks(body);
+      } else if (tab === 'gpu') {
+        wait('Leyendo tu tarjeta de video…');
+        const [gpus, tools] = await Promise.all([api.devices.gpus().catch(() => []), api.devices.gpuTools().catch(() => [])]);
+        if (tab !== want) return;
+        const hasNvidia = gpus.some((g) => /nvidia|geforce|rtx|gtx|quadro/i.test(g.name));
+        let html = gpus.map((g) => `<div class="srow"><div class="tic">${I('chip')}</div><div class="tx"><div class="t">${esc(g.name)}</div><div class="s">Driver ${esc(g.driver || '—')}${g.date ? ` del ${esc(g.date)}` : ''}${g.vram ? ` · ${fmtBytes(g.vram)} de memoria` : ''}${g.refresh ? ` · ${g.refresh} Hz` : ''}${g.status && g.status !== 'OK' ? ` · Estado: ${esc(g.status)}` : ''}</div></div>${g.id ? `<button class="iconbtn" data-dev="${esc(g.id)}" title="Propiedades del controlador">${I('gear')}</button>` : ''}</div>`).join('') || '<div class="empty">No pude leer la tarjeta de video.</div>';
+        html += '<div class="sect">Paneles de control</div>';
+        html += tools.map((t, i) => `<button class="srow tool" data-i="${i}"><div class="tic vend ${t.vendor}">${esc(VENDOR[t.vendor] || '')}</div><div class="tx"><div class="t">${esc(t.name)}</div><div class="s">${esc(t.app.name)}</div></div><span class="btn sm pri">Abrir</span></button>`).join('');
+        if (hasNvidia && !tools.some((t) => t.id === 'nvcp')) html += `<div class="srow"><div class="tx"><div class="t">Panel de control de NVIDIA</div><div class="s">No está instalado: es gratis en Microsoft Store</div></div><button class="btn sm" data-u="ms-windows-store://pdp/?ProductId=9NF8H0H7WMLT">${I('import')}Instalar</button></div>`;
+        if (!tools.length && !hasNvidia) html += '<div class="empty" style="padding:12px">No encontré el panel del fabricante de tu tarjeta.</div>';
+        html += linkRow([['u', 'ms-settings:display-advancedgraphics', 'gear', 'Gráficos por app (Windows)'], ['u', 'ms-settings:display', 'desktop', 'Pantalla'], ['c', 'dxdiag', 'chip', 'DxDiag']]);
+        body.innerHTML = html;
+        $$('.tool', body).forEach((b) => { b.onclick = async () => { const t = tools[+b.dataset.i]; await api.apps.launch(t.app); toast(`Abriendo ${t.name}…`, { icon: 'chip' }); closePanel(); }; });
+        wireLinks(body);
+      } else if (tab === 'print') {
+        wait('Buscando impresoras…');
+        const prn = await api.devices.printers().catch(() => []);
+        if (tab !== want) return;
+        body.innerHTML = (prn.map((p, i) => `<div class="srow"><div class="tic${p.isDefault ? ' on' : ''}">${I('file')}</div><div class="tx"><div class="t">${esc(p.name)}</div><div class="s">${p.isDefault ? 'Predeterminada · ' : ''}${p.offline ? 'Sin conexión' : 'Lista'}${p.network ? ' · en red' : ''}</div></div><button class="btn sm q" data-i="${i}">Cola</button>${p.isDefault ? '' : `<button class="btn sm df" data-i="${i}">Predeterminada</button>`}</div>`).join('') || '<div class="empty">No hay impresoras instaladas.</div>')
+          + linkRow([['u', 'ms-settings:printers', 'plus', 'Agregar impresora o escáner']]);
+        $$('.q', body).forEach((b) => { b.onclick = () => api.devices.printerQueue(prn[+b.dataset.i].name); });
+        $$('.df', body).forEach((b) => { b.onclick = async () => { try { await api.devices.setPrinter(prn[+b.dataset.i].name); toast('Impresora predeterminada cambiada', { icon: 'check' }); } catch (err) { toast(errText(err), { error: true }); } draw(); }; });
+        wireLinks(body);
+      } else if (tab === 'all') {
+        wait('Leyendo todos los dispositivos…');
+        let all = []; try { all = await api.devices.list(); } catch (err) { wait(`No pude leer los dispositivos: ${esc(errText(err))}`); return; }
+        if (tab !== want) return;
+        const probs = all.filter((d) => d.problem).length;
+        body.innerHTML = `<div class="devtools"><input class="field dfl" placeholder="Filtrar por nombre o tipo…" value="${esc(filter)}" aria-label="Filtrar dispositivos"><button class="btn sm pb${onlyProblems ? ' pri' : ''}">${probs} con problemas</button><button class="btn sm" data-c="devmgmt">${I('external')}Administrador</button></div><div class="devlist"></div>`;
+        const list = $('.devlist', body);
+        const paint = () => {
+          const f = filter.trim().toLowerCase();
+          const rows = all.filter((d) => (!onlyProblems || d.problem) && (!f || d.name.toLowerCase().includes(f) || (CLASS_ES[d.cls] || d.cls || '').toLowerCase().includes(f)));
+          const groups = {};
+          for (const d of rows) (groups[d.cls || 'Otros'] = groups[d.cls || 'Otros'] || []).push(d);
+          const bad = (k) => (groups[k].some((d) => d.problem) ? 1 : 0);
+          const keys = Object.keys(groups).sort((a, b) => (bad(b) - bad(a)) || (CLASS_ES[a] || a).localeCompare(CLASS_ES[b] || b));
+          list.innerHTML = keys.map((k) => `<details${f || onlyProblems || bad(k) ? ' open' : ''}><summary>${esc(CLASS_ES[k] || k)} <span class="muted">${groups[k].length}</span></summary>${groups[k].sort((a, b) => a.name.localeCompare(b.name)).map((d) => `<div class="devrow${d.problem ? ' bad' : ''}" data-id="${esc(d.id)}" tabindex="0"><div class="tx"><div class="t">${esc(d.name)}</div>${d.problem ? `<div class="s err">${esc(problemText(d.problem))}</div>` : ''}<div class="props"></div></div><button class="iconbtn" data-dev="${esc(d.id)}" title="Propiedades de Windows">${I('gear')}</button></div>`).join('')}</details>`).join('') || '<div class="empty">Nada coincide.</div>';
+          $$('.devrow', list).forEach((r) => { r.onclick = () => toggleProps(r); r.onkeydown = (ev) => { if (ev.key === 'Enter') toggleProps(r); }; });
+          wireLinks(list);
+        };
+        $('.dfl', body).addEventListener('input', debounce((ev) => { filter = ev.target.value; paint(); }, 150));
+        $('.pb', body).onclick = (ev) => { onlyProblems = !onlyProblems; ev.currentTarget.classList.toggle('pri', onlyProblems); paint(); };
+        paint();
+        wireLinks($('.devtools', body));
+      }
+    }
+    async function toggleProps(r) {
+      const box = $('.props', r);
+      if (box.innerHTML) { box.innerHTML = ''; return; }
+      box.innerHTML = '<span class="muted">Leyendo…</span>';
+      let p; try { p = await api.devices.props(r.dataset.id); } catch (err) { box.innerHTML = `<span class="err">${esc(errText(err))}</span>`; return; }
+      const rows = [['Fabricante', p.Manufacturer], ['Controlador', p.DriverVersion && `${p.DriverVersion}${p.DriverDate ? ` (${p.DriverDate})` : ''}${p.DriverProvider ? ` · ${p.DriverProvider}` : ''}`], ['Ubicación', p.LocationInfo], ['Servicio', p.Service], ['Nombre en el bus', p.BusReportedDeviceDesc], ['Id. de hardware', Array.isArray(p.HardwareIds) ? p.HardwareIds[0] : p.HardwareIds], ['Id. de instancia', p.id]].filter(([, v]) => v);
+      box.innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl><button class="btn sm cp">${I('copy')}Copiar</button>`;
+      $('.cp', box).onclick = (ev) => { ev.stopPropagation(); api.copy(rows.map(([k, v]) => `${k}: ${v}`).join('\n')); toast('Detalles copiados', { icon: 'copy' }); };
+      box.onclick = (ev) => ev.stopPropagation();
+    }
+    draw();
+    return { el: e };
+  }
+
+  // ---------- network: connection, Wi-Fi networks, IP
+  function NetworkPanel() {
+    const e = el('section', 'settings optp netp', head('Red e internet', 'Tu conexión y las redes Wi-Fi cercanas') + '<div class="pbody"><div class="empty">Leyendo la conexión…</div></div>');
+    wireClose(e);
+    const body = $('.pbody', e);
+    if (winOnly(body)) return { el: e };
+    const LEVEL = { InternetAccess: 'Conectado a internet', LocalAccess: 'Solo red local (sin internet)', ConstrainedInternetAccess: 'Internet limitado (¿falta iniciar sesión en la red?)', None: 'Sin conexión' };
+    const barsOf = (n) => '▂▄▆█'.slice(0, Math.max(1, Math.min(4, n || 0)));
+    let wifi = null, asking = '';
+    async function draw() {
+      const info = await api.network.info().catch(() => ({ ifaces: [] }));
+      let html = `<div class="srow"><div class="tic on">${I(info.wifi ? 'wifi' : 'globe')}</div><div class="tx"><div class="t">${esc(info.name || 'Sin conexión')} ${info.wifi && info.bars != null ? `<span class="muted">${barsOf(info.bars)}</span>` : ''}</div><div class="s">${esc(LEVEL[info.level] || info.level || '')}${info.metered ? ' · conexión de uso medido' : ''}</div></div></div>`;
+      html += (info.ifaces || []).map((i) => `<div class="srow"><div class="tx"><div class="t">${esc(i.name)}</div><div class="s tabnum">IP ${esc(i.ip)} · MAC ${esc(i.mac)}</div></div><button class="iconbtn cpip" data-ip="${esc(i.ip)}" title="Copiar IP">${I('copy')}</button></div>`).join('');
+      html += `<div class="sect">Wi-Fi</div><div class="wifibox">${wifi ? '' : '<div class="empty" style="padding:12px">Buscando redes…</div>'}</div>`;
+      html += linkRow([['u', 'ms-availablenetworks:', 'wifi', 'Redes de Windows'], ['u', 'ms-settings:network-vpn', 'lock', 'VPN'], ['u', 'ms-settings:network-mobilehotspot', 'hotspot', 'Zona con cobertura'], ['c', 'netConnections', 'external', 'Adaptadores'], ['u', 'ms-settings:network', 'gear', 'Configuración']]);
+      body.innerHTML = html;
+      $$('.cpip', body).forEach((b) => { b.onclick = () => { api.copy(b.dataset.ip); toast('IP copiada', { icon: 'copy' }); }; });
+      wireLinks(body);
+      drawWifi();
+    }
+    function drawWifi() {
+      const box = $('.wifibox', body); if (!box || !wifi) return;
+      if (!wifi.ok) { box.innerHTML = `<div class="s muted note">${esc(wifi.error || 'Wi-Fi no disponible')}</div>`; return; }
+      if (!wifi.list.length) { box.innerHTML = '<div class="empty" style="padding:12px">No hay redes Wi-Fi a la vista.</div>'; return; }
+      box.innerHTML = wifi.list.map((n, i) => `<div class="srow wrow${n.connected ? ' on' : ''}" data-i="${i}"><div class="tic${n.connected ? ' on' : ''}">${I('wifi')}</div><div class="tx"><div class="t">${esc(n.ssid)} ${n.secure ? I('lock') : ''}</div><div class="s">${barsOf(n.bars)} · ${n.ghz} GHz${n.connected ? ' · conectada' : n.secure ? '' : ' · abierta'}</div>${asking === n.ssid ? `<form class="pw"><input class="field" type="password" placeholder="Contraseña de ${esc(n.ssid)}" autocomplete="off" aria-label="Contraseña"><button class="btn sm pri" type="submit">Conectar</button></form>` : ''}</div>${n.connected ? '<button class="btn sm dc">Desconectar</button>' : asking === n.ssid ? '' : '<button class="btn sm pri cn">Conectar</button>'}</div>`).join('');
+      $$('.wrow', box).forEach((r) => {
+        const n = wifi.list[+r.dataset.i];
+        const cn = $('.cn', r), dc = $('.dc', r), f = $('form.pw', r);
+        if (cn) cn.onclick = async () => { if (n.secure) { asking = n.ssid; drawWifi(); return; } await connect(n.ssid, ''); };
+        if (dc) dc.onclick = async () => { try { await api.network.disconnect(); toast('Wi-Fi desconectado', { icon: 'wifi' }); } catch (err) { toast(errText(err), { error: true }); } setTimeout(scan, 1500); };
+        if (f) { const inp = $('input', f); setTimeout(() => inp.focus(), 50); f.onsubmit = async (ev) => { ev.preventDefault(); const pw = inp.value; inp.value = ''; asking = ''; await connect(n.ssid, pw); }; }
+      });
+    }
+    async function connect(ssid, pw) {
+      toast(`Conectando a ${ssid}…`, { icon: 'wifi' });
+      try { const r = await api.network.connect(ssid, pw); toast(r.ok ? `Conectado a ${ssid}` : `No se pudo conectar (${r.status === 'InvalidCredential' ? 'contraseña incorrecta' : r.status})`, { icon: 'wifi', error: !r.ok }); }
+      catch (err) { toast(errText(err), { error: true }); }
+      setTimeout(scan, 1500);
+    }
+    async function scan() { wifi = await api.network.wifi().catch((err) => ({ ok: false, error: errText(err), list: [] })); draw(); }
+    draw(); scan();
+    return { el: e, onEscape: () => { if (asking) { asking = ''; drawWifi(); return true; } return false; } };
   }
 
   // ---------- what's new after an update
@@ -1297,9 +1612,9 @@
   const relTime = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'Ahora' : m < 60 ? `Hace ${m} min` : m < 1440 ? `Hace ${Math.round(m / 60)} h` : `Hace ${Math.round(m / 1440)} días`; };
 
   const WIDGET_IMPL = { search: W_search, toggles: W_toggles, volume: W_volume, start: W_start, apps: W_apps, clock: W_clock, system: W_system, screentime: W_screentime, weather: W_weather, media: W_media, pomodoro: W_pomodoro, network: W_network, battery: W_battery, date: W_date, worldclock: W_worldclock, disk: W_disk, notes: W_notes, calendar: W_calendar,
-    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, spacer: W_spacer, separator: W_separator };
+    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, tray: W_tray, devices: W_devices, notifications: W_notifications, taskview: W_taskview, spacer: W_spacer, separator: W_separator };
   const WIDGET_ICON = { search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
-    stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', spacer: 'drag', separator: 'drag' };
+    stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
 
   const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons' };
 
@@ -1669,8 +1984,9 @@
 
   // ---------- toggles panel
   function TogglesPanel() {
-    const e = el('section', 'togglesp', head('Interruptores rápidos', 'La estrella los pone en tu dock') + `<div class="sliders"><label>${I('vol')}<input type="range" class="sv" min="0" max="100" step="1"></label><label class="brow" hidden>${I('sun')}<input type="range" class="sb" min="0" max="100" step="1"></label></div><div class="pbody"></div>`);
+    const e = el('section', 'togglesp', head('Interruptores rápidos', 'La estrella los pone en tu dock') + `<div class="qlinks"><button data-p="network">${I('wifi')}Redes</button><button data-p="sound">${I('vol')}Sonido</button><button data-p="devices" data-t="bt">${I('bluetooth')}Bluetooth</button><button data-p="devices">${I('chip')}Dispositivos</button></div><div class="sliders"><label>${I('vol')}<input type="range" class="sv" min="0" max="100" step="1"></label><label class="brow" hidden>${I('sun')}<input type="range" class="sb" min="0" max="100" step="1"></label></div><div class="pbody"></div>`);
     wireClose(e);
+    $$('.qlinks button', e).forEach((b) => { b.onclick = () => openPanel(b.dataset.p, null, { force: true, tab: b.dataset.t }); });
     const body = $('.pbody', e);
     const sv = $('.sv', e), sb = $('.sb', e);
     const paintR = (r) => r.style.setProperty('--p', r.value + '%');
@@ -1967,6 +2283,8 @@
         pane.innerHTML =
           row('Ocultar la barra de Windows', P.isWin ? 'SurfBar ocupa su lugar. Se restaura al salir.' : 'Solo en Windows', `<button class="sw2${S.hideTaskbar ? ' on' : ''}" data-k="hideTaskbar"${P.isWin ? '' : ' disabled style="opacity:.4"'}></button>`) +
           row('La tecla Windows abre el Inicio de SurfBar', 'Solo mientras SurfBar reemplaza la barra de Windows. Win+E, Win+D… siguen igual.', sw('winKey', S.winKey)) +
+          row('Win+1…9 abre tus apps fijadas', 'En el orden del dock, como en la barra de Windows', sw('winNumbers', S.winNumbers !== false)) +
+          row('Iconos de la bandeja en el dock', 'NVIDIA, Discord, Steam… con su clic y su menú. Usa el widget «Bandeja del sistema».', sw('trayHost', S.trayHost !== false)) +
           row('Apps ancladas de Windows', 'Copia al dock las apps de tu barra de Windows', `<button class="btn sm imp">${I('pin')}Importar</button>`) +
           row('Pantalla del dock', 'Con varios monitores', '<select class="field dsp" style="width:200px"><option value="0">Principal</option></select>') +
           row('Atajos globales', 'Ctrl+Alt+1…9 apps ancladas · Ctrl+Alt+H mostrar/ocultar · Ctrl+Alt+M micrófono', sw('shortcuts', S.shortcuts)) +
@@ -2103,7 +2421,7 @@
     return { el: e, cleanup: () => { if (S.firstRun) setSettings({ firstRun: false }); } };
   }
 
-  const PANELS = { search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel };
+  const PANELS = { search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));

@@ -61,6 +61,8 @@ jobs:
           if-no-files-found: warn
 
       - name: Publicar versión en GitHub Releases
+        # only main publishes: a feature branch must never ship a release
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
