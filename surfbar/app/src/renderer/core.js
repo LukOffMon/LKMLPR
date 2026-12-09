@@ -471,7 +471,11 @@
     downloads: { label: 'Descargas', desc: 'Tu carpeta de descargas', words: ['downloads', 'descargas', 'carpeta de descargas'] },
     power: { label: 'Energía', desc: 'Suspender, reiniciar o apagar', words: ['power', 'energia', 'apagado', 'power menu'] },
     darkmode: { label: 'Modo oscuro', desc: 'Cambia Windows a claro u oscuro', words: ['dark mode button', 'boton modo oscuro', 'tema de windows'] },
-    wintray: { label: 'Bandeja de Windows', desc: 'Muestra un momento la barra de Windows y sus iconos', words: ['tray', 'bandeja', 'system tray', 'iconos ocultos', 'bandeja del sistema'] },
+    tray: { label: 'Bandeja del sistema', desc: 'Los iconos de NVIDIA, Discord, Steam, antivirus… con su clic y su menú', words: ['tray', 'bandeja', 'system tray', 'iconos ocultos', 'bandeja del sistema', 'iconos de la bandeja', 'notification area', 'area de notificacion'] },
+    wintray: { label: 'Asomar la barra de Windows', desc: 'Muestra un momento la barra de Windows original', words: ['asomar barra', 'barra de windows', 'mostrar barra de windows'] },
+    devices: { label: 'Dispositivos', desc: 'Bluetooth, sonido, gráficos, impresoras y el Administrador de dispositivos', words: ['devices', 'dispositivos', 'hardware', 'device manager', 'administrador de dispositivos'] },
+    notifications: { label: 'Notificaciones', desc: 'Abre el centro de notificaciones de Windows', words: ['notifications', 'notificaciones', 'centro de notificaciones', 'notification center'] },
+    taskview: { label: 'Vista de tareas', desc: 'Todas las ventanas y los escritorios virtuales', words: ['task view', 'vista de tareas', 'escritorios virtuales', 'virtual desktops'] },
     cleaner: { label: 'Limpieza', desc: 'Cuánto espacio puedes recuperar', words: ['cleaner', 'widget limpieza', 'espacio recuperable'] },
     usb: { label: 'USB', desc: 'Expulsa memorias USB con un clic', words: ['usb', 'memoria usb', 'expulsar', 'pendrive', 'eject'] },
     spacer: { label: 'Espacio', desc: 'Separa grupos de widgets', words: ['spacer', 'espacio', 'hueco'] },
@@ -813,7 +817,7 @@
     extraCommands(raw, q, push, out, ctx);
 
     // Direct commands beat "add widget" suggestions (stable sort).
-    const rank = (a) => (a.soft ? 2 : a.type === 'widget' || a.type === 'panel' ? 1 : 0);
+    const rank = (a) => (a.soft ? 2 : a.direct ? -1 : a.type === 'widget' || a.type === 'panel' ? 1 : 0);
     out.actions = out.actions.map((a, i) => [a, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map((x) => x[0]);
     return out;
   }
@@ -822,7 +826,7 @@
   const SETTINGS_PAGES = [
     [/^(display|pantalla|resolucion|resolution|escala|monitor|brillo|brightness)( settings| de pantalla)?$/, 'ms-settings:display', 'Pantalla'],
     [/^(sound|sonido|audio|altavoces|speakers)( settings)?$/, 'ms-settings:sound', 'Sonido'],
-    [/^(bluetooth settings|ajustes bluetooth|dispositivos|devices|bluetooth y dispositivos)$/, 'ms-settings:bluetooth', 'Bluetooth y dispositivos'],
+    [/^(bluetooth settings|ajustes bluetooth|configuracion bluetooth|bluetooth y dispositivos|agregar dispositivo|agregar bluetooth|add device)$/, 'ms-settings:bluetooth', 'Bluetooth y dispositivos'],
     [/^(wifi settings|red|redes|network|network settings|internet settings|ajustes de red|red e internet)$/, 'ms-settings:network', 'Red e internet'],
     [/^(update|updates|windows update|actualizar windows|actualizaciones|buscar actualizaciones de windows)$/, 'ms-settings:windowsupdate', 'Windows Update'],
     [/^(apps settings|aplicaciones instaladas|desinstalar|uninstall|programas instalados|installed apps)$/, 'ms-settings:appsfeatures', 'Aplicaciones instaladas'],
@@ -833,7 +837,7 @@
     [/^(notifications|notificaciones)$/, 'ms-settings:notifications', 'Notificaciones'],
     [/^(mouse|raton|cursor)$/, 'ms-settings:mousetouchpad', 'Mouse'],
     [/^(keyboard|teclado|idioma del teclado)$/, 'ms-settings:typing', 'Escritura y teclado'],
-    [/^(printers|impresoras|impresora|printer)$/, 'ms-settings:printers', 'Impresoras y escáneres'],
+    [/^(printers|impresoras|impresora|printer|printers settings|configuracion de impresoras|agregar impresora|add printer|escaneres|scanners)$/, 'ms-settings:printers', 'Impresoras y escáneres'],
     [/^(date and time|fecha y hora|hora del sistema|zona horaria del sistema)$/, 'ms-settings:dateandtime', 'Fecha y hora'],
     [/^(accounts|cuentas|mi cuenta|account)$/, 'ms-settings:yourinfo', 'Cuentas'],
     [/^(gaming|juegos|modo juego|game mode)$/, 'ms-settings:gaming-gamemode', 'Modo de juego'],
@@ -954,7 +958,7 @@
     const power = [[/^(apagar|apaga la pc|apagar pc|shutdown|shut down|apagar computadora)$/, 'shutdown', 'Apagar la PC'], [/^(reiniciar|reinicia|restart|reboot|reiniciar pc)$/, 'restart', 'Reiniciar la PC'], [/^(suspender|sleep|dormir|suspende|modo suspension)$/, 'sleep', 'Suspender la PC'], [/^(cerrar sesion|sign out|log out|logout|signout)$/, 'signout', 'Cerrar sesión']];
     for (const [re, cmd, title] of power) if (re.test(q)) push({ key: 'power:' + cmd, type: 'power', cmd, icon: 'power', title, sub: 'Energía · te pide confirmación', primary: 'Continuar' });
     // taskbar / tray
-    if (/^(bandeja|tray|system tray|iconos ocultos|mostrar bandeja|barra de windows|mostrar la barra de windows|show taskbar)$/.test(q)) push({ key: 'peek', type: 'peek', icon: 'desktop', title: 'Mostrar la barra de Windows un momento', sub: 'Para ver la bandeja y sus iconos · se oculta sola', primary: 'Mostrar', done: 'Barra de Windows visible' });
+    if (/^(mostrar bandeja de windows|barra de windows|mostrar la barra de windows|show taskbar)$/.test(q)) push({ key: 'peek', type: 'peek', icon: 'desktop', title: 'Mostrar la barra de Windows un momento', sub: 'Para ver la bandeja y sus iconos · se oculta sola', primary: 'Mostrar', done: 'Barra de Windows visible' });
     if (/^(importar barra|importar apps|import taskbar|importar ancladas|importar de la barra de windows|copiar apps de la barra)$/.test(q)) push({ key: 'importpins', type: 'importpins', icon: 'pin', title: 'Importar las apps ancladas de la barra de Windows', sub: 'Las agrega al dock sin duplicar', primary: 'Importar' });
     // clipboard
     if (/^(clipboard|portapapeles|historial del portapapeles|clipboard history|lo que copie|copiados)$/.test(q)) push({ key: 'panel:clipboard', type: 'panel', panel: 'clipboard', icon: 'copy', title: 'Historial del portapapeles', sub: 'Lo último que copiaste', primary: 'Abrir' });
@@ -992,6 +996,40 @@
     if (/^(procesos|procesos pesados|que consume memoria|que esta lento|que consume|administrador de procesos)$/.test(q)) push({ key: 'panel:optimize:procs', type: 'panel', panel: 'optimize', opts: { tab: 'procs' }, icon: 'chip', title: 'Procesos que más memoria usan', sub: 'Cierra lo que no necesites', primary: 'Abrir' });
     if (/^(apps al iniciar|programas al inicio|apps de inicio|que abre al iniciar|inicio de windows)$/.test(q)) push({ key: 'panel:optimize:startup', type: 'panel', panel: 'optimize', opts: { tab: 'startup' }, icon: 'power', title: 'Apps que abren al iniciar Windows', sub: 'Desactívalas para arrancar más rápido', primary: 'Abrir' });
     if ((m = q.match(/^(?:modo |plan )?(alto rendimiento|rendimiento maximo|equilibrado|ahorro de energia|economizador)$/))) { const key = /alto|maximo/.test(m[1]) ? 'high' : /equilibrado/.test(m[1]) ? 'balanced' : 'saver'; push({ key: 'plan:' + key, type: 'powerplan', plan: key, icon: 'bolt', title: `Plan de energía: ${m[1]}`, sub: 'Windows · se puede cambiar cuando quieras', primary: 'Aplicar', done: `Plan: ${m[1]}` }); }
+    // 1.6: what the Windows taskbar gave and SurfBar didn't
+    const panel = (key, panelName, opts, icon, title, sub) => push({ key, type: 'panel', panel: panelName, opts, icon, title, sub, primary: 'Abrir', direct: true });
+    if (/^(dispositivos|devices|mis dispositivos|hardware|ver dispositivos|equipo conectado|que tengo conectado)$/.test(q)) panel('panel:devices', 'devices', null, 'chip', 'Dispositivos de esta PC', 'Bluetooth, sonido, gráficos, impresoras, USB y problemas');
+    if (/^(administrador de dispositivos|device manager|devmgmt|drivers|controladores|ver drivers|ver controladores)$/.test(q)) { panel('panel:devices:all', 'devices', { tab: 'all' }, 'chip', 'Todos los dispositivos y sus controladores', 'Como el Administrador de dispositivos, con detalles'); push({ key: 'sys:devmgmt', type: 'system', cmd: 'devmgmt', icon: 'gear', title: 'Abrir el Administrador de dispositivos', sub: 'Windows', primary: 'Abrir', done: 'Administrador de dispositivos' }); }
+    if (/^(dispositivos con problemas|problemas de hardware|drivers con error|controladores con error|algo no funciona|dispositivo no funciona)$/.test(q)) panel('panel:devices:problems', 'devices', { tab: 'all', problems: true }, 'chip', 'Dispositivos con problemas', 'Los que Windows marca con error y por qué');
+    if (/^(panel (de )?(control )?(de )?nvidia|nvidia( control panel| panel| app)?|geforce|geforce experience|panel de amd|amd|radeon|adrenalin|amd software|intel graphics|graficos intel|panel de graficos|tarjeta de video|tarjeta grafica|gpu|graficos|drivers de video)$/.test(q)) panel('panel:devices:gpu', 'devices', { tab: 'gpu' }, 'chip', 'Gráficos: tarjeta de video y su panel de control', 'NVIDIA, AMD o Intel · driver y memoria');
+    if (/^(dispositivos bluetooth|mis dispositivos bluetooth|mis audifonos|audifonos|auriculares|bateria (de los )?(audifonos|auriculares|mouse|control)|emparejar|conectar audifonos|conectar bluetooth)$/.test(q)) panel('panel:devices:bt', 'devices', { tab: 'bt' }, 'bluetooth', 'Dispositivos Bluetooth', 'Conectados, emparejados y su batería');
+    if (/^(sonido|mezclador|mezclador de volumen|volume mixer|mixer|volumen por app|volumen de apps|salida de audio|cambiar salida de audio|cambiar audifonos|cambiar bocinas|altavoces|bocinas|microfonos?|cambiar microfono|entrada de audio|audio output)$/.test(q)) panel('panel:sound', 'sound', null, 'vol', 'Sonido: salida, micrófono y volumen por app', 'Como el mezclador de Windows');
+    if (/^(impresoras?|printers?|imprimir|cola de impresion|impresora predeterminada)$/.test(q)) panel('panel:devices:print', 'devices', { tab: 'print' }, 'chip', 'Impresoras', 'Predeterminada, cola de impresión');
+    if (/^(wifi|wi-fi|redes|redes wifi|redes wi-fi|conectar wifi|conectar a wifi|conectarme a wifi|red|internet|mi conexion|conexion|estoy conectado)$/.test(q)) panel('panel:network', 'network', null, 'wifi', 'Red e internet', 'Conexión actual, redes Wi-Fi y tu IP');
+    if (/^(bandeja|bandeja del sistema|iconos ocultos|system tray|tray|iconos de la bandeja)$/.test(q)) panel('panel:tray', 'tray', null, 'chevronUp', 'Bandeja del sistema', 'Iconos de NVIDIA, Discord, Steam y otras apps');
+    const winCmds = [
+      [/^(proyectar|project|win p|win\+p|segunda pantalla|duplicar pantalla|extender pantalla|conectar proyector)$/, 'project', 'Proyectar: duplicar o extender pantalla', 'desktop'],
+      [/^(vista de tareas|task view|win tab|win\+tab|todas las ventanas)$/, 'taskView', 'Vista de tareas', 'icons'],
+      [/^(notificaciones|centro de notificaciones|notifications|notification center|win n)$/, 'notifications', 'Centro de notificaciones de Windows', 'spark'],
+      [/^(configuracion rapida|quick settings|acciones rapidas|win a)$/, 'quickSettings', 'Configuración rápida de Windows', 'toggle'],
+      [/^(transmitir|cast|transmitir pantalla|miracast|win k)$/, 'cast', 'Transmitir a una pantalla inalámbrica', 'desktop'],
+      [/^(emoji|emojis|emoticones|panel de emojis)$/, 'emoji', 'Panel de emojis', 'spark'],
+      [/^(historial de windows|portapapeles de windows|win v)$/, 'winClipboard', 'Portapapeles de Windows', 'copy'],
+      [/^(widgets de windows|win w)$/, 'widgets', 'Widgets de Windows', 'icons'],
+      [/^(nuevo escritorio|nuevo escritorio virtual|new desktop|crear escritorio)$/, 'newDesktop', 'Nuevo escritorio virtual', 'desktop'],
+      [/^(siguiente escritorio|escritorio siguiente|next desktop)$/, 'nextDesktop', 'Siguiente escritorio virtual', 'desktop'],
+      [/^(escritorio anterior|previous desktop|prev desktop)$/, 'prevDesktop', 'Escritorio virtual anterior', 'desktop'],
+      [/^(cerrar escritorio|cerrar escritorio virtual|close desktop)$/, 'closeDesktop', 'Cerrar este escritorio virtual', 'desktop'],
+      [/^(teclado en pantalla|teclado virtual|on screen keyboard|osk)$/, 'osk', 'Teclado en pantalla', 'spark'],
+      [/^(panel de control clasico|control panel|panel de control)$/, 'controlPanel', 'Panel de control', 'gear'],
+      [/^(panel de sonido|sonido clasico|mmsys|dispositivos de sonido)$/, 'soundPanel', 'Panel de sonido clásico', 'vol'],
+      [/^(conexiones de red|adaptadores de red|ncpa|network connections)$/, 'netConnections', 'Conexiones de red', 'wifi'],
+      [/^(quitar hardware|quitar hardware de forma segura|safely remove)$/, 'safeRemove', 'Quitar hardware de forma segura', 'usb'],
+      [/^(dxdiag|diagnostico de directx|directx)$/, 'dxdiag', 'Herramienta de diagnóstico de DirectX', 'chip'],
+      [/^(informacion del sistema|msinfo|msinfo32|specs|especificaciones|mi pc|caracteristicas de mi pc)$/, 'msinfo', 'Información del sistema', 'chip'],
+      [/^(terminal|cmd|powershell|consola|simbolo del sistema)$/, 'terminal', 'Terminal', 'spark'],
+    ];
+    for (const [re, cmd, title, icon] of winCmds) if (re.test(q)) push({ key: `sys:${cmd}`, type: 'system', cmd, icon, title, sub: 'Windows', primary: 'Abrir', done: title });
     if (/^(expulsar|expulsar usb|sacar usb|eject|quitar usb|expulsar memoria)$/.test(q)) push({ key: 'panel:usb', type: 'panel', panel: 'usb', icon: 'usb', title: 'Expulsar una memoria USB', sub: 'Quitar hardware de forma segura', primary: 'Abrir' });
     if (/^(actualizar|actualizar surfbar|actualiza surfbar|update|update surfbar|buscar actualizaciones|nueva version|actualizacion de surfbar|hay actualizaciones)$/.test(q)) push({ key: 'panel:update', type: 'panel', panel: 'update', icon: 'import', title: 'Actualizar SurfBar', sub: 'Busca, descarga e instala la versión nueva', primary: 'Abrir' });
     if (/^(ayuda|help|que puedes hacer|comandos|commands|funciones|que sabes hacer|\?)$/.test(q)) push({ key: 'help', type: 'panel', panel: 'help', icon: 'spark', title: 'Todo lo que puedes pedirle a SurfBar', sub: 'Más de 100 comandos con ejemplos', primary: 'Ver' });

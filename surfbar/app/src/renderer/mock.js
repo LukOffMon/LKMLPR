@@ -127,6 +127,21 @@
       };
     })(),
     onData: on('data'),
+    // 1.6 (demo data)
+    tray: { async list() { return []; }, async click() { return true; } }, onTray() {},
+    audio: {
+      async devices() { return { out: [{ id: '{0.0.0.1}.{demo-a}', name: 'Audífonos', adapter: 'Auriculares USB', isDefault: true }, { id: '{0.0.0.1}.{demo-b}', name: 'Monitor', adapter: 'Audio HDMI', isDefault: false }], in: [{ id: '{0.0.1.1}.{demo-c}', name: 'Micrófono', adapter: 'Auriculares USB', isDefault: true }] }; },
+      async setDefault() { return true; }, async mixer() { return [{ pid: 1, name: 'Música', path: '', volume: 80, muted: false, active: true }, { pid: 2, name: 'Navegador', path: '', volume: 100, muted: false, active: false }, { pid: -1, name: 'Sonidos del sistema', path: '', volume: 100, muted: false, system: true }]; },
+      async mixerSet() { return 1; }, async mic() { return 70; },
+    },
+    devices: {
+      async list() { return [{ id: 'PCI/DEMO/1', name: 'Tarjeta de video', cls: 'Display', status: 'OK', problem: 0 }, { id: 'USB/DEMO/2', name: 'Cámara web', cls: 'Camera', status: 'Error', problem: 28 }, { id: 'HID/DEMO/3', name: 'Teclado', cls: 'Keyboard', status: 'OK', problem: 0 }]; },
+      async props(id) { return { id, Manufacturer: 'Demo', DriverVersion: '1.0.0', DriverDate: '2026-01-01' }; }, async open() { return true; },
+      async bluetooth() { return [{ name: 'Audífonos', connected: true, battery: 80, le: false, id: '' }, { name: 'Mouse', connected: false, battery: null, le: true, id: '' }]; },
+      async gpus() { return [{ name: 'Tarjeta de video', driver: '32.0', date: '2026-11-20', vram: 8e9, refresh: 144, status: 'OK', id: '' }]; }, async gpuTools() { return []; },
+      async printers() { return [{ name: 'Impresora PDF', isDefault: true, offline: false, network: false }]; }, async setPrinter() { return true; }, async printerQueue() { return true; },
+    },
+    network: { async info() { return { name: 'Wi-Fi de casa', wifi: true, bars: 4, level: 'InternetAccess', metered: false, ifaces: [{ name: 'Wi-Fi', ip: '192.168.1.20', mac: '00:00:00:00:00:00' }] }; }, async wifi() { return { ok: true, list: [{ ssid: 'Wi-Fi de casa', bars: 4, secure: true, connected: true, ghz: 5 }, { ssid: 'Vecino', bars: 2, secure: true, connected: false, ghz: 2.4 }] }; }, async connect() { return { ok: true, status: 'Success' }; }, async disconnect() { return true; } },
     desk: { async plan() { return { moves: Array(14).fill(0), groups: { 'Imágenes': 6, Documentos: 3, PDF: 2, Instaladores: 2, Otros: 1 } }; }, async organize() { return 14; }, async undo() { return 14; }, async canUndo() { return 0; } },
     onGlass(cb) { setTimeout(() => cb({ url: null, screenW: innerWidth, screenH: innerHeight, offsetX: 0, offsetY: 0 }), 300); },
     async menuWidget() { return null; }, async usageBump() { return 1; }, async usageGet() { return { 'Visual Studio Code': 9, Navegador: 7, Música: 5, Chat: 3 }; }, async snippetsSet() { return true; }, onPinnedActivate() {},
