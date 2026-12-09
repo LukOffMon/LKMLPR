@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const { createStore } = require('./store');
 const { createPlatform, isWin } = require('./platform');
 const { FileIndex } = require('./files');
@@ -642,12 +642,26 @@ function ipc() {
       try {
         const moves = await updater.stagePatch((u, o) => net.fetch(u, o), plan, process.resourcesPath, (p) => send('update:progress', p));
         send('update:progress', 1);
-        const script = updater.swapScript(process.pid, moves, process.execPath);
-        spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-        setTimeout(() => app.quit(), 400);
+        const dir = path.join(app.getPath('temp'), 'SurfBar-Update');
+        const marker = path.join(dir, 'swap.started'), scriptPath = path.join(dir, 'swap.ps1'), task = 'SurfBarUpdate';
+        fs.rmSync(marker, { force: true });
+        updater.writeScript(scriptPath, updater.swapScript(process.pid, moves, process.execPath, { marker, task }));
+        const how = updater.launchSwap({ spawnSync, spawn, scriptPath, task });
+        // only close once the script is alive: otherwise SurfBar would vanish with nothing to start it again
+        if (!(await updater.waitForFile(marker, 15000))) {
+          try { spawnSync('schtasks.exe', ['/Delete', '/TN', task, '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }); } catch { /* ignore */ }
+          updater.cleanupStaged(process.resourcesPath);
+          updating = false;
+          send('update:progress', 0);
+          throw new Error('Windows no dejó arrancar el instalador de la actualización. SurfBar sigue abierto: reintenta o descárgala desde el sitio.');
+        }
+        console.log(`quick update ${r.version}: swap script started (${how}), quitting`);
+        setTimeout(() => app.quit(), 300);
         return { installing: r.version, quick: true };
       } catch (e) {
+        if (!updating) throw e;
         console.error('quick update failed, using the full installer', e.message);
+        updater.cleanupStaged(process.resourcesPath);
         send('update:progress', 0);
       }
     }
@@ -1047,17 +1061,19 @@ async function selfTest(outFile) {
     const target = path.join(dir, "app's.asar"), staged = target + '.download';
     rfs.writeFileSync(target, 'OLD'); rfs.writeFileSync(staged, 'NEW');
     const waiter = spawn('ping.exe', ['-n', '2', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
-    const script = updater.swapScript(waiter.pid, [[staged, target]], path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe'));
-    await new Promise((resolve, reject) => {
-      const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'ignore', windowsHide: true });
-      const t = setTimeout(() => { ps.kill(); reject(new Error('swap script timeout')); }, 30000);
-      ps.on('exit', () => { clearTimeout(t); resolve(); });
-    });
+    // same path as a real update: script file, launched outside our process tree, handshake through a marker
+    const marker = path.join(dir, 'swap.started'), scriptPath = path.join(dir, 'swap.ps1'), task = 'SurfBarSelfTestSwap';
+    updater.writeScript(scriptPath, updater.swapScript(waiter.pid, [[staged, target]], path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe'), { marker, task }));
+    const how = updater.launchSwap({ spawnSync, spawn, scriptPath, task });
+    if (!(await updater.waitForFile(marker, 20000))) throw new Error(`swap script never started (${how})`);
+    const t0 = Date.now();
+    while ((rfs.readFileSync(target, 'utf8') !== 'NEW' || rfs.existsSync(staged)) && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 200));
     const now = rfs.readFileSync(target, 'utf8');
     const left = rfs.existsSync(staged);
+    await new Promise((r) => setTimeout(r, 1500)); // let the script delete its task
     rfs.rmSync(dir, { recursive: true, force: true });
-    if (now !== 'NEW' || left) throw new Error(`swap failed (content ${now}, staged left: ${left})`);
-    return 'swapped';
+    if (now !== 'NEW' || left) throw new Error(`swap failed via ${how} (content ${now}, staged left: ${left})`);
+    return `swapped (${how})`;
   });
   await step('renderer', async () => {
     const t0 = Date.now();
@@ -1094,6 +1110,11 @@ async function boot() {
     // Only undo what SurfBar did: if it never hid the taskbar there is nothing to restore.
     if (isWin && store.data.taskbar) { await platform.start().catch(() => {}); await restoreTaskbar(); platform.stop(); }
     app.exit(0); return;
+  }
+
+  if (isWin && app.isPackaged) {
+    const left = updater.cleanupStaged(process.resourcesPath);
+    if (left.length) console.warn('an earlier quick update did not finish; removed', left.join(', '));
   }
 
   ipc();

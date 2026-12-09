@@ -91,5 +91,28 @@ test('quick update: plan, staged download with SHA-256 check, swap script', asyn
     assert.match(sc, /Wait-Process -Id 4242/);
     assert.match(sc, /\$moves\.Add\(@\('C:\\Users\\O''Neil\\a\.download', 'C:\\a'\)\)/);
     assert.match(sc, /Start-Process -FilePath 'C:\\SurfBar\.exe' -ArgumentList '--updated'/);
+    // handshake marker first, nothing moved while SurfBar is still open, task removed at the end
+    const sc2 = U.swapScript(7, [['C:\\a.download', 'C:\\a']], 'C:\\S.exe', { marker: 'C:\\t\\swap.started', task: 'SurfBarUpdate' });
+    const lines = sc2.split('\n');
+    assert.match(lines[1], /^Set-Content -LiteralPath 'C:\\t\\swap\.started'/);
+    assert.ok(sc2.indexOf('if (-not $alive)') < sc2.indexOf('Move-Item'));
+    assert.match(lines.at(-1), /schtasks\.exe \/Delete \/TN 'SurfBarUpdate' \/F/);
+    // launcher: Task Scheduler first, detached PowerShell only when that fails
+    const calls = [];
+    const fakeSpawn = (cmd, args) => { calls.push(['spawn', cmd, args]); return { unref() {} }; };
+    const ok = (cmd, args) => { calls.push([cmd, args[0]]); return { status: 0 }; };
+    assert.equal(U.launchSwap({ spawnSync: ok, spawn: fakeSpawn, scriptPath: 'C:\\t\\swap.ps1', task: 'T' }), 'task');
+    assert.deepEqual(calls.map((c) => c[1]), ['/Create', '/Run']);
+    calls.length = 0;
+    const deny = (cmd, args) => { calls.push([cmd, args[0]]); return { status: 1 }; };
+    assert.equal(U.launchSwap({ spawnSync: deny, spawn: fakeSpawn, scriptPath: 'C:\\t\\swap.ps1', task: 'T' }), 'spawn');
+    assert.equal(calls.at(-1)[0], 'spawn');
+    assert.ok(calls.at(-1)[2].includes('C:\\t\\swap.ps1'));
+    // leftovers of an unfinished update are cleaned at startup
+    fs.writeFileSync(path.join(dir, 'app.asar.download'), 'x');
+    assert.deepEqual(U.cleanupStaged(dir), ['app.asar.download']);
+    assert.equal(fs.existsSync(path.join(dir, 'app.asar.download')), false);
+    assert.equal(await U.waitForFile(path.join(dir, 'app.asar'), 50), true);
+    assert.equal(await U.waitForFile(path.join(dir, 'nope'), 50, 10), false);
   } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

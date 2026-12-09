@@ -1,5 +1,13 @@
 # SurfBar — cambios
 
+## 1.6.1
+SurfBar ya no se queda cerrado después de actualizarse.
+
+- La actualización rápida descargaba bien, pero a veces Windows cerraba el paso que cambia los archivos y vuelve a abrir SurfBar, y SurfBar se quedaba cerrado. Ahora ese paso lo arranca el Programador de tareas de Windows, que no depende de SurfBar.
+- SurfBar solo se cierra cuando confirma que el actualizador ya está corriendo. Si no arranca, SurfBar sigue abierto y te deja reintentar o descargar desde el sitio.
+- El actualizador no toca ningún archivo mientras SurfBar siga abierto, y al iniciar se borran los restos de una actualización que no terminó.
+- La autoprueba en Windows prueba el camino real: script, Programador de tareas y cambio de archivos con rutas con acentos.
+
 ## 1.6.0
 Lo que la barra de Windows hacía y SurfBar no: la bandeja con todos sus iconos (NVIDIA, Discord, Steam…), los dispositivos al detalle, el panel de NVIDIA, cambiar de audífonos a bocinas, el volumen de cada app y las redes Wi-Fi. La comparación completa está en `docs/AUDIT.md`.
 

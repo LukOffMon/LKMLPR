@@ -99,20 +99,73 @@ async function stagePatch(fetchImpl, plan, resourcesDir, onProgress) {
 
 // PowerShell run after SurfBar exits: wait for the process, swap the files (retrying while Windows releases them),
 // then start SurfBar again. If a file can't be swapped, the old copy stays and SurfBar still starts.
-function swapScript(pid, moves, exe) {
+// opts.marker: file written first thing, so SurfBar knows the script is alive before it quits.
+// opts.task: scheduled task to delete once done. If SurfBar never exits, nothing is touched.
+function swapScript(pid, moves, exe, opts = {}) {
   const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
   // an ArrayList keeps each pair intact (a one-element @(@(a,b)) would flatten into two strings)
   return [
     `$ErrorActionPreference = 'SilentlyContinue'`,
+    ...(opts.marker ? [`Set-Content -LiteralPath ${q(opts.marker)} -Value 'started' -Encoding ASCII`] : []),
     `$moves = New-Object System.Collections.ArrayList`,
     ...moves.map(([a, b]) => `[void]$moves.Add(@(${q(a)}, ${q(b)}))`),
-    `Wait-Process -Id ${Number(pid)} -Timeout 30`,
-    `Start-Sleep -Milliseconds 500`,
-    `foreach ($m in $moves) {`,
-    `  for ($i = 0; $i -lt 40; $i++) { try { Move-Item -LiteralPath $m[0] -Destination $m[1] -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 250 } }`,
+    `Wait-Process -Id ${Number(pid)} -Timeout 60`,
+    `$alive = [bool](Get-Process -Id ${Number(pid)} -ErrorAction SilentlyContinue)`,
+    `if (-not $alive) {`,
+    `  Start-Sleep -Milliseconds 500`,
+    `  foreach ($m in $moves) {`,
+    `    if (-not (Test-Path -LiteralPath $m[0])) { continue }`,
+    `    for ($i = 0; $i -lt 40; $i++) { try { Move-Item -LiteralPath $m[0] -Destination $m[1] -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 250 } }`,
+    `  }`,
+    `  Start-Process -FilePath ${q(exe)} -ArgumentList '--updated'`,
     `}`,
-    `Start-Process -FilePath ${q(exe)} -ArgumentList '--updated'`,
+    ...(opts.task ? [`schtasks.exe /Delete /TN ${q(opts.task)} /F | Out-Null`] : []),
   ].join('\n');
 }
 
-module.exports = { cmpVer, pickRelease, download, planPatch, stagePatch, swapScript, sha256File };
+// Starts the swap script outside SurfBar's process tree. A plain child process can be taken down together
+// with SurfBar (job objects, security tools), which left SurfBar closed after an update. Task Scheduler
+// runs it on its own; a detached PowerShell is the fallback. Returns 'task' or 'spawn'.
+function launchSwap({ spawnSync, spawn, scriptPath, task, powershell = 'powershell.exe' }) {
+  const run = `${powershell} -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "${scriptPath}"`;
+  const opt = { windowsHide: true, stdio: 'ignore', timeout: 15000 };
+  try {
+    const made = spawnSync('schtasks.exe', ['/Create', '/F', '/TN', task, '/SC', 'ONCE', '/ST', '00:00', '/IT', '/TR', run], opt);
+    if (made.status === 0) {
+      const ran = spawnSync('schtasks.exe', ['/Run', '/TN', task], opt);
+      if (ran.status === 0) return 'task';
+      spawnSync('schtasks.exe', ['/Delete', '/TN', task, '/F'], opt);
+    }
+  } catch { /* fall back below */ }
+  spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  return 'spawn';
+}
+
+// Resolves true as soon as `file` exists, false after `ms`.
+async function waitForFile(file, ms, every = 150) {
+  const t0 = Date.now();
+  for (;;) {
+    if (fs.existsSync(file)) return true;
+    if (Date.now() - t0 >= ms) return false;
+    await new Promise((r) => setTimeout(r, every));
+  }
+}
+
+// Staged files only exist between download and swap: any found at startup belong to an update that never finished.
+const STAGED = ['app.asar.download', 'app.asar.unpacked/src/platform/helper.ps1.download'];
+function cleanupStaged(resourcesDir) {
+  const removed = [];
+  for (const rel of STAGED) {
+    const p = path.join(resourcesDir, ...rel.split('/'));
+    try { if (fs.existsSync(p)) { fs.rmSync(p, { force: true }); removed.push(rel); } } catch { /* in use: try next time */ }
+  }
+  return removed;
+}
+
+// Script files must be UTF-8 with BOM, or Windows PowerShell 5.1 misreads non-ASCII paths (user names with accents).
+function writeScript(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '﻿' + text, 'utf8');
+}
+
+module.exports = { cmpVer, pickRelease, download, planPatch, stagePatch, swapScript, launchSwap, waitForFile, cleanupStaged, writeScript, sha256File };
