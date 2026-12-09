@@ -14,7 +14,7 @@ const DEFAULTS = Object.freeze({
   position: 'bottom',
   showSeconds: true,
   clock24: false,
-  widgets: ['search', 'toggles', 'volume', 'start', 'apps', 'clock', 'system', 'screentime', 'weather', 'media'],
+  widgets: ['search', 'toggles', 'volume', 'start', 'apps', 'tray', 'clock', 'system', 'screentime', 'weather', 'media'],
   dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'],
   pinned: [],
   pinnedSeeded: false,
@@ -55,6 +55,9 @@ const DEFAULTS = Object.freeze({
   gadgetOpacity: 94,
   textScale: 100,
   highContrast: false,
+  trayHost: true,
+  winNumbers: true,
+  trayMigrated: false,
 });
 
 const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
@@ -80,13 +83,20 @@ function sanitize(s) {
   o.displayId = typeof o.displayId === 'number' && isFinite(o.displayId) ? o.displayId : 0;
   o.position = ['bottom', 'top'].includes(o.position) ? o.position : 'bottom';
   o.units = o.units === 'f' ? 'f' : 'c';
-  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast']) o[k] = !!o[k];
+  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast', 'trayMigrated']) o[k] = !!o[k];
+  o.trayHost = o.trayHost !== false;
+  o.winNumbers = o.winNumbers !== false;
   o.countdown = o.countdown && typeof o.countdown.title === 'string' ? { title: o.countdown.title.slice(0, 40), date: /^\d{4}-\d{2}-\d{2}$/.test(o.countdown.date) ? o.countdown.date : '' } : { ...DEFAULTS.countdown };
   o.fxPair = /^[A-Z]{3}-[A-Z]{3}$/.test(o.fxPair) ? o.fxPair : DEFAULTS.fxPair;
   o.waterGoal = num(o.waterGoal, 1, 20, DEFAULTS.waterGoal);
   o.waterEvery = num(o.waterEvery, 15, 240, DEFAULTS.waterEvery);
   o.breakEvery = num(o.breakEvery, 15, 180, DEFAULTS.breakEvery);
   o.widgets = Array.isArray(o.widgets) ? [...new Set(o.widgets.filter((w) => typeof w === 'string'))] : DEFAULTS.widgets.slice();
+  // 1.6: the real system tray replaces "peek at the Windows tray". Added once, next to the clock; removing it sticks.
+  if (!o.trayMigrated) {
+    o.trayMigrated = true;
+    if (!o.widgets.includes('tray')) { const i = o.widgets.indexOf('clock'); o.widgets.splice(i >= 0 ? i : o.widgets.length, 0, 'tray'); }
+  }
   o.dockToggles = Array.isArray(o.dockToggles) ? [...new Set(o.dockToggles.filter((w) => typeof w === 'string'))].slice(0, 8) : DEFAULTS.dockToggles.slice();
   o.pinned = Array.isArray(o.pinned) ? o.pinned.filter((p) => p && typeof p.name === 'string' && (p.lnk || p.appId || p.target)).slice(0, 40) : [];
   o.recent = Array.isArray(o.recent) ? o.recent.filter((r) => typeof r === 'string').slice(0, 8) : [];
