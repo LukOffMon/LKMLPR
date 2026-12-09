@@ -35,7 +35,12 @@ class WinHelper {
           this.buf = this.buf.slice(i + 1);
           if (!line) continue;
           let msg; try { msg = JSON.parse(line); } catch { continue; }
-          if (msg.ready) { started = true; clearTimeout(timer); resolve(); continue; }
+          if (msg.ready) {
+            started = true; clearTimeout(timer); this.starts = (this.starts || 0) + 1; resolve();
+            // a restarted helper lost its keyboard hook and tray window: let the app set them up again
+            if (this.starts > 1) setTimeout(() => { try { this.onEvent('helper:restart', {}); } catch { /* listener errors stay local */ } }, 0);
+            continue;
+          }
           if (msg.event) { try { this.onEvent(msg.event, msg); } catch { /* listener errors stay local */ } continue; }
           const p = this.pending.get(msg.id);
           if (!p) continue;
@@ -70,6 +75,14 @@ class WinHelper {
   }
 
   stop() { try { this.proc && this.proc.kill(); } catch { /* already gone */ } }
+}
+
+// PowerShell turns a one-item list into a bare object and an empty one into {} or null: always hand back an array.
+function arr(x) {
+  if (Array.isArray(x)) return x;
+  if (x == null) return [];
+  if (typeof x === 'object' && !Object.keys(x).length) return [];
+  return [x];
 }
 
 // ---- generic (non-Windows) fallbacks ----
@@ -114,7 +127,7 @@ function createPlatform() {
       if (helper) return call('tick', opts || {}, 6000);
       return { windows: [], fullscreen: false, volume: fakeVolume, muted: fakeMuted, net: linuxNet() };
     },
-    async apps() { return helper ? (await call('apps', {}, 60000)) || [] : linuxApps(); },
+    async apps() { return helper ? arr(await call('apps', {}, 60000)) : linuxApps(); },
     async icon(p, size = 96, flags = 0) { return helper ? call('icon', { path: p, size, flags }, 8000) : null; },
     async focus(hwnd, toggle) { return helper ? call('focus', { hwnd, toggle }) : 'unsupported'; },
     async closeWindow(hwnd) { return helper ? call('close', { hwnd }) : false; },
@@ -130,21 +143,45 @@ function createPlatform() {
       throw new Error('No disponible en este sistema');
     },
     onEvent(fn) { if (helper) helper.onEvent = fn; },
-    async winKey(on) { return helper ? call('winkey', { on: !!on }) : false; },
+    async winKey(on, numbers) { return helper ? call('winkey', { on: !!on, numbers: !!numbers }) : false; },
     async taskbarPeek(show) { return helper ? call('taskbar.peek', { show: !!show }) : false; },
-    async taskbarPins() { return helper ? (await call('taskbar.pins', {}, 20000)) || [] : []; },
+    async taskbarPins() { return helper ? arr(await call('taskbar.pins', {}, 20000)) : []; },
     async desktopAttach(r) { return helper ? call('desktop.attach', r) : false; },
     async desktopDetach(hwnd) { return helper ? call('desktop.detach', { hwnd }) : false; },
     async recycleSize() { return helper ? call('recycle.size', {}, 30000) : null; },
-    async startupList() { return helper ? (await call('startup.list', {}, 15000)) || [] : []; },
+    async startupList() { return helper ? arr(await call('startup.list', {}, 15000)) : []; },
     async startupSet(source, name, enabled) { if (!helper) throw new Error('Solo en Windows'); return call('startup.set', { source, name, enabled }); },
-    async procsTop() { return helper ? (await call('procs.top', {}, 15000)) || [] : []; },
+    async procsTop() { return helper ? arr(await call('procs.top', {}, 15000)) : []; },
     async procsClose(name, force) { if (!helper) throw new Error('Solo en Windows'); return call('procs.close', { name, force: !!force }); },
-    async usbList() { return helper ? (await call('usb.list', {}, 15000)) || [] : []; },
+    async usbList() { return helper ? arr(await call('usb.list', {}, 20000)) : []; },
     async usbEject(letter) { if (!helper) throw new Error('Solo en Windows'); return call('usb.eject', { letter }, 30000); },
     async brightness() { return helper ? call('brightness.get', {}, 8000) : null; },
     async setBrightness(v) { if (helper) return call('brightness.set', { value: v }, 8000); throw new Error('No disponible en este sistema'); },
     helperAlive() { return helper ? !!helper.proc : false; },
+    // notification-area icons of other apps (1.6)
+    async trayStart() { return helper ? call('tray.start', {}, 8000) : false; },
+    async trayStop() { return helper ? call('tray.stop', {}, 4000) : false; },
+    async trayList() { return helper ? arr(await call('tray.list', {}, 6000)) : []; },
+    async trayClick(key, button) { return helper ? call('tray.click', { key: String(key), button: String(button || 'left') }) : false; },
+    // sound devices and the volume mixer
+    async audioDevices() { if (!helper) return { out: [], in: [] }; const d = (await call('audio.devices', {}, 8000)) || {}; return { out: arr(d.out), in: arr(d.in) }; },
+    async audioDefault(id) { if (!helper) throw new Error('Solo en Windows'); return call('audio.default', { id: String(id) }); },
+    async mixer() { return helper ? arr(await call('audio.mixer', {}, 8000)) : []; },
+    async mixerSet(pid, patch) { if (!helper) throw new Error('Solo en Windows'); return call('audio.app', { pid: +pid, volume: patch.volume, mute: patch.mute }); },
+    async micVolume() { return helper ? call('mic.get', {}, 6000) : null; },
+    async setMicVolume(v) { if (!helper) throw new Error('Solo en Windows'); return call('mic.set', { value: v }); },
+    // devices
+    async devices() { return helper ? arr(await call('devices.list', {}, 30000)) : []; },
+    async deviceProps(id) { if (!helper) throw new Error('Solo en Windows'); return call('device.props', { id: String(id) }, 20000); },
+    async bluetooth() { return helper ? arr(await call('bt.list', {}, 30000)) : []; },
+    async gpus() { return helper ? arr(await call('gpu.list', {}, 20000)) : []; },
+    async printers() { return helper ? arr(await call('printers.list', {}, 20000)) : []; },
+    async setDefaultPrinter(name) { if (!helper) throw new Error('Solo en Windows'); return call('printer.default', { name: String(name) }, 20000); },
+    // network
+    async netInfo() { return helper ? call('net.info', {}, 8000) : null; },
+    async wifiList() { if (!helper) throw new Error('Solo en Windows'); return arr(await call('wifi.list', {}, 30000)); },
+    async wifiConnect(ssid, password) { if (!helper) throw new Error('Solo en Windows'); return call('wifi.connect', { ssid: String(ssid), password: password ? String(password) : '' }, 45000); },
+    async wifiDisconnect() { if (!helper) throw new Error('Solo en Windows'); return call('wifi.disconnect', {}, 10000); },
     async taskbarGet() { return helper ? call('taskbar.get') : null; },
     async taskbarHide(work) { return helper ? call('taskbar.hide', { work }) : false; },
     async taskbarRestore(state, work) { return helper ? call('taskbar.restore', { state, work }) : false; },
@@ -152,4 +189,4 @@ function createPlatform() {
   };
 }
 
-module.exports = { createPlatform, isWin };
+module.exports = { createPlatform, isWin, arr };
