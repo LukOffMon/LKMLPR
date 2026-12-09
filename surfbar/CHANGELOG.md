@@ -1,5 +1,43 @@
 # SurfBar — cambios
 
+## 1.6.0
+Lo que la barra de Windows hacía y SurfBar no: la bandeja con todos sus iconos (NVIDIA, Discord, Steam…), los dispositivos al detalle, el panel de NVIDIA, cambiar de audífonos a bocinas, el volumen de cada app y las redes Wi-Fi. La comparación completa está en `docs/AUDIT.md`.
+
+### Bandeja del sistema
+- **Widget «Bandeja del sistema»:** los iconos de tus apps (NVIDIA, Discord, Steam, antivirus…) ahora viven en el dock, aunque la barra de Windows esté oculta. Clic abre la app, clic derecho abre su menú, igual que en Windows.
+- La flecha **˄** muestra todos los iconos en un panel. Se agrega solo a tu dock una vez; si lo quitas, no vuelve.
+- Si Windows o el Explorador se reinician, los iconos vuelven solos.
+
+### Dispositivos
+- **Panel «Dispositivos»** (widget nuevo, «dispositivos» en la búsqueda o desde los interruptores):
+  - **Resumen** de todo tu equipo.
+  - **Bluetooth** con la **batería** de tus audífonos, mouse y controles.
+  - **Gráficos:** modelo, driver, memoria y hercios, y un botón que **abre el Panel de control de NVIDIA, la NVIDIA App, AMD Software o Intel Graphics**. Si falta el de NVIDIA, te lleva a instalarlo.
+  - **Impresoras:** cola de impresión y cambiar la predeterminada.
+  - **Todos:** los dispositivos como en el Administrador de dispositivos, con filtro, «solo con problemas», el error explicado en español, detalles del controlador para copiar y sus propiedades de Windows.
+- **USB:** también detecta discos externos y trae «Quitar hardware de forma segura».
+
+### Sonido
+- **Panel «Sonido»:** elige la salida (audífonos, bocinas, monitor) y el micrófono con un clic, ajusta el nivel del micrófono y el **volumen de cada app**, como el mezclador de Windows.
+- El widget de volumen muestra el dispositivo que suena; clic en su nombre o clic derecho abre el panel.
+
+### Red
+- **Panel «Red e internet»:** la conexión, la IP (para copiar), las redes Wi-Fi cercanas para conectarte con contraseña, desconectar, y accesos a VPN, zona con cobertura y adaptadores.
+
+### Atajos de Windows que se perdían con la barra oculta
+- **Win+1…9** abre tus apps fijadas en el orden del dock (se puede apagar en Ajustes).
+- Widgets nuevos: **notificaciones** y **vista de tareas**. Interruptores nuevos: proyectar, transmitir, ahorro de batería, accesibilidad y VPN.
+- En la búsqueda: «proyectar», «vista de tareas», «nuevo escritorio», «siguiente escritorio», «emoji», «historial del portapapeles», «teclado en pantalla», «administrador de dispositivos», «panel de nvidia», «mezclador», «impresoras», «redes wifi», «dxdiag», «msinfo» y «terminal».
+
+### Correcciones
+- Si el ayudante de Windows se reiniciaba, Win dejaba de abrir SurfBar: ahora se restablece solo.
+- Un fallo momentáneo ya no vacía la lista de ventanas abiertas ni el volumen.
+- Las apps de la Tienda (Calculadora, Fotos, Configuración…) muestran su icono correcto en el dock.
+- El modo avión se lee de Windows en lugar de adivinarse.
+- Los discos se buscan de C: a Z: (antes solo hasta J:).
+- Las listas de un solo elemento ya no rompen paneles (impresoras, USB, ventanas…).
+- La compilación de una rama ya no puede publicar una versión: solo `main` publica.
+
 ## 1.5.0
 Tu escritorio vuelve a tener gadgets, SurfBar entiende 25 cosas nuevas y es más fácil de usar para todos. El plan completo, con 365 ideas en 12 ramas, está en `IDEAS.md`.
 
