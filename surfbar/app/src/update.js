@@ -168,4 +168,14 @@ function writeScript(file, text) {
   fs.writeFileSync(file, '﻿' + text, 'utf8');
 }
 
-module.exports = { cmpVer, pickRelease, download, planPatch, stagePatch, swapScript, launchSwap, waitForFile, cleanupStaged, writeScript, sha256File };
+
+// Changelog text for the "Novedades" panel: every version newer than `since` up to `current`
+// (only `current` when `since` is unknown), newest first, one "### Versión x" heading each when several.
+function changesSince(md, current, since) {
+  const parts = String(md).replace(/\r\n/g, '\n').split(/\n(?=## \d)/).map((s) => s.match(/^## (\d+\.\d+\.\d+)\n([\s\S]*)$/)).filter(Boolean);
+  const pick = parts.filter((m) => cmpVer(m[1], current) <= 0 && (since ? cmpVer(m[1], since) > 0 : m[1] === current));
+  if (pick.length <= 1) return pick.length ? pick[0][2].trim() : '';
+  return pick.map((m) => `### Versión ${m[1]}\n${m[2].trim().split('\n').filter((l) => !l.startsWith('### ')).join('\n')}`).join('\n');
+}
+
+module.exports = { changesSince, cmpVer, pickRelease, download, planPatch, stagePatch, swapScript, launchSwap, waitForFile, cleanupStaged, writeScript, sha256File };

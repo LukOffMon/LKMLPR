@@ -1,5 +1,19 @@
 # SurfBar — cambios
 
+## 1.8.0
+**Tu cuenta de Liquid en SurfBar.** Inicia sesión una vez y tus favoritas, tus playlists y lo que escuchaste aparecen en el reproductor.
+
+- **Conectar tu cuenta:** en el panel del reproductor, Ajustes → Widgets, o escribiendo «conectar mi cuenta de liquid». Se abre la página de Liquid en «Entrar» y tú inicias sesión ahí, como siempre (correo y contraseña o passkey). SurfBar nunca ve ni guarda tu contraseña.
+- **Tus playlists primero:** «Tus favoritas» y todas tus playlists aparecen arriba en el panel, con su emoji y su portada, antes de las playlists de Liquid.
+- **«Escuchaste hace poco»** incluye lo que pusiste en Liquid desde el teléfono u otro navegador.
+- **Sigue donde lo dejaste:** si SurfBar no tenía nada cargado, retoma la canción y el segundo donde te quedaste en tu cuenta.
+- **Se sincroniza solo** al arrancar y cada hora; también con el botón de sincronizar o escribiendo «sincroniza liquid».
+- **Desconectar** borra de SurfBar la sesión y la copia de tus datos; tu cuenta de Liquid no se toca.
+- Las canciones que Liquid fusionó o renombró se encuentran igual en tus playlists antiguas.
+- **Cada actualización te avisa:** al terminar de actualizarse, SurfBar muestra una notificación de Windows y abre «Novedades» con todo lo que cambió desde la versión que tenías (aunque te hayas saltado varias). Funciona con la actualización rápida, el instalador completo o a mano.
+- **Arreglado: apps de la Microsoft Store que dejaban de abrir desde el dock** (Spotify, Claude, WhatsApp…). Al actualizarse cambian de carpeta y Windows decía «La ruta especificada no existe». Ahora SurfBar las abre por su identificador de Windows y corrige solo el acceso guardado.
+- 7 pruebas automáticas nuevas (la sesión de Liquid nunca sale de su página).
+
 ## 1.7.0
 SurfBar trae **Liquid** conectado: tu música de [Liquid](https://lukoffmon.github.io/LiquidBrush/) suena desde el dock y desde el escritorio, sin abrir el navegador.
 

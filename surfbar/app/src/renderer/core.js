@@ -1067,6 +1067,8 @@
     let m;
     // Liquid: "liquid", "liquid tame impala", "escucha bad bunny", "pon after dark en liquid", "musica aleatoria"
     if (/^(liquid|liquid bullet|abre liquid|abrir liquid|mi musica|playlists|mis playlists)$/.test(q)) push({ key: 'panel:liquid', type: 'panel', panel: 'media', icon: 'music', title: 'Liquid', sub: 'Tu música: playlists, búsqueda y cola', primary: 'Abrir' });
+    if (/^(conecta(r)?( mi)? (cuenta de )?liquid|cuenta de liquid|mi cuenta de liquid|iniciar sesion en liquid|inicia sesion en liquid|login liquid|entrar a liquid)$/.test(q)) push({ key: 'liquid:connect', type: 'liquidAccount', op: 'connect', icon: 'liquid', title: 'Conectar tu cuenta de Liquid', sub: 'Tus favoritas, tus playlists y lo que escuchaste, en SurfBar', primary: 'Conectar' });
+    if (/^(sincroniza(r)?( mi)? liquid|sincroniza(r)? (la )?cuenta de liquid|actualiza(r)? liquid)$/.test(q)) push({ key: 'liquid:sync', type: 'liquidAccount', op: 'sync', icon: 'liquid', title: 'Sincronizar tu cuenta de Liquid', sub: 'Trae tus favoritas y playlists más recientes', primary: 'Sincronizar' });
     if (/^(liquid aleatorio|mezcla|mezcla de liquid|musica aleatoria|pon algo de musica|ponme musica|ponme algo|sorprendeme)$/.test(q)) push({ key: 'liquid:mix', type: 'liquid', mix: true, icon: 'music', title: 'Mezcla aleatoria de Liquid', sub: 'Liquid · 100 canciones al azar', done: 'Sonando una mezcla de Liquid', primary: 'Reproducir' });
     if ((m = q.match(/^(?:liquid|escucha(?:r)?|reproduce|reproducir|play|pon(?:er|me)?)\s+(.+?)\s+en\s+liquid$/)) || (m = q.match(/^(?:liquid|escucha(?:r)?|reproduce|reproducir)\s+(.+)$/))) {
       const what = m[1].trim();

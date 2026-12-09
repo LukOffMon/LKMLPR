@@ -116,3 +116,12 @@ test('quick update: plan, staged download with SHA-256 check, swap script', asyn
     assert.equal(await U.waitForFile(path.join(dir, 'nope'), 50, 10), false);
   } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("what's new: every version since the one you had, newest first", () => {
+  const { changesSince } = require('../src/update');
+  const md = '# SurfBar\r\n\r\n## 1.8.0\r\nCuenta.\r\n- a\r\n\r\n## 1.7.0\r\n### Liquid\r\n- b\r\n\r\n## 1.6.1\r\n- c\r\n\r\n## 1.6.0\r\n- d\r\n';
+  assert.equal(changesSince(md, '1.8.0', ''), 'Cuenta.\n- a', 'unknown previous version: only this one');
+  assert.equal(changesSince(md, '1.8.0', '1.6.1'), '### Versión 1.8.0\nCuenta.\n- a\n### Versión 1.7.0\n- b');
+  assert.equal(changesSince(md, '1.8.0', '1.7.0'), 'Cuenta.\n- a');
+  assert.equal(changesSince(md, '1.9.0', ''), '');
+});

@@ -1035,7 +1035,7 @@
       ['Web', ['youtube lofi', 'mapa cafeterías', 'wiki surf', 'traduce hola al ingles', 'github electron', 'noticias tecnología', 'amazon audífonos', 'spotify jazz']],
       ['Productividad', ['tarea mañana pagar la luz', 'nota comprar leche', 'evento mañana 5pm dentista', 'temporizador 10', 'pomodoro', 'cronómetro', 'agua', 'pausa activa', 'portapapeles']],
       ['Escritorio y optimización', ['ordenar escritorio', 'deshacer orden', 'fondo olas', 'fondo aurora', 'quitar fondo animado', 'limpiar', 'procesos', 'apps al iniciar', 'alto rendimiento', 'expulsar usb']],
-      ['Liquid · tu música', ['liquid', 'liquid tame impala', 'escucha bad bunny', 'pon after dark en liquid', 'música aleatoria', 'siguiente canción', 'pausa']],
+      ['Liquid · tu música', ['conectar mi cuenta de liquid', 'sincroniza liquid', 'liquid', 'liquid tame impala', 'escucha bad bunny', 'pon after dark en liquid', 'música aleatoria', 'siguiente canción', 'pausa']],
       ['Gadgets de escritorio', ['gadget reloj grande', 'gadget clima', 'pon una nota en el escritorio', 'post-it llamar a Ana', 'gadget hábitos', 'gadget fotos', 'oculta los gadgets', 'gadgets']],
       ['Números y dinero (1.5)', ['255 a hex', '0xff', '2026 a romano', 'MCMXC', 'es primo 97', 'factoriza 360', 'promedio 4 8 15', 'mcd 12 18', 'prestamo 100000 12% 24 meses', 'interes compuesto 1000 8% 10 anos', 'imc 70 1.75']],
       ['Tiempo y texto (1.5)', ['3:45 + 1:30', 'de 9:00 a 17:30', 'dias entre 1/3 y 15/4', 'timestamp', 'lorem 40', 'al reves hola', 'titulo el gran viaje', 'slug Hola Mundo', 'elige pizza, tacos o sushi', 'tiempo de lectura …']],
@@ -1452,6 +1452,7 @@
     const e = el('section', 'data', head(`Novedades de SurfBar ${P.version || ''}`, 'Lo que cambió en esta versión') + '<div class="pbody"><div class="empty">Cargando…</div></div>');
     wireClose(e);
     api.changelog().then((c) => {
+      const sub = $('.phead .sub', e); if (sub && c.since) sub.textContent = `Todo lo nuevo desde la ${c.since}, la versión que tenías`;
       const lines = String(c.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
       const html = lines.map((l) => l.startsWith('### ') ? `<div class="sect">${esc(l.slice(4))}</div>` : /^[-*]\s/.test(l) ? `<div class="trow" style="align-items:flex-start"><span style="color:var(--accent)">${I('check')}</span><div class="tx"><div class="s" style="color:var(--text);font-size:12.5px">${esc(l.slice(2)).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</div></div></div>` : `<p class="muted" style="margin:6px 8px">${esc(l)}</p>`).join('');
       $('.pbody', e).innerHTML = html || '<div class="empty">Esta versión trae mejoras y correcciones.</div>';
@@ -1704,6 +1705,11 @@
       case 'volume': T.volume = a.value; T.muted = false; segs.volume && segs.volume.update(); await api.sys.volume(a.value); break;
       case 'toggle': if (!(await setToggle(a.toggle, a.value))) return false; break;
       case 'media': await mediaCmd(a.cmd); break;
+      case 'liquidAccount': {
+        if (a.op === 'connect') { toast('Inicia sesión en la ventana de Liquid', { icon: 'liquid' }); const r = await api.liquid.connect(); toast(r.connected ? `Cuenta de Liquid conectada${r.name ? ' · ' + r.name : ''}` : 'No se conectó la cuenta', { icon: 'liquid', error: !r.connected }); }
+        else { const r = await api.liquid.sync(); toast(r.connected ? (r.error || 'Liquid sincronizado') : 'Primero conecta tu cuenta de Liquid', { icon: 'liquid', error: !!r.error || !r.connected }); }
+        break;
+      }
       case 'liquid': {
         if (a.mix) { await api.liquid.cmd('mix'); break; }
         const t = await api.liquid.playSearch(a.query);
@@ -2184,6 +2190,16 @@
     const coverCss = (url, hue) => (url ? `background-image:url('${String(url).replace(/['"()\\]/g, (c) => '%' + c.charCodeAt(0).toString(16))}')` : `background:linear-gradient(135deg,hsl(${hue} 70% 55%),hsl(${(hue + 60) % 360} 70% 35%))`);
     const trackRow = (t, i) => `<button class="lrow${L && L.track && L.track.id === t.id ? ' cur' : ''}" data-i="${i}"><span class="lcv" style="${coverCss(t.c, hash(t.t + t.a) % 360)}"></span><span class="ltx"><span class="lt">${esc(t.t)}</span><span class="la">${esc(t.a || '')}</span></span><span class="ld tabnum">${t.d ? mmss(t.d) : ''}</span></button>`;
 
+    const ago = (sec) => { if (!sec) return 'sin sincronizar'; const m = Math.round((Date.now() / 1000 - sec) / 60); return m < 1 ? 'sincronizado ahora' : m < 60 ? `sincronizado hace ${m} min` : m < 1440 ? `sincronizado hace ${Math.round(m / 60)} h` : `sincronizado hace ${Math.round(m / 1440)} d`; };
+    function accountCard(a) {
+      if (!a || !a.connected) return `<div class="lacc off"><div class="lav">${I('liquid')}</div><div class="ltx2"><b>Conecta tu cuenta de Liquid</b><span class="muted">Tus favoritas, tus playlists y lo que escuchaste, aquí. Inicias sesión en la página de Liquid, como siempre.</span>${a && a.error ? `<span class="lerr">${esc(a.error)}</span>` : ''}</div><button class="btn sm pri lcon">${a && a.syncing ? 'Conectando…' : 'Conectar'}</button></div>`;
+      return `<div class="lacc"><div class="lav">${esc((a.name || 'L').slice(0, 1).toUpperCase())}</div><div class="ltx2"><b>${a.name ? 'Hola, ' + esc(a.name) : 'Tu cuenta de Liquid'}</b><span class="muted">${a.syncing ? 'Sincronizando…' : esc(ago(a.lastSync))} · ${a.favorites} favoritas · ${a.playlists} playlists</span>${a.error ? `<span class="lerr">${esc(a.error)}</span>` : ''}</div><button class="iconbtn lsy" title="Sincronizar ahora"${a.syncing ? ' disabled' : ''}>${I('undo')}</button><button class="iconbtn lout" title="Desconectar la cuenta">${I('x')}</button></div>`;
+    }
+    function wireAccount(box) {
+      const con = $('.lcon', box); if (con) con.onclick = async () => { con.textContent = 'Esperando…'; const r = await api.liquid.connect(); home = null; if (r.connected) toast(`Cuenta de Liquid conectada${r.name ? ' · ' + r.name : ''}`, { icon: 'liquid' }); drawBody(); };
+      const sy = $('.lsy', box); if (sy) sy.onclick = async () => { sy.disabled = true; sy.classList.add('spin'); await api.liquid.sync(); home = null; drawBody(); };
+      const out = $('.lout', box); if (out) out.onclick = async () => { if (!confirm('¿Desconectar tu cuenta de Liquid de SurfBar? Tu cuenta y tus datos en Liquid no se tocan.')) return; await api.liquid.disconnect(); home = null; drawBody(); toast('Cuenta de Liquid desconectada', { icon: 'liquid' }); };
+    }
     function nowCard() {
       const n = nowInfo();
       const lq = n.liquid;
@@ -2245,10 +2261,12 @@
         }
         if (!home) { b.innerHTML = '<div class="empty">Cargando Liquid…</div>'; try { home = await api.liquid.home(); } catch { home = { ready: false, playlists: [], recent: [] }; } if (tab !== 'home' || plOpen) return; }
         if (!home.ready && !home.playlists.length) { b.innerHTML = `<div class="empty">${I('liquid')}<br>No se pudo cargar Liquid. Revisa tu internet.<br><button class="btn sm retry" style="margin-top:8px">${I('undo')}Reintentar</button></div>`; $('.retry', b).onclick = () => { home = null; drawBody(); }; return; }
-        b.innerHTML = `<button class="lmix">${I('shuffle')}<span><b>Mezcla aleatoria</b><span class="muted">100 canciones de toda tu biblioteca</span></span></button>${home.recent.length ? `<div class="sect">Escuchaste hace poco</div><div class="llist rec"></div>` : ''}<div class="sect">Playlists</div><div class="lgrid">${home.playlists.map((p, i) => `<button class="lpl" data-i="${i}" title="${esc(p.desc)}"><span class="lpc" style="${coverCss(p.cover, hash(p.name) % 360)}"></span><span class="lpn">${esc(p.name)}</span><span class="lpk muted">${p.count} canciones</span></button>`).join('')}</div>`;
+        const card = (p, i, group) => `<button class="lpl" data-g="${group}" data-i="${i}" title="${esc(p.desc || '')}"><span class="lpc" style="${coverCss(p.cover, hash(p.name) % 360)}">${p.emoji ? `<i class="lem">${esc(p.emoji)}</i>` : ''}</span><span class="lpn">${esc(p.name)}</span><span class="lpk muted">${p.count} canciones</span></button>`;
+        b.innerHTML = `${accountCard(home.account)}<button class="lmix">${I('shuffle')}<span><b>Mezcla aleatoria</b><span class="muted">100 canciones de toda tu biblioteca</span></span></button>${home.mine && home.mine.length ? `<div class="sect">Tus playlists</div><div class="lgrid">${home.mine.map((p, i) => card(p, i, 'mine')).join('')}</div>` : ''}${home.recent.length ? `<div class="sect">Escuchaste hace poco</div><div class="llist rec"></div>` : ''}<div class="sect">Playlists de Liquid</div><div class="lgrid">${home.playlists.map((p, i) => card(p, i, 'all')).join('')}</div>`;
+        wireAccount(b);
         $('.lmix', b).onclick = () => api.liquid.cmd('mix');
         const rec = $('.llist.rec', b); if (rec) listInto(rec, home.recent.slice(0, 5));
-        $$('.lpl', b).forEach((x) => { x.onclick = async () => { const p = home.playlists[+x.dataset.i]; b.innerHTML = '<div class="empty">Abriendo…</div>'; plOpen = await api.liquid.playlist(p.id); if (!plOpen) { toast('Esa playlist ya no está en Liquid', { error: true }); } drawBody(); }; });
+        $$('.lpl', b).forEach((x) => { x.onclick = async () => { const p = (x.dataset.g === 'mine' ? home.mine : home.playlists)[+x.dataset.i]; b.innerHTML = '<div class="empty">Abriendo…</div>'; plOpen = await api.liquid.playlist(p.id); if (!plOpen) { toast('Esa playlist ya no está en Liquid', { error: true }); } drawBody(); }; });
       } else if (tab === 'search') {
         b.innerHTML = `<input class="field lq" placeholder="Canción o artista…" value="${esc(query)}" spellcheck="false"><div class="llist res"></div>`;
         const inp = $('.lq', b), res = $('.res', b);
@@ -2266,7 +2284,8 @@
     }
     draw();
     let liqOn = S.liquid;
-    return { el: e, refresh: () => { drawNow(); if (tab === 'queue' && S.liquid && !$('.lbody .lq', e)) drawBody(); }, onSettings: () => { if (S.liquid !== liqOn) { liqOn = S.liquid; draw(); } } };
+    let accSig = JSON.stringify(L && L.account);
+    return { el: e, refresh: () => { drawNow(); const sig = JSON.stringify(L && L.account); if (sig !== accSig) { accSig = sig; if (tab === 'home' && !plOpen) { home = null; drawBody(); } } if (tab === 'queue' && S.liquid && !$('.lbody .lq', e)) drawBody(); }, onSettings: () => { if (S.liquid !== liqOn) { liqOn = S.liquid; draw(); } } };
   }
   function NotesPanel() {
     const e = el('section', 'notes', head('Notas', 'Se guardan solas') + `<div class="pbody"><textarea class="field" spellcheck="true" placeholder="Escribe una idea, una lista, un número…"></textarea><div class="tip-line">${I('spark')} También desde la búsqueda: <b>nota comprar leche</b></div></div>`);
@@ -2335,7 +2354,9 @@
         $('.rst', pane).onclick = async () => { applySettings(await api.resetSettings()); draw(); toast('Aspecto restablecido', { icon: 'undo' }); };
       } else if (tab === 'widgets') {
         const off = Object.keys(WIDGET_IMPL).filter((w) => !S.widgets.includes(w));
-        pane.innerHTML = row('Liquid en el reproductor', 'Tu música de Liquid en el dock y en el gadget. Si suena otra app, el reproductor la controla a ella', sw('liquid', S.liquid)) + `<div class="sect">En tu dock · arrastra para ordenar</div><div class="wlist"></div><div class="sect">Galería</div><div class="gallery">${off.map((w) => `<div class="gcard"><div class="witem" style="background:none;padding:0"><div class="ico">${I(WIDGET_ICON[w])}</div></div><div class="tx"><div class="t">${esc(C.WIDGETS[w].label)}</div><div class="s muted" style="font-size:11px">${esc(C.WIDGETS[w].desc)}</div></div><button class="iconbtn add" data-w="${w}" title="Agregar">${I('plus')}</button></div>`).join('') || '<div class="empty">Ya tienes todos los widgets.</div>'}</div>`;
+        const acc = L && L.account;
+        pane.innerHTML = row('Liquid en el reproductor', 'Tu música de Liquid en el dock y en el gadget. Si suena otra app, el reproductor la controla a ella', sw('liquid', S.liquid)) +
+          row('Cuenta de Liquid', acc && acc.connected ? `Conectada${acc.name ? ' como ' + esc(acc.name) : ''} · favoritas, playlists y lo que escuchaste` : 'Inicia sesión para traer tus favoritas y tus playlists', acc && acc.connected ? `<button class="btn sm lout">${I('x')}Desconectar</button>` : `<button class="btn sm pri lcon">${I('liquid')}Conectar</button>`) + `<div class="sect">En tu dock · arrastra para ordenar</div><div class="wlist"></div><div class="sect">Galería</div><div class="gallery">${off.map((w) => `<div class="gcard"><div class="witem" style="background:none;padding:0"><div class="ico">${I(WIDGET_ICON[w])}</div></div><div class="tx"><div class="t">${esc(C.WIDGETS[w].label)}</div><div class="s muted" style="font-size:11px">${esc(C.WIDGETS[w].desc)}</div></div><button class="iconbtn add" data-w="${w}" title="Agregar">${I('plus')}</button></div>`).join('') || '<div class="empty">Ya tienes todos los widgets.</div>'}</div>`;
         const wl = $('.wlist', pane);
         S.widgets.forEach((w) => {
           if (!C.WIDGETS[w]) return;
@@ -2345,6 +2366,8 @@
           wl.append(it);
         });
         sortable(wl, '.witem', (order) => setSettings({ widgets: order }));
+        const lc = $('.lcon', pane); if (lc) lc.onclick = async () => { lc.textContent = 'Esperando…'; await api.liquid.connect(); draw(); };
+        const lo = $('.lout', pane); if (lo) lo.onclick = async () => { await api.liquid.disconnect(); draw(); };
         $$('.add', pane).forEach((b) => { b.onclick = () => setSettings({ widgets: [...S.widgets, b.dataset.w] }).then(draw); });
       } else if (tab === 'gadgets') {
         pane.innerHTML =

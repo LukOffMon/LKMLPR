@@ -49,7 +49,9 @@ function buildLibrary(rowsBySource, catalog, sources = SOURCES) {
     cover: p.cover && p.cover.src && p.cover.type !== 'video' ? siteUrl(String(p.cover.src).replace(/(\.\w+)$/, '-sm$1')) : '',
     ids: (Array.isArray(p.trackIds) ? p.trackIds : []).map((id) => aliases[id] || id).filter((id) => seen.has(id)),
   })).filter((p) => p.ids.length);
-  return { v: 1, at: Date.now(), tracks, playlists };
+  // old id -> current id (merged duplicates), only for songs that exist: account playlists may still use old ids
+  const al = {}; for (const [from, to] of Object.entries(aliases)) if (seen.has(to)) al[from] = to;
+  return { v: 2, at: Date.now(), tracks, playlists, al };
 }
 
 function search(lib, q, limit = 60) {
@@ -72,7 +74,7 @@ function createLiquid({ fetchImpl, dir }) {
   const file = path.join(dir, 'liquid-library.json');
   let lib = null, byId = new Map(), loading = null;
   const index = (l) => { lib = l; byId = new Map(l.tracks.map((t) => [t.id, t])); };
-  try { const l = JSON.parse(fs.readFileSync(file, 'utf8')); if (l && l.v === 1 && Array.isArray(l.tracks)) index(l); } catch { /* first run */ }
+  try { const l = JSON.parse(fs.readFileSync(file, 'utf8')); if (l && l.v === 2 && Array.isArray(l.tracks)) index(l); } catch { /* first run */ }
 
   const getJson = async (url) => {
     const res = await fetchImpl(url, { headers: { 'User-Agent': 'SurfBar' }, cache: 'no-store' });
@@ -101,7 +103,9 @@ function createLiquid({ fetchImpl, dir }) {
     ready,
     get loaded() { return !!lib; },
     track: (id) => byId.get(id) || null,
-    tracks: (ids) => ids.map((id) => byId.get(id)).filter(Boolean),
+    tracks: (ids) => ids.map((id) => byId.get(id) || byId.get((lib && lib.al && lib.al[id]) || '')).filter(Boolean),
+    // account ids -> ids of this library (follows merged duplicates, drops songs Liquid removed)
+    resolve: (ids) => [...new Set((ids || []).map((id) => (byId.has(id) ? id : lib && lib.al && lib.al[id])).filter((id) => id && byId.has(id)))],
     search: (q, n) => search(lib, q, n),
     playlists: () => (lib ? lib.playlists : []),
     playlist: (id) => (lib ? lib.playlists.find((p) => p.id === id) || null : null),

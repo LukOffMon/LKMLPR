@@ -137,6 +137,13 @@ function createLiquidPlayer(deps) {
     playPlaylist: async (id, shuffle) => { const pl = deps.liquid.playlist(id); if (!pl) throw new Error('Esa playlist ya no está en Liquid'); return playIds(pl.ids, 0, shuffle ? { shuffle: true, random: true } : {}); },
     queue: () => deps.liquid.tracks(D.queue.slice(D.qi + 1, D.qi + 51)).map(compact),
     recent: () => deps.liquid.tracks(D.recent).map(compact),
+    // a resume point from your Liquid account, shown paused (play continues at that second)
+    restore: (track, at) => {
+      if (!track || D.track || playing) return false;
+      D.track = compact(track); time = Math.max(0, Number(at) || 0); duration = track.d || 0;
+      if (!D.queue.includes(track.id)) { D.queue = [track.id, ...D.queue].slice(0, MAX_QUEUE); D.qi = 0; }
+      persist(); push(); return true;
+    },
     pauseIfPlaying: () => { if (playing && win) win.send({ op: 'pause' }); },
     get playing() { return playing; },
     destroy: () => { if (D.track) persist(true); if (win) win.destroy(); win = null; },

@@ -99,6 +99,9 @@ test('Liquid commands in the search', () => {
   assert.equal(act('escucha bad bunny').query, 'bad bunny');
   assert.equal(act('musica aleatoria').mix, true);
   assert.equal(act('liquid').panel, 'media');
+  assert.equal(act('conectar mi cuenta de liquid').op, 'connect');
+  assert.equal(act('sincroniza liquid').op, 'sync');
+  assert.equal(act('cuenta de liquid').type, 'liquidAccount');
   assert.equal(act('reproduce').type, 'media', 'bare play still controls the current player');
   assert.equal(act('pon una nota en el escritorio').type, 'gadget');
   assert.notEqual(act('reproduce la musica').type, 'liquid');
@@ -159,4 +162,20 @@ test('Liquid player: resumes where it was and survives bad songs', async () => {
   assert.match(h.player.state().error, /internet/);
   await assert.rejects(h.player.playPlaylist('nope'), /playlist/);
   await assert.rejects(h.player.cmd('rm -rf'), /desconocido/);
+});
+
+test('Liquid library: old ids from an account resolve to current songs', () => {
+  const lib = Lq.buildLibrary({ pepper: [{ id: '1', src: 'a.mp3', title: 'A', artist: 'X', duration: 60 }, { id: '2', src: 'b.mp3', title: 'B', artist: 'Y', duration: 60 }] },
+    { aliases: { 'salt:9': 'pepper:2', 'salt:8': 'pepper:404' }, playlists: [] });
+  assert.deepEqual(lib.al, { 'salt:9': 'pepper:2' }, 'aliases to songs that no longer exist are dropped');
+});
+
+test('Liquid player: restore shows an account resume point paused and plays from there', async () => {
+  const g = { sent: [] };
+  const p = createLiquidPlayer({ liquid: { loaded: true, ready: async () => ({}), track: () => null, tracks: () => [], allIds: () => [], playlist: () => null }, data: {}, save() {}, broadcast() {}, createWindow: () => ({ send: (c) => g.sent.push(c), destroy() {} }) });
+  assert.equal(p.restore({ id: 's:7', t: 'T', a: 'A', d: 200 }, 77), true);
+  assert.equal(p.state().playing, false); assert.equal(p.state().time, 77);
+  assert.equal(p.restore({ id: 's:8', t: 'U', a: 'B', d: 10 }, 1), false, 'never replaces what is loaded');
+  await p.cmd('play');
+  assert.deepEqual([g.sent.at(-1).op, g.sent.at(-1).at], ['load', 77]);
 });

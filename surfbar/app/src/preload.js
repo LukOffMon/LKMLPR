@@ -34,6 +34,6 @@ contextBridge.exposeInMainWorld('surf', {
   devices: { list: inv('devices:list'), props: inv('devices:props'), open: inv('devices:open'), bluetooth: inv('bt:list'), gpus: inv('gpu:list'), gpuTools: inv('gpu:tools'), printers: inv('printers:list'), setPrinter: inv('printers:default'), printerQueue: inv('printers:queue') },
   network: { info: inv('net:info'), wifi: inv('wifi:list'), connect: inv('wifi:connect'), disconnect: inv('wifi:disconnect') },
   // Liquid: SurfBar's music player (lukoffmon.github.io/LiquidBrush)
-  liquid: { state: inv('liquid:state'), cmd: inv('liquid:cmd'), home: inv('liquid:home'), playlist: inv('liquid:playlist'), search: inv('liquid:search'), queue: inv('liquid:queue'), playTrack: inv('liquid:playTrack'), playPlaylist: inv('liquid:playPlaylist'), playSearch: inv('liquid:playSearch'), open: inv('liquid:open') }, onLiquid: on('liquid'),
+  liquid: { state: inv('liquid:state'), cmd: inv('liquid:cmd'), home: inv('liquid:home'), playlist: inv('liquid:playlist'), search: inv('liquid:search'), queue: inv('liquid:queue'), playTrack: inv('liquid:playTrack'), playPlaylist: inv('liquid:playPlaylist'), playSearch: inv('liquid:playSearch'), open: inv('liquid:open'), connect: inv('liquid:connect'), sync: inv('liquid:sync'), disconnect: inv('liquid:disconnect') }, onLiquid: on('liquid'),
   dataExport: inv('data:export'), dataImport: inv('data:import'), dataResetAll: inv('data:resetAll'), diagnostics: inv('app:diagnostics'), openLog: inv('app:openLog'), changelog: inv('app:changelog'),
 });

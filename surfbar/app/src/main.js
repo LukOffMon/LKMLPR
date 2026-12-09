@@ -1,5 +1,5 @@
 'use strict';
-const { systemPreferences, app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, nativeImage, shell, powerMonitor, powerSaveBlocker, Notification, dialog, clipboard, net } = require('electron');
+const { systemPreferences, app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, nativeImage, shell, powerMonitor, powerSaveBlocker, Notification, dialog, clipboard, net, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -15,6 +15,7 @@ const updater = require('./update');
 const { createGadgets } = require('./gadgets');
 const { createLiquid, SITE: LIQUID_SITE } = require('./liquid');
 const { createLiquidPlayer } = require('./liquid-player');
+const { createLiquidAccount } = require('./liquid-account');
 let updating = false;
 
 const REPO = 'LukOffMon/LKMLPR';
@@ -22,12 +23,13 @@ const ASSETS = path.join(__dirname, 'assets');
 const argv = process.argv.slice(1);
 const selfTestOut = (argv.find((a) => a.startsWith('--self-test=')) || '').split('=').slice(1).join('=');
 const restoreOnly = argv.includes('--restore-taskbar');
-const justUpdated = argv.includes('--updated');
+let justUpdated = argv.includes('--updated');
+let prevVersion = ''; // the version that ran before this one (for the "what's new" notice)
 
 app.setAppUserModelId('com.lkmr.surfbar');
 if (!isWin) app.commandLine.appendSwitch('enable-transparent-visuals');
 
-let store, platform, win, tray, files, web, gadgets, liquid, player, liquidWin = null;
+let store, platform, win, tray, files, web, gadgets, liquid, player, account, liquidWin = null;
 let quitting = false;
 let awakeId = null;
 let lastTick = null, lastMedia = null;
@@ -428,7 +430,35 @@ async function seedPinned(list) {
   updateSettings({ pinned, pinnedSeeded: true });
 }
 
-function launchApp(a) {
+// The same app in the current Start menu list: by name, else by the exe's file name
+async function findInstalled(a) {
+  const list = await listApps().catch(() => []);
+  const name = String(a.name || '').toLowerCase();
+  const exe = path.basename(String(a.target || a.lnk || '')).toLowerCase();
+  return list.find((x) => x.name.toLowerCase() === name)
+    || (exe && list.find((x) => x.target && path.basename(x.target).toLowerCase() === exe))
+    || (name && list.find((x) => x.name.toLowerCase().startsWith(name + ' ')))
+    || null;
+}
+const stalePath = (a) => { const p = a.lnk || a.target; return !!p && !/^shell:/i.test(p) && !fs.existsSync(p); };
+const storeExe = (a) => !a.lnk && /\\WindowsApps\\/i.test(a.target || '');
+
+async function launchApp(a) {
+  if (!a || typeof a !== 'object') return false;
+  // Store apps (Spotify, WhatsApp...) live in a folder named after their version: after they update, the saved
+  // path is gone. Open them through Windows (AppsFolder) and fix the pinned entry so it keeps working.
+  if (isWin && !(a.appId && !a.lnk) && (stalePath(a) || storeExe(a))) {
+    const found = await findInstalled(a);
+    if (found && (found.appId || !stalePath(found))) {
+      const fixed = { name: a.name, appId: found.appId || '', lnk: found.lnk || '', target: found.target || '' };
+      const i = store.settings.pinned.findIndex((x) => x.name === a.name && (x.lnk || '') === (a.lnk || '') && (x.target || '') === (a.target || ''));
+      if (i >= 0) { const pinned = store.settings.pinned.slice(); pinned[i] = fixed; updateSettings({ pinned }); console.warn('pinned app repaired:', a.name); }
+      a = fixed;
+    } else if (stalePath(a)) {
+      send('toast', { text: `${a.name} ya no está instalada en esa ubicación. Quítala del dock y vuelve a anclarla.`, error: true });
+      return false;
+    }
+  }
   if (a.appId && isWin && !a.lnk) { spawn('explorer.exe', [`shell:AppsFolder\\${a.appId}`], { detached: true, stdio: 'ignore' }).unref(); return true; }
   const p = a.lnk || a.target;
   if (!p) return false;
@@ -520,7 +550,7 @@ const validDeviceId = (id) => typeof id === 'string' && id.length < 400 && /^[\w
 // ---------------------------------------------------------------- IPC
 function ipc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
-  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia, liquid: player ? player.state() : null }));
+  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia, liquid: player ? liquidState() : null }));
   h('settings:set', (patch) => updateSettings(patch || {}));
   h('settings:reset', () => { const s = store.resetAppearance(); send('settings', s); applyTaskbar(); return s; });
   ipcMain.handle('data:set', async (e, key, value) => {
@@ -569,14 +599,34 @@ function ipc() {
   h('sys:media', (cmd) => platform.mediaCmd(cmd).then(() => setTimeout(mediaTick, 350)));
   // Liquid: SurfBar's own music player
   const LCMD = ['play', 'pause', 'toggle', 'next', 'prev', 'seek', 'volume', 'shuffle', 'repeat', 'mix'];
-  h('liquid:state', () => player.state());
+  h('liquid:state', () => liquidState());
   h('liquid:cmd', (c, arg) => { if (!LCMD.includes(c)) throw new Error('comando de Liquid desconocido'); return player.cmd(c, arg); });
-  h('liquid:home', async () => { await liquid.ready().catch(() => null); return { ready: liquid.loaded, playlists: liquid.playlists().map((p) => ({ id: p.id, name: p.name, desc: p.desc, cover: p.cover, count: p.ids.length })), recent: player.recent().slice(0, 12) }; });
-  h('liquid:playlist', async (id) => { await liquid.ready().catch(() => null); const p = liquid.playlist(String(id)); return p ? { id: p.id, name: p.name, desc: p.desc, cover: p.cover, tracks: liquid.tracks(p.ids.slice(0, 400)) } : null; });
+  h('liquid:home', async () => {
+    await liquid.ready().catch(() => null);
+    const acc = account.connected ? account.data() : null;
+    const recentIds = acc ? liquid.resolve([...(acc.recent || []), ...(store.data.liquid.recent || [])]) : store.data.liquid.recent || [];
+    return {
+      ready: liquid.loaded,
+      account: account.summary(),
+      mine: acc ? accountPlaylists().map((p) => ({ id: p.id, name: p.name, emoji: p.emoji, color: p.color, cover: p.cover, count: p.ids.length })) : [],
+      playlists: liquid.playlists().map((p) => ({ id: p.id, name: p.name, desc: p.desc, cover: p.cover, count: p.ids.length })),
+      recent: liquid.tracks(recentIds.slice(0, 12)).map((t) => ({ id: t.id, t: t.t, a: t.a, d: t.d, c: t.c })),
+    };
+  });
+  h('liquid:playlist', async (id) => { await liquid.ready().catch(() => null); const p = findPlaylist(String(id)); return p ? { id: p.id, name: p.name, desc: p.desc || '', cover: p.cover, tracks: liquid.tracks(p.ids.slice(0, 600)) } : null; });
   h('liquid:search', async (q) => { await liquid.ready().catch(() => null); return liquid.search(String(q || '').slice(0, 80), 60); });
   h('liquid:queue', () => player.queue());
   h('liquid:playTrack', (id, context) => player.playTrack(String(id), Array.isArray(context) ? context.map(String).slice(0, 1000) : null));
-  h('liquid:playPlaylist', (id, shuffle) => player.playPlaylist(String(id), !!shuffle));
+  h('liquid:playPlaylist', async (id, shuffle) => {
+    await liquid.ready().catch(() => null);
+    const p = findPlaylist(String(id));
+    if (!p || !p.ids.length) throw new Error('Esa playlist ya no está en Liquid');
+    return player.playIds(p.ids, 0, shuffle ? { shuffle: true, random: true } : {});
+  });
+  // your Liquid account: sign in on Liquid's page, then sync silently
+  h('liquid:connect', () => account.connect());
+  h('liquid:sync', () => account.sync());
+  h('liquid:disconnect', () => account.disconnect());
   h('liquid:playSearch', async (q) => {
     await liquid.ready().catch(() => null);
     const found = liquid.search(String(q || '').slice(0, 80), 60);
@@ -750,10 +800,8 @@ function ipc() {
   h('app:changelog', () => {
     try {
       const md = fs.readFileSync(path.join(ASSETS, 'CHANGELOG.md'), 'utf8');
-      const v = app.getVersion().replace(/\./g, '\\.');
-      const m = md.match(new RegExp(`## ${v}\\n([\\s\\S]*?)(?=\\n## |$)`));
-      return { version: app.getVersion(), text: m ? m[1].trim() : '' };
-    } catch { return { version: app.getVersion(), text: '' }; }
+      return { version: app.getVersion(), since: prevVersion, text: updater.changesSince(md, app.getVersion(), prevVersion) };
+    } catch { return { version: app.getVersion(), since: prevVersion, text: '' }; }
   });
   h('data:export', async () => {
     holdFocus = true;
@@ -955,6 +1003,22 @@ function createLiquidWindow(onEvt) {
   };
 }
 
+// Liquid state for the dock and gadgets: the player plus who is signed in (never any token)
+const liquidState = () => ({ ...player.state(), account: account ? account.summary() : null });
+
+// Your account's playlists ("Favoritas" first), with ids resolved against the current library
+function accountPlaylists() {
+  const acc = account && account.connected ? account.data() : null;
+  if (!acc) return [];
+  const cover = (ids) => { const t = liquid.track(ids[0] || ''); return t ? t.c : ''; };
+  const out = [];
+  const fav = liquid.resolve(acc.favorites || []);
+  if (fav.length) out.push({ id: 'acc:fav', name: 'Tus favoritas', emoji: '♥', color: '', ids: fav.slice().reverse(), cover: cover(fav.slice(-1)) });
+  for (const p of acc.playlists || []) { const ids = liquid.resolve(p.ids); if (ids.length) out.push({ id: 'acc:' + p.id, name: p.name, emoji: p.emoji, color: p.color, ids, cover: cover(ids) }); }
+  return out;
+}
+const findPlaylist = (id) => (id.startsWith('acc:') ? accountPlaylists().find((p) => p.id === id) : liquid.playlist(id)) || null;
+
 function setupLiquid() {
   liquid = createLiquid({ fetchImpl: (u, o) => net.fetch(u, o), dir: app.getPath('userData') });
   if (!store.data.liquid || typeof store.data.liquid !== 'object') store.data.liquid = {};
@@ -962,11 +1026,27 @@ function setupLiquid() {
     liquid,
     data: store.data.liquid,
     save: (now) => store.saveData(now),
-    broadcast: (st) => send('liquid', st),
+    broadcast: () => send('liquid', liquidState()),
     createWindow: createLiquidWindow,
     // Liquid takes over: pause whatever else was playing (never SurfBar's own session)
     onPlayStart: () => { if (lastMedia && lastMedia.playing && !/surfbar/i.test(String(lastMedia.app || ''))) platform.mediaCmd('pause').catch(() => {}); },
   });
+  if (!store.data.liquidAccount || typeof store.data.liquidAccount !== 'object') store.data.liquidAccount = {};
+  account = createLiquidAccount({
+    BrowserWindow, session, shell, site: LIQUID_SITE,
+    data: store.data.liquidAccount,
+    save: () => store.saveData(),
+    onChange: () => send('liquid', liquidState()),
+    // "continúa donde lo dejaste" from your account when SurfBar has nothing loaded yet
+    onSynced: async (acc) => {
+      if (!acc || !acc.resume || player.state().track) return;
+      await liquid.ready().catch(() => null);
+      const [id] = liquid.resolve([acc.resume.id]);
+      if (id) player.restore(liquid.track(id), acc.resume.time);
+    },
+  });
+  setTimeout(() => account.autoSync(), 20000);
+  setInterval(() => { if (store.settings.liquid) account.autoSync(); }, 10 * 60 * 1000);
   // library warm-up in the background, so the first search or play is instant
   setTimeout(() => { if (store.settings.liquid) liquid.ready().then(() => send('liquid', player.state())).catch((e) => console.warn('Liquid library', e.message)); }, 5000);
 }
@@ -1165,9 +1245,27 @@ async function selfTest(outFile) {
 }
 
 // ---------------------------------------------------------------- boot
+// Remembers which version ran last: any update (quick, full installer or by hand) is noticed on the next start
+function checkVersionChange() {
+  const f = path.join(app.getPath('userData'), 'last-version.txt');
+  let prev = ''; try { prev = fs.readFileSync(f, 'utf8').trim(); } catch { /* first start with this file */ }
+  const cur = app.getVersion();
+  if (/^\d+\.\d+\.\d+$/.test(prev) && updater.cmpVer(prev, cur) < 0) { justUpdated = true; prevVersion = prev; }
+  if (prev !== cur) { try { fs.writeFileSync(f, cur); } catch { /* read-only profile */ } }
+}
+
+// A Windows notification on top of the "Novedades" panel, so the update never goes unnoticed
+function announceUpdate() {
+  if (!justUpdated || selfTestOut || !Notification.isSupported()) return;
+  const n = new Notification({ title: `SurfBar se actualizó a ${app.getVersion()}`, body: prevVersion ? `Antes tenías la ${prevVersion}. Toca para ver las novedades.` : 'Toca para ver las novedades.', icon: path.join(ASSETS, 'icon.png') });
+  n.on('click', () => { if (win && !win.isDestroyed()) { win.show(); send('panel:open', 'whatsnew'); } });
+  n.show();
+}
+
 async function boot() {
   store = createStore(app.getPath('userData'));
   setupLog();
+  if (!selfTestOut && !restoreOnly) checkVersionChange();
   iconDir = path.join(app.getPath('userData'), 'icons-256');
   fs.mkdirSync(iconDir, { recursive: true });
   platform = createPlatform();
@@ -1204,6 +1302,7 @@ async function boot() {
     else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); }
   });
   win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
+  win.webContents.once('did-finish-load', () => setTimeout(announceUpdate, 3000));
   setInterval(sendGlass, 10 * 60 * 1000); // picks up wallpaper changes
   platform.start().then(() => { applyTaskbar(); listApps(); applyWallpaper(); applyTrayHost(); }).catch((e) => { console.error('helper', e.message); listApps(); });
   setInterval(tick, 1000);
