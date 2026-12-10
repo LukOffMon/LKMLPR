@@ -106,6 +106,9 @@
     root.setProperty('--ts', String((S.textScale || 100) / 100));
     document.body.classList.toggle('autohide', !!S.autoHideDock);
     document.body.classList.toggle('pos-top', S.position === 'top');
+    document.body.classList.toggle('pos-left', S.position === 'left');
+    document.body.classList.toggle('pos-right', S.position === 'right');
+    document.body.classList.toggle('vert', S.position === 'left' || S.position === 'right');
     const structure = JSON.stringify([S.widgets, S.dockToggles, S.pinned.map((p) => p.name), S.showRunning]);
     if (structure !== lastStructure) { lastStructure = structure; buildDock(); }
     else { for (const s of Object.values(segs)) s.update && s.update(); requestAnimationFrame(fitDock); }
@@ -146,6 +149,12 @@
     if (dock.matches(':hover')) return;
     dock.style.setProperty('--fit', '1');
     const docked = document.body.classList.contains('docked');
+    if (document.body.classList.contains('vert')) {
+      const availH = window.innerHeight - (docked ? 0 : 16);
+      const hgt = docked ? [...dock.children].reduce((n, c) => n + c.offsetHeight, 0) + (dock.children.length - 1) * parseFloat(getComputedStyle(dock).gap || 0) + 12 : dock.offsetHeight;
+      dock.style.setProperty('--fit', String(hgt > availH ? Math.max(0.25, availH / hgt) : 1));
+      return;
+    }
     const avail = window.innerWidth - (docked ? 0 : 16);
     // docked bars span the screen, so measure their contents instead of the bar itself
     const w = docked ? [...dock.children].reduce((n, c) => n + c.offsetWidth, 0) + (dock.children.length - 1) * parseFloat(getComputedStyle(dock).gap || 0) + 12 : dock.offsetWidth;
@@ -443,7 +452,8 @@
     // magnification (Gaussian falloff, neighbours make room)
     function recordCenters() {
       const apps = $$('.app', e);
-      baseCenters = apps.map((a) => { const r = a.getBoundingClientRect(); return r.left + r.width / 2; });
+      const v = document.body.classList.contains('vert');
+      baseCenters = apps.map((a) => { const r = a.getBoundingClientRect(); return v ? r.top + r.height / 2 : r.left + r.width / 2; });
     }
     function magFrame() {
       raf = 0;
@@ -468,7 +478,7 @@
     e.addEventListener('mousemove', (ev) => {
       if (S.magnification <= 1.01 || dragIdx >= 0) return;
       if (!baseCenters) { recordCenters(); e.classList.add('mag'); }
-      mx = ev.clientX;
+      mx = document.body.classList.contains('vert') ? ev.clientY : ev.clientX;
       if (!raf) raf = requestAnimationFrame(magFrame);
     });
     e.addEventListener('mouseleave', resetMag);
@@ -1072,7 +1082,7 @@
 
   // ---------- Escritorio: animated wallpaper + tidy desktop
   function DesktopPanel(opts) {
-    const e = el('section', 'settings deskp', head('Escritorio', 'Fondo animado detrás de tus iconos y escritorio ordenado') + '<div class="pbody"></div>');
+    const e = el('section', 'settings deskp', head('Escritorio', 'Iconos, zonas, orden y fondo animado') + '<div class="pbody"></div>');
     wireClose(e);
     const body = $('.pbody', e);
     const previews = [];
@@ -1088,7 +1098,9 @@
         <div class="srow"><div class="tx"><div class="t">Efecto vidrio del dock</div><div class="s">Tu fondo, desenfocado, detrás de la barra</div></div><button class="sw2 glassw${S.glass ? ' on' : ''}"></button></div>
         <div class="sect" data-id="organize">Ordenar el escritorio</div>
         <div class="orgbox"><div class="empty" style="padding:12px">Calculando…</div></div>
-        <div class="srow"><div class="tx"><div class="t">Iconos del escritorio</div><div class="s">Mostrar u ocultar todos</div></div><button class="sw2 dicons${TOG.desktopIcons !== false ? ' on' : ''}"></button></div>`;
+        <div class="sect" data-id="icons">Iconos del escritorio</div>
+        <div class="srow"><div class="tx"><div class="t">Mostrar los iconos</div><div class="s">Oculta todos para un escritorio limpio; tus archivos no se mueven</div></div><button class="sw2 dicons${TOG.desktopIcons !== false ? ' on' : ''}"></button></div>
+        <div class="dview"><div class="empty" style="padding:10px">Leyendo el escritorio…</div></div>`;
       $$('.wcard2', body).forEach((b) => {
         previews.push(SurfWall.create($('canvas', b), { style: b.dataset.s, accent: S.accent, scale: 1, clock: false }));
         b.onclick = () => setSettings({ wallpaper: { ...S.wallpaper, style: b.dataset.s, enabled: true } }).then(draw);
@@ -1100,8 +1112,26 @@
       spd.onchange = () => setSettings({ wallpaper: { ...S.wallpaper, speed: +spd.value } });
       $('.glassw', body).onclick = () => setSettings({ glass: !S.glass }).then(draw);
       $('.dicons', body).onclick = () => setToggle('desktopIcons', TOG.desktopIcons === false).then(() => setTimeout(draw, 300));
-      drawOrganize();
+      drawOrganize(); drawView();
       if (opts.focus === 'organize') { const s2 = $('[data-id="organize"]', body); if (s2) s2.scrollIntoView({ block: 'start' }); opts.focus = null; }
+    }
+    // icon size, auto arrange and grid: the same options as right-click > View on the desktop
+    async function drawView() {
+      const box = $('.dview', body); if (!box) return;
+      let v = null; try { v = await api.desk.view(); } catch { /* not on Windows */ }
+      if (!v) { box.innerHTML = '<div class="s muted" style="padding:4px 6px;font-size:12px">Tamaño y orden de los iconos: solo en Windows.</div>'; return; }
+      const sizes = [['s', 'Pequeños'], ['m', 'Medianos'], ['l', 'Grandes'], ['xl', 'Enormes']];
+      box.innerHTML = `<div class="srow"><div class="tx"><div class="t">Tamaño de los iconos</div></div><div class="segctl dsz">${sizes.map(([k, l]) => `<button data-v="${k}" class="${v.size === k ? 'sel' : ''}">${l}</button>`).join('')}</div></div>
+        <div class="srow"><div class="tx"><div class="t">Organizar automáticamente</div><div class="s">Windows los acomoda en columnas y no deja huecos</div></div><button class="sw2 daa${v.autoArrange ? ' on' : ''}"></button></div>
+        <div class="srow"><div class="tx"><div class="t">Alinear a la cuadrícula</div><div class="s">Al soltar un icono, cae en su casilla</div></div><button class="sw2 dgr${v.grid ? ' on' : ''}"></button></div>
+        <div class="srow"><div class="tx"><div class="t">Zonas</div><div class="s">Un recuadro en el escritorio con el contenido de una carpeta: tus accesos agrupados, a un clic (o doble clic, como prefieras)</div></div><button class="btn sm dzn">${I('folder')}Agregar zona</button></div>
+        ${v.saved ? `<div style="padding:4px 2px 2px"><button class="btn sm drs">${I('undo')}Volver a como estaba</button></div>` : ''}`;
+      $('.dzn', box).onclick = async () => { try { await api.gadgets.add('zone'); toast('Zona en el escritorio: elige su carpeta', { icon: 'folder' }); } catch (err) { toast(cleanErr(err), { error: true }); } };
+      const set = async (patch) => { try { await api.desk.setView(patch); } catch (err) { toast(cleanErr(err), { error: true }); } setTimeout(drawView, 250); };
+      $$('.dsz button', box).forEach((b) => { b.onclick = () => set({ size: b.dataset.v }); });
+      $('.daa', box).onclick = () => set({ autoArrange: !v.autoArrange });
+      $('.dgr', box).onclick = () => set({ grid: !v.grid });
+      const rs = $('.drs', box); if (rs) rs.onclick = async () => { await api.desk.resetView(); toast('Iconos del escritorio como estaban', { icon: 'undo' }); drawView(); };
     }
     async function drawOrganize() {
       const box = $('.orgbox', body);
@@ -1124,7 +1154,7 @@
     const e = el('section', 'settings optp', head('Optimizar', 'Más espacio, arranque más rápido, menos carga') + '<div class="otabs segctl"></div><div class="pbody"></div>');
     wireClose(e);
     const tabsEl = $('.otabs', e), body = $('.pbody', e);
-    const TABS = [['clean', 'Limpieza'], ['startup', 'Al iniciar'], ['procs', 'Procesos'], ['power', 'Energía'], ['disks', 'Discos']];
+    const TABS = [['clean', 'Limpieza'], ['tweaks', 'Ajustes rápidos'], ['startup', 'Al iniciar'], ['procs', 'Procesos'], ['power', 'Energía'], ['disks', 'Discos']];
     tabsEl.innerHTML = TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'sel' : ''}">${l}</button>`).join('');
     $$('button', tabsEl).forEach((b) => { b.onclick = () => { tab = b.dataset.t; $$('button', tabsEl).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; });
     const wait = (t) => { body.innerHTML = `<div class="empty">${t}</div>`; };
@@ -1169,6 +1199,27 @@
         if (!avail.length) { wait(P.isWin ? 'Este equipo usa los modos de energía de Configuración.' : 'Solo en Windows.'); return; }
         body.innerHTML = `<div class="kpis">${avail.map(([k, g, n, d]) => `<button class="kpi pl${r.active === g ? ' cur' : ''}" data-k="${k}" style="text-align:left"><div class="k">${d}</div><div class="v" style="font-size:16px">${n}${r.active === g ? ' ✓' : ''}</div></button>`).join('')}</div><div class="s muted" style="padding:8px 4px;font-size:12px">Puedes volver al plan anterior cuando quieras.</div>`;
         $$('.pl', body).forEach((b) => { b.onclick = async () => { const ok = await api.care.setPlan(b.dataset.k); toast(ok ? 'Plan de energía cambiado' : 'No se pudo cambiar el plan', { error: !ok, icon: 'bolt' }); draw(); }; });
+      } else if (tab === 'tweaks') {
+        wait('Leyendo ajustes…');
+        let t = null; try { t = await api.care.tweaks(); } catch { /* not Windows */ }
+        if (!t) { wait('Solo en Windows.'); return; }
+        // [key, title, what it does, value that saves resources]
+        const SW = [
+          ['transparency', 'Efectos de transparencia', 'El vidrio de Inicio, la barra y las ventanas. Apagado, la tarjeta gráfica trabaja menos y algunas PCs se sienten más ágiles.', false],
+          ['animations', 'Animaciones de Windows', 'Ventanas que crecen al abrir y se encogen al minimizar. Apagadas, todo aparece al instante.', false],
+          ['gameMode', 'Modo de juego', 'Cuando juegas, Windows da prioridad al juego y pospone actualizaciones y tareas de fondo.', true],
+        ];
+        body.innerHTML = `<div class="s muted" style="padding:2px 4px 10px;font-size:12px">Son los mismos ajustes de Configuración de Windows: cámbialos cuando quieras, nada se borra.</div>
+          ${SW.map(([k, n, d, eco]) => `<div class="srow"><div class="tx"><div class="t">${n}${t[k] !== eco ? ' <span class="chip-btn" style="cursor:default;font-size:10.5px;padding:1px 7px">puede ir más rápido</span>' : ''}</div><div class="s">${d}</div></div><button class="sw2 tw${t[k] ? ' on' : ''}" data-k="${k}"></button></div>`).join('')}
+          <div class="sect">Arreglos de un clic</div>
+          <div class="srow"><div class="tx"><div class="t">Vaciar la caché de DNS</div><div class="s">Si una página no carga o carga una versión vieja. Windows vuelve a preguntar las direcciones; no se pierde nada.</div></div><button class="btn sm fdns">${I('globe')}Vaciar</button></div>
+          <div class="srow"><div class="tx"><div class="t">Reiniciar el Explorador de Windows</div><div class="s">Si el escritorio, los iconos o las ventanas del Explorador se traban. Las carpetas abiertas se cierran; tus apps siguen abiertas.</div></div><button class="btn sm fexp">${I('undo')}Reiniciar</button></div>`;
+        $$('.tw', body).forEach((b) => { b.onclick = async () => { const k = b.dataset.k; try { await api.care.setTweak(k, !t[k]); toast('Listo. Puedes volver a cambiarlo cuando quieras.', { icon: 'spark' }); } catch (err) { toast(cleanErr(err), { error: true }); } draw(); }; });
+        $('.fdns', body).onclick = async () => { const ok = await api.care.flushDns().catch(() => false); toast(ok ? 'Caché de DNS vaciada' : 'No se pudo vaciar la caché', { error: !ok, icon: 'globe' }); };
+        $('.fexp', body).onclick = async () => {
+          if (!confirm('¿Reiniciar el Explorador de Windows? Las carpetas abiertas se cerrarán; tus apps no.')) return;
+          await api.care.restartExplorer(); toast('Explorador reiniciado', { icon: 'undo' });
+        };
       } else if (tab === 'disks') {
         let ds = []; try { ds = await api.care.disks(); } catch { ds = []; }
         body.innerHTML = ds.map((d) => { const used = d.total ? 100 - (d.free / d.total) * 100 : 0; return `<div class="srow"><div class="tx"><div class="t">${esc(d.letter)} · ${fmtBytes(d.free)} libres de ${fmtBytes(d.total)}</div><div class="bar" style="margin-top:6px;height:7px"><i style="width:${used}%;${used > 90 ? 'background:#ff4d5e' : ''}"></i></div></div><b class="tabnum">${Math.round(used)}%</b></div>`; }).join('') || '<div class="empty">Sin discos.</div>';
@@ -1490,16 +1541,29 @@
   });
 
   // ---------- auto-hide dock: tuck it away, reveal at the screen edge
-  let tuckTimer = null;
+  // The tuck timer starts once when the pointer leaves and is never pushed back by more movement (before, every
+  // mouse move restarted it, so the dock stayed up while you kept moving). A panel open keeps the dock up.
+  var tuckTimer = null; // var: settings can be applied before this line runs
+  var TUCK_MS = 650;
   function setTucked(v) { dock.classList.toggle('tucked', v); }
+  function cancelTuck() { clearTimeout(tuckTimer); tuckTimer = null; }
+  function scheduleTuck(ms = TUCK_MS) {
+    if (!S || !S.autoHideDock || current || dragLock || tuckTimer || dock.classList.contains('tucked')) return;
+    tuckTimer = setTimeout(() => { tuckTimer = null; if (S.autoHideDock && !current && !dragLock && !dock.matches(':hover')) setTucked(true); }, ms);
+  }
+  const atEdge = (ev) => {
+    const p = S.position || 'bottom';
+    return p === 'top' ? ev.clientY < 6 : p === 'left' ? ev.clientX < 6 : p === 'right' ? ev.clientX > window.innerWidth - 6 : ev.clientY > window.innerHeight - 6;
+  };
   document.addEventListener('mousemove', (ev) => {
-    if (!S || !S.autoHideDock) { setTucked(false); return; }
-    const edge = S.position === 'top' ? ev.clientY < 6 : ev.clientY > window.innerHeight - 6;
+    if (!S || !S.autoHideDock) { cancelTuck(); setTucked(false); return; }
     const r = dock.getBoundingClientRect();
-    const near = ev.clientY >= r.top - 30 && ev.clientY <= r.bottom + 10 && ev.clientX >= r.left - 20 && ev.clientX <= r.right + 20;
-    if (edge || (near && !dock.classList.contains('tucked'))) { clearTimeout(tuckTimer); setTucked(false); if (edge) setIgnore(false); }
-    else if (!current) { clearTimeout(tuckTimer); tuckTimer = setTimeout(() => { if (!current && S.autoHideDock) setTucked(true); }, 1200); }
+    const near = ev.clientY >= r.top - 24 && ev.clientY <= r.bottom + 24 && ev.clientX >= r.left - 24 && ev.clientX <= r.right + 24;
+    if (atEdge(ev)) { cancelTuck(); setTucked(false); setIgnore(false); }
+    else if (near && !dock.classList.contains('tucked')) cancelTuck();
+    else scheduleTuck();
   });
+  document.addEventListener('mouseleave', () => scheduleTuck());
 
   // ---------- in-app update
   let updState = { busy: false, progress: 0, info: null, error: '' };
@@ -1645,13 +1709,14 @@
   const WIDGET_ICON = { search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
     stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
 
-  const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons' };
+  const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons', zone: 'folder' };
 
   // ------------------------------------------------------------------ panels
   let current = null;
   function openPanel(name, anchor, opts = {}) {
     if (current && current.name === name && !opts.force) { closePanel(); return; }
     closePanel(true);
+    if (typeof cancelTuck === 'function') { cancelTuck(); setTucked(false); }
     const builder = PANELS[name];
     if (!builder) return;
     const p = builder(opts);
@@ -1663,18 +1728,45 @@
     api.focus();
     requestAnimationFrame(() => p.focus && p.focus());
   }
+  // Where the dock sits when it is shown. Measuring it mid-animation, or while tucked away (auto-hide), put
+  // panels below the screen edge: their bottom was cut off.
+  function restingRect(node) {
+    const moving = dock.classList.contains('tucked') || dock.classList.contains('enter') || dock.getAnimations().length > 0;
+    if (!moving) return node.getBoundingClientRect();
+    const had = ['tucked', 'enter'].filter((c) => dock.classList.contains(c));
+    const tr = dock.style.transition;
+    dock.style.transition = 'none';
+    dock.classList.remove('tucked', 'enter');
+    const r = node.getBoundingClientRect();
+    had.forEach((c) => dock.classList.add(c));
+    void dock.offsetWidth;
+    dock.style.transition = tr;
+    return r;
+  }
   function positionPanel() {
     if (!current) return;
     const e = current.el;
-    const dr = dock.getBoundingClientRect();
-    const ar = current.anchor && current.anchor.isConnected ? current.anchor.getBoundingClientRect() : dr;
+    const dr = restingRect(dock);
+    const ar = current.anchor && current.anchor.isConnected && dock.contains(current.anchor) ? restingRect(current.anchor) : current.anchor && current.anchor.isConnected ? current.anchor.getBoundingClientRect() : dr;
     const w = e.offsetWidth;
+    if (S.position === 'left' || S.position === 'right') {
+      // next to the bar, centred on what opened it, inside the screen
+      const h = Math.min(e.offsetHeight || 560, window.innerHeight - 20);
+      const cy = ar.top + ar.height / 2;
+      const top = clamp(cy - h / 2, 10, window.innerHeight - h - 10);
+      e.style.top = top + 'px'; e.style.bottom = ''; e.style.maxHeight = `${window.innerHeight - 20}px`;
+      if (S.position === 'left') { e.style.left = dr.right + 10 + 'px'; e.style.right = 'auto'; }
+      else { e.style.right = Math.round(window.innerWidth - dr.left + 10) + 'px'; e.style.left = ''; } // anchored by its right edge: width can change as it fills
+      e.style.setProperty('--ox', S.position === 'left' ? '0px' : `${w}px`);
+      e.style.setProperty('--oy', `${clamp(cy - top, 20, h - 20)}px`);
+      return;
+    }
     const cx = ar.left + ar.width / 2;
     const left = clamp(cx - w / 2, 10, window.innerWidth - w - 10);
-    e.style.left = left + 'px';
+    e.style.left = left + 'px'; e.style.right = '';
     e.style.setProperty('--ox', `${clamp(cx - left, 20, w - 20)}px`);
     if (S.position === 'top') { e.style.top = dr.bottom + 10 + 'px'; e.style.bottom = ''; e.style.maxHeight = `${window.innerHeight - dr.bottom - 20}px`; }
-    else { e.style.bottom = window.innerHeight - dr.top + 10 + 'px'; e.style.top = ''; e.style.maxHeight = `${dr.top - 20}px`; }
+    else { const gap = Math.max(10, window.innerHeight - dr.top + 10); e.style.bottom = gap + 'px'; e.style.top = ''; e.style.maxHeight = `${window.innerHeight - gap - 10}px`; } // never below the screen edge
   }
   function closePanel(instant) {
     if (!current) return;
@@ -1683,6 +1775,7 @@
     if (instant) c.el.remove();
     else { c.el.classList.add('out'); setTimeout(() => c.el.remove(), 200); }
     api.release();
+    if (typeof scheduleTuck === 'function') scheduleTuck(900);
   }
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && current && !(current.onEscape && current.onEscape())) { e.preventDefault(); closePanel(); }
@@ -2344,7 +2437,7 @@
           row('Ocultar el dock automáticamente', 'Aparece al llevar el ratón al borde', sw('autoHideDock', S.autoHideDock)) +
           row('Widgets compactos', 'Oculta los textos secundarios', sw('compact', S.compact)) +
           row('Reducir animaciones', '', sw('reduceMotion', S.reduceMotion)) +
-          row('Posición', '', segc('position', [['bottom', 'Abajo'], ['top', 'Arriba']], S.position)) +
+          row('Posición', '', segc('position', [['bottom', 'Abajo'], ['top', 'Arriba'], ['left', 'Izquierda'], ['right', 'Derecha']], S.position)) +
           row('Segundos en el reloj', '', sw('showSeconds', S.showSeconds)) +
           row('Reloj de 24 horas', '', sw('clock24', S.clock24)) +
           row('Restablecer aspecto', 'Vuelve a los valores de fábrica', `<button class="btn sm rst">${I('undo')}Restablecer</button>`);

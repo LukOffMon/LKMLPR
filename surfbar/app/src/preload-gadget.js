@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('surf', {
   getState: inv('state:get'),
   setData: inv('data:set'),
   onSettings: on('settings'), onTick: on('tick'), onMedia: on('media'), onData: on('data'), onRecord: on('gadget:record'),
-  gadget: { get: inv('gadget:get'), set: inv('gadget:set'), menu: inv('gadget:menu'), pickFolder: inv('gadget:pickFolder'), photo: inv('gadget:photo'), add: inv('gadget:add') },
+  gadget: { get: inv('gadget:get'), set: inv('gadget:set'), menu: inv('gadget:menu'), pickFolder: inv('gadget:pickFolder'), photo: inv('gadget:photo'), folder: inv('gadget:folder'), open: inv('gadget:reveal'), add: inv('gadget:add') },
   net: { weather: inv('net:weather') },
   sys: { media: inv('sys:media'), command: inv('sys:command') },
   liquid: { state: inv('liquid:state'), cmd: inv('liquid:cmd') }, onLiquid: on('liquid'),

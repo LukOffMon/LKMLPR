@@ -148,10 +148,21 @@ function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store
   // Photo frame: pick a folder, then serve one resized image at a time.
   async function pickFolder(id) {
     const w = wins.get(id);
-    const r = await dialog.showOpenDialog(w, { title: 'Elige una carpeta de fotos', properties: ['openDirectory'] });
+    const g = list().find((x) => x.id === id);
+    const r = await dialog.showOpenDialog(w, { title: g && g.type === 'zone' ? 'Elige la carpeta de esta zona' : 'Elige una carpeta de fotos', properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return null;
     setOpts(id, { folder: r.filePaths[0], index: 0 });
     return r.filePaths[0];
+  }
+  // A zone's folder: folders first, then files by name; hidden and system files left out
+  function folderList(folder) {
+    if (!folder) return { error: 'Elige una carpeta' };
+    let ents = [];
+    try { ents = fs.readdirSync(folder, { withFileTypes: true }); } catch { return { error: 'No se pudo abrir la carpeta' }; }
+    const items = ents.filter((e) => !/^(desktop\.ini|thumbs\.db|~\$)/i.test(e.name) && !e.name.startsWith('.'))
+      .map((e) => ({ name: e.name.replace(/\.(lnk|url)$/i, ''), path: path.join(folder, e.name), dir: e.isDirectory() }))
+      .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, 'es', { numeric: true }) : a.dir ? -1 : 1));
+    return { name: path.basename(folder) || folder, count: items.length, items: items.slice(0, 80) };
   }
   function photoAt(folder, index, width) {
     if (!folder) return null;
@@ -170,7 +181,7 @@ function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store
 
   let onSettings = () => {};
   return {
-    sync, add, remove, clear, setOpts, resize, setTop, menu, pickFolder, photoAt, applyVisibility, send,
+    sync, add, remove, clear, setOpts, resize, setTop, menu, pickFolder, photoAt, folderList, applyVisibility, send,
     setSettingsHandler(fn) { onSettings = fn; },
     list: () => list().slice(),
     record: (id) => find(id) || null,

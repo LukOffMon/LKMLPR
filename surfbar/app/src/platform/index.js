@@ -142,6 +142,13 @@ function createPlatform() {
       if (id === 'mute') { fakeMuted = value; return true; }
       throw new Error('No disponible en este sistema');
     },
+    // quick tweaks (transparency, animations, game mode) and one-off fixes
+    async tweaks() { return helper ? call('tweaks.get', {}, 8000) : null; },
+    async setTweak(id, value) { return helper ? call('tweak.set', { id, value: !!value }, 8000) : false; },
+    async flushDns() { return helper ? call('dns.flush', {}, 15000) : false; },
+    // desktop icons: { size: 's'|'m'|'l'|'xl', autoArrange, grid }
+    async deskView() { return helper ? call('desk.view.get', {}, 6000) : null; },
+    async setDeskView(v) { return helper ? call('desk.view.set', v || {}, 6000) : false; },
     onEvent(fn) { if (helper) helper.onEvent = fn; },
     async winKey(on, numbers) { return helper ? call('winkey', { on: !!on, numbers: !!numbers }) : false; },
     async taskbarPeek(show) { return helper ? call('taskbar.peek', { show: !!show }) : false; },

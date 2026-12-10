@@ -82,7 +82,7 @@ function sanitize(s) {
   o.gadgetOpacity = num(o.gadgetOpacity, 40, 100, DEFAULTS.gadgetOpacity);
   o.textScale = num(o.textScale, 80, 150, DEFAULTS.textScale);
   o.displayId = typeof o.displayId === 'number' && isFinite(o.displayId) ? o.displayId : 0;
-  o.position = ['bottom', 'top'].includes(o.position) ? o.position : 'bottom';
+  o.position = ['bottom', 'top', 'left', 'right'].includes(o.position) ? o.position : 'bottom';
   o.units = o.units === 'f' ? 'f' : 'c';
   for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast', 'trayMigrated']) o[k] = !!o[k];
   o.trayHost = o.trayHost !== false;

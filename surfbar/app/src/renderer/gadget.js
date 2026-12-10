@@ -513,6 +513,49 @@
     },
   });
 
+  // Zone: a folder living on the desktop (like a fence). One or two clicks to open, as you choose.
+  GD.zone = () => {
+    let sig = '';
+    const pick = async () => { const f = await api.gadget.pickFolder(ID); if (f) { G.opts.folder = f; sig = ''; draw(); } };
+    async function draw() {
+      if (!G.opts.folder) { root.innerHTML = `<div class="grow center"><div>${I('folder')}<div style="margin:6px 0">Zona: una carpeta en tu escritorio</div><button class="btn pri pick">Elegir carpeta</button></div></div>`; $('.pick').onclick = pick; return; }
+      const r = await api.gadget.folder(G.opts.folder);
+      if (!r || r.error) { root.innerHTML = `<div class="grow center empty">${esc(r ? r.error : 'Sin acceso')}<br><button class="btn pri pick" style="margin-top:8px">Elegir carpeta</button></div>`; $('.pick').onclick = pick; return; }
+      const key = JSON.stringify([G.opts.title, G.opts.dbl, r.items.map((x) => x.path)]);
+      if (key === sig) return; sig = key;
+      root.innerHTML = `<div class="hd">${I('folder')}<span class="zt">${esc(G.opts.title || r.name)}</span><span class="muted" style="margin-left:auto;font-size:.8em">${r.count}</span></div><div class="apps zone grow"></div>`;
+      $('.zt').ondblclick = () => api.gadget.open(G.opts.folder);
+      const box = $('.apps');
+      if (!r.items.length) box.innerHTML = '<div class="empty">La carpeta está vacía. Arrastra archivos a ella en el Explorador.</div>';
+      for (const it of r.items) {
+        const b = document.createElement('button'); b.title = it.name; b.setAttribute('aria-label', 'Abrir ' + it.name);
+        b.innerHTML = `<span class="ph" style="--h:${it.dir ? 42 : hash(it.name) % 360}">${it.dir ? I('folder') : esc(it.name.charAt(0).toUpperCase())}</span><span>${esc(it.name)}</span>`;
+        const open = () => api.gadget.open(it.path);
+        if (G.opts.dbl) b.ondblclick = open; else b.onclick = open;
+        api.apps.icon({ name: it.name, path: it.path }).then((src) => { if (src) { const img = new Image(); img.alt = ''; img.src = src; b.querySelector('.ph').replaceWith(img); } }).catch(() => {});
+        box.append(b);
+      }
+    }
+    return {
+      every: 8000,
+      mount() { draw(); },
+      update() { draw(); },
+      menu: () => [{ id: 'pick', label: 'Cambiar carpeta…' }, { id: 'open', label: 'Abrir la carpeta' }, { id: 'title', label: 'Cambiar el nombre…' }, '-', { id: 'one', label: 'Abrir con un clic', checked: !G.opts.dbl }, { id: 'two', label: 'Abrir con doble clic', checked: !!G.opts.dbl }],
+      onMenu(id) {
+        if (id === 'pick') pick();
+        if (id === 'open' && G.opts.folder) api.gadget.open(G.opts.folder);
+        if (id === 'one' || id === 'two') { saveOpts({ dbl: id === 'two' }); sig = ''; draw(); }
+        if (id === 'title') {
+          // Electron has no prompt(): the name is edited in place, Enter or clicking away saves it
+          const t = $('.zt'); if (!t) return;
+          t.contentEditable = 'true'; t.focus(); document.getSelection().selectAllChildren(t);
+          const done = () => { t.contentEditable = 'false'; saveOpts({ title: t.textContent.trim().slice(0, 40) }); sig = ''; draw(); };
+          t.onblur = done; t.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); t.blur(); } };
+        }
+      },
+    };
+  };
+
   // ------------------------------------------------------------------ lifecycle
   const g = GD[TYPE]();
   let timer = null;
@@ -558,7 +601,7 @@
       getState: async () => ({ settings: { accent: '#3d8bff', theme: params.get('theme') || 'dark', showSeconds: true, clock24: false, city: { name: 'Ciudad de México' }, waterGoal: 8, textScale: 100, highContrast: params.has('contrast'), gadgetLock: false, pinned: ['Navegador', 'Música', 'Notas', 'Terminal', 'Fotos', 'Calculadora'].map((name) => ({ name })) }, data: { events: [{ date: d(0), time: '17:00', title: 'Dentista' }, { date: d(3), title: 'Cumpleaños de Ana' }, { date: d(9), time: '10:00', title: 'Junta de equipo' }], todos: [{ id: '1', text: 'Pagar la luz', done: false, due: d(1) }, { id: '2', text: 'Comprar café', done: false }, { id: '3', text: 'Llamar a mamá', done: true }], water: { date: ymd(today), count: 5 }, focus: { date: ymd(today), count: 3 } }, tick: tick(), media: { title: 'Ocean Eyes', artist: 'Lo-fi Café', playing: true, position: 80, duration: 200 }, liquid: params.has('liquid') ? { track: { id: 'demo:0', t: 'Let It Happen', a: 'Tame Impala', d: 467, c: 'https://lukoffmon.github.io/LiquidBrush/covers/songs/song-04.jpg' }, playing: true, time: 160, duration: 467, volume: 80, shuffle: false, repeat: 'off' } : null }),
       setData: async () => true,
       onSettings: noop, onMedia: noop, onData: noop, onRecord: noop, onTick: (cb) => { tickers.push(cb); return () => {}; },
-      gadget: { get: async () => store, set: async (_id, p) => { store.opts = { ...store.opts, ...p }; localStorage.setItem('surf-gadget-' + ID, JSON.stringify(store)); return store; }, menu: async () => null, pickFolder: async () => null, photo: async () => ({ error: 'Vista previa: elige una carpeta en la app' }), add: async () => null },
+      gadget: { get: async () => store, set: async (_id, p) => { store.opts = { ...store.opts, ...p }; localStorage.setItem('surf-gadget-' + ID, JSON.stringify(store)); return store; }, menu: async () => null, pickFolder: async () => null, photo: async () => ({ error: 'Vista previa: elige una carpeta en la app' }), folder: async () => ({ name: 'Proyectos', count: 4, items: [{ name: 'Diseños', path: 'a', dir: true }, { name: 'Presupuesto 2027.xlsx', path: 'b' }, { name: 'Notas.txt', path: 'c' }, { name: 'Spotify', path: 'd' }] }), open: async () => true, add: async () => null },
       net: { weather: async () => ({ city: 'Ciudad de México', temp: 22, feels: 21, label: 'Parcialmente nublado', icon: 'partly', isDay: true, hi: 25, lo: 12, sunrise: `${ymd(today)}T07:02`, sunset: `${ymd(today)}T18:04`, hourly: hist(8, (i) => ({ t: new Date(Date.now() + i * 3600e3).toISOString(), temp: 22 - Math.round(i / 2), icon: i > 4 ? 'cloud' : 'partly', pop: i * 5 })), daily: hist(6, (i) => ({ t: d(i), hi: 24 + (i % 3), lo: 11 + (i % 2), icon: ['sun', 'partly', 'rain', 'cloud', 'sun', 'storm'][i], label: 'Pronóstico', pop: i * 10 })) }) },
       sys: { media: async () => true, command: async () => true },
       liquid: { state: async () => null, cmd: async () => true }, onLiquid: noop,

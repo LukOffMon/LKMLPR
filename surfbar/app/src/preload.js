@@ -24,9 +24,9 @@ contextBridge.exposeInMainWorld('surf', {
   openUrl: inv('open:url'), copy: inv('clip:write'), clipHistory: inv('clip:history'), clipClear: inv('clip:clear'), notify: inv('notify'), importCalendar: inv('calendar:import'),
   menuApp: inv('menu:app'), menuDock: inv('menu:dock'), menuWidget: inv('menu:widget'), hide: inv('app:hide'),
   onGlass: on('glass'),
-  care: { scan: inv('clean:scan'), clean: inv('clean:run'), startup: inv('startup:list'), setStartup: inv('startup:set'), procs: inv('procs:top'), closeProc: inv('procs:close'), plans: inv('power:plans'), setPlan: inv('power:set'), disks: inv('disks:list'), usb: inv('usb:list'), eject: inv('usb:eject') },
+  care: { tweaks: inv('tweaks:get'), setTweak: inv('tweaks:set'), flushDns: inv('fix:dns'), restartExplorer: inv('fix:explorer'), scan: inv('clean:scan'), clean: inv('clean:run'), startup: inv('startup:list'), setStartup: inv('startup:set'), procs: inv('procs:top'), closeProc: inv('procs:close'), plans: inv('power:plans'), setPlan: inv('power:set'), disks: inv('disks:list'), usb: inv('usb:list'), eject: inv('usb:eject') },
   gadgets: { list: inv('gadgets:list'), add: inv('gadget:add'), remove: inv('gadget:remove'), clear: inv('gadget:clear'), resize: inv('gadget:resize') }, onData: on('data'),
-  desk: { plan: inv('desk:plan'), organize: inv('desk:organize'), undo: inv('desk:undo'), canUndo: inv('desk:canUndo') },
+  desk: { plan: inv('desk:plan'), organize: inv('desk:organize'), undo: inv('desk:undo'), canUndo: inv('desk:canUndo'), view: inv('desk:view'), setView: inv('desk:setView'), resetView: inv('desk:resetView') },
   usageBump: inv('usage:bump'), usageGet: inv('usage:get'), snippetsSet: inv('snippets:set'), onPinnedActivate: on('pinned:activate'),
   // 1.6: system tray of other apps, sound devices + mixer, devices, graphics, printers, network
   tray: { list: inv('tray:list'), click: inv('tray:click') }, onTray: on('tray'),

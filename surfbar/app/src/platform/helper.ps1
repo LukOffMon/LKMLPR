@@ -438,6 +438,8 @@ namespace SurfNative {
     [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, ref RECT r, uint winIni);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint timeout, out IntPtr result);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetRect(IntPtr h, int attr, out RECT val, int size);
+    [DllImport("user32.dll", EntryPoint = "IsZoomed")] static extern bool Zoomed(IntPtr h);
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder s, ref int size);
@@ -513,7 +515,11 @@ namespace SurfNative {
       var cls = new StringBuilder(256); GetClassName(h, cls, 256);
       string c = cls.ToString();
       if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
-      RECT r; if (!GetWindowRect(h, out r)) return false;
+      // A maximized window is never "fullscreen": it only reaches past the screen by its invisible resize border,
+      // which made SurfBar hide behind every maximized app. The visible frame (DWM) is what counts.
+      if (Zoomed(h)) return false;
+      RECT r;
+      if (DwmGetRect(h, 9, out r, Marshal.SizeOf(typeof(RECT))) != 0 && !GetWindowRect(h, out r)) return false;
       var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
       if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return false;
       return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
@@ -576,6 +582,36 @@ namespace SurfNative {
       return lv == IntPtr.Zero || IsWindowVisible(lv);
     }
     public static void ToggleDesktopIcons() { IntPtr dv = DefView(); if (dv != IntPtr.Zero) SendMessage(dv, 0x0111, new IntPtr(0x7402), IntPtr.Zero); }
+
+    // ----- Desktop view: icon size, auto arrange, align to grid (the commands of the desktop's right-click > View) -----
+    // Every change is the same command Explorer runs, so Windows saves it and it can always be switched back.
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    static IntPtr DeskList() { IntPtr dv = DefView(); return dv == IntPtr.Zero ? IntPtr.Zero : FindWindowEx(dv, IntPtr.Zero, "SysListView32", null); }
+    public static string DeskViewGet() {
+      IntPtr lv = DeskList(); if (lv == IntPtr.Zero) return "";
+      long sp = SendMessage(lv, 0x1000 + 51, IntPtr.Zero, IntPtr.Zero).ToInt64();   // LVM_GETITEMSPACING: icon cell height
+      int cell = (int)((sp >> 16) & 0xFFFF);
+      // measured cell heights at 100 %: small 82, medium 98, large 148, extra large 328 (they grow with the scaling)
+      int dpi = 96; try { dpi = (int)GetDpiForWindow(lv); } catch { } if (dpi <= 0) dpi = 96;
+      double c = cell * 96.0 / dpi;
+      string size = c >= 230 ? "xl" : c >= 125 ? "l" : c >= 90 ? "m" : "s";
+      long st = GetWindowLong32(lv, -16).ToInt64();
+      long ex = SendMessage(lv, 0x1037, IntPtr.Zero, IntPtr.Zero).ToInt64();          // LVM_GETEXTENDEDLISTVIEWSTYLE
+      return size + "|" + ((st & 0x100) != 0 ? "1" : "0") + "|" + ((ex & 0x80000) != 0 ? "1" : "0") + "|" + cell;
+    }
+    public static bool DeskViewCmd(int id) { IntPtr dv = DefView(); if (dv == IntPtr.Zero) return false; SendMessage(dv, 0x0111, new IntPtr(id), IntPtr.Zero); return true; }
+
+    // Window animations (minimize/maximize) and the "Efectos de animación" switch: SPI_GET/SETANIMATION + client-area animation
+    [StructLayout(LayoutKind.Sequential)] struct ANIMATIONINFO { public int cbSize; public int iMinAnimate; }
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfo")] static extern bool SpiAnim(int a, int b, ref ANIMATIONINFO c, int d);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfo")] static extern bool SpiBool(int a, int b, ref bool c, int d);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfo")] static extern bool SpiSetBool(int a, int b, IntPtr c, int d);
+    public static bool GetAnimations() { bool on = true; SpiBool(0x1042, 0, ref on, 0); return on; }
+    public static void SetAnimations(bool on) {
+      var ai = new ANIMATIONINFO(); ai.cbSize = Marshal.SizeOf(typeof(ANIMATIONINFO)); ai.iMinAnimate = on ? 1 : 0;
+      SpiAnim(0x0049, ai.cbSize, ref ai, 3);                          // SPI_SETANIMATION, save + broadcast
+      SpiSetBool(0x1043, 0, new IntPtr(on ? 1 : 0), 3);                // SPI_SETCLIENTAREAANIMATION
+    }
 
     public static void BroadcastThemeChange() {
       IntPtr r; SendMessageTimeout(new IntPtr(0xffff), 0x001A, IntPtr.Zero, "ImmersiveColorSet", 0x0002, 200, out r);
@@ -1079,6 +1115,26 @@ function Set-DarkMode([bool]$dark) {
   [SurfNative.Win]::BroadcastThemeChange()
 }
 
+# Quick tweaks: each one is a Windows setting the user can switch back at any time (same values as Configuración)
+function Get-Tweaks {
+  $pers = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction SilentlyContinue
+  $gb = Get-ItemProperty 'HKCU:\Software\Microsoft\GameBar' -ErrorAction SilentlyContinue
+  $anim = [SurfNative.Win]::GetAnimations()
+  return @{
+    transparency = ($null -eq $pers.EnableTransparency -or $pers.EnableTransparency -ne 0)
+    animations = $anim
+    gameMode = ($null -eq $gb.AutoGameModeEnabled -or $gb.AutoGameModeEnabled -ne 0)
+  }
+}
+function Set-Tweak([string]$id, [bool]$on) {
+  switch ($id) {
+    'transparency' { Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name EnableTransparency -Value ([int]$on) -Type DWord; [SurfNative.Win]::BroadcastThemeChange(); return $true }
+    'animations' { [SurfNative.Win]::SetAnimations($on); return $true }
+    'gameMode' { if (-not (Test-Path 'HKCU:\Software\Microsoft\GameBar')) { New-Item 'HKCU:\Software\Microsoft\GameBar' -Force | Out-Null }; Set-ItemProperty 'HKCU:\Software\Microsoft\GameBar' -Name AutoGameModeEnabled -Value ([int]$on) -Type DWord; return $true }
+  }
+  throw "unknown tweak $id"
+}
+
 function Get-RadioStates {
   $o = @{}
   try { foreach ($r in (Get-Radios)) { $o[[string]$r.Kind] = ([string]$r.State -eq 'On') } } catch {}
@@ -1163,6 +1219,22 @@ function Invoke-Cmd($cmd, $a) {
         'darkMode' { Set-DarkMode $on; return $true }
       }
       throw "unknown toggle $($a.id)"
+    }
+    'tweaks.get' { return (Get-Tweaks) }
+    'tweak.set' { return (Set-Tweak ([string]$a.id) ([bool]$a.value)) }
+    'dns.flush' { Clear-DnsClientCache -ErrorAction SilentlyContinue; return $true }
+    'desk.view.get' {
+      $v = [SurfNative.Win]::DeskViewGet(); if (-not $v) { return $null }
+      $p = $v.Split('|'); return @{ size = $p[0]; autoArrange = ($p[1] -eq '1'); grid = ($p[2] -eq '1'); cell = [int]$p[3] }
+    }
+    'desk.view.set' {
+      $cur = [SurfNative.Win]::DeskViewGet(); if (-not $cur) { return $false }
+      $p = $cur.Split('|')
+      $sizes = @{ xl = 0x704D; l = 0x704F; m = 0x704E; s = 0x7050 }
+      if ($a.size -and $sizes.ContainsKey([string]$a.size) -and $a.size -ne $p[0]) { [void][SurfNative.Win]::DeskViewCmd($sizes[[string]$a.size]) }
+      if ($null -ne $a.autoArrange -and [bool]$a.autoArrange -ne ($p[1] -eq '1')) { [void][SurfNative.Win]::DeskViewCmd(0x7071) }
+      if ($null -ne $a.grid -and [bool]$a.grid -ne ($p[2] -eq '1')) { [void][SurfNative.Win]::DeskViewCmd(0x7074) }
+      return $true
     }
     'winkey' { [SurfNative.WinKey]::Enable([bool]$a.on, [bool]$a.numbers); Start-Sleep -Milliseconds 150; return [SurfNative.WinKey]::Active }
     'tray.start' { return [SurfNative.Tray]::Start() }

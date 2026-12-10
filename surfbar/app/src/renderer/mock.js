@@ -2,6 +2,7 @@
    Inside the real app, preload.js provides window.surf and this file does nothing. */
 (function () {
   if (window.surf) return;
+  const TW = { transparency: true, animations: true, gameMode: true }; // demo of the quick tweaks
   const listeners = {};
   const on = (ch) => (cb) => { (listeners[ch] = listeners[ch] || []).push(cb); return () => {}; };
   const emit = (ch, v) => (listeners[ch] || []).forEach((cb) => cb(v));
@@ -145,6 +146,7 @@
     async openUrl(u) { window.open(u, '_blank', 'noopener'); return true; }, async copy(t) { try { await navigator.clipboard.writeText(t); } catch { /* ignore */ } return true; }, async notify() { return true; },
     async importCalendar() { return []; },
     care: {
+      tweaks: async () => ({ ...TW }), setTweak: async (k, v) => { TW[k] = !!v; return true; }, flushDns: async () => true, restartExplorer: async () => true,
       async scan() { return { items: [{ id: 'temp', label: 'Archivos temporales', desc: 'Lo que dejan instaladores y apps en tu carpeta Temp', bytes: 1.84e9, files: 3412 }, { id: 'crash', label: 'Volcados de errores', desc: 'Copias de memoria de apps que se cerraron solas', bytes: 3.1e8, files: 6 }, { id: 'wer', label: 'Informes de errores de Windows', desc: 'Reportes ya enviados o en cola', bytes: 4.2e7, files: 58 }], recycle: { bytes: 6.4e8, items: 37 } }; },
       async clean() { return { freed: 2.19e9, removed: 3476, skipped: 12 }; },
       async startup() { return [{ name: 'Discord', command: 'C:\\Users\\tú\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe', source: 'user', editable: true, enabled: true }, { name: 'Spotify', command: 'C:\\Users\\tú\\AppData\\Roaming\\Spotify\\Spotify.exe /minimized', source: 'user', editable: true, enabled: false }, { name: 'SecurityHealth', command: '%windir%\\system32\\SecurityHealthSystray.exe', source: 'machine', editable: false, enabled: true }]; },
@@ -185,7 +187,7 @@
       async printers() { return [{ name: 'Impresora PDF', isDefault: true, offline: false, network: false }]; }, async setPrinter() { return true; }, async printerQueue() { return true; },
     },
     network: { async info() { return { name: 'Wi-Fi de casa', wifi: true, bars: 4, level: 'InternetAccess', metered: false, ifaces: [{ name: 'Wi-Fi', ip: '192.168.1.20', mac: '00:00:00:00:00:00' }] }; }, async wifi() { return { ok: true, list: [{ ssid: 'Wi-Fi de casa', bars: 4, secure: true, connected: true, ghz: 5 }, { ssid: 'Vecino', bars: 2, secure: true, connected: false, ghz: 2.4 }] }; }, async connect() { return { ok: true, status: 'Success' }; }, async disconnect() { return true; } },
-    desk: { async plan() { return { moves: Array(14).fill(0), groups: { 'Imágenes': 6, Documentos: 3, PDF: 2, Instaladores: 2, Otros: 1 } }; }, async organize() { return 14; }, async undo() { return 14; }, async canUndo() { return 0; } },
+    desk: { async plan() { return { moves: Array(14).fill(0), groups: { 'Imágenes': 6, Documentos: 3, PDF: 2, Instaladores: 2, Otros: 1 } }; }, async organize() { return 14; }, async undo() { return 14; }, async canUndo() { return 0; }, _v: { size: 'm', autoArrange: false, grid: true }, async view() { return { ...this._v, saved: !!this._saved }; }, async setView(v) { this._saved = this._saved || { ...this._v }; Object.assign(this._v, v); return { ...this._v }; }, async resetView() { if (!this._saved) return false; this._v = this._saved; this._saved = null; return true; } },
     onGlass(cb) { setTimeout(() => cb({ url: null, screenW: innerWidth, screenH: innerHeight, offsetX: 0, offsetY: 0 }), 300); },
     async menuWidget() { return null; }, async usageBump() { return 1; }, async usageGet() { return { 'Visual Studio Code': 9, Navegador: 7, Música: 5, Chat: 3 }; }, async snippetsSet() { return true; }, onPinnedActivate() {},
     async dataExport() { return null; }, async dataImport() { return null; }, async dataResetAll() { return store.settings; }, async openLog() { return true; },

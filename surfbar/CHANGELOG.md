@@ -1,5 +1,21 @@
 # SurfBar — cambios
 
+## 1.9.0
+**La barra donde quieras, sin cortes, y un escritorio a tu medida.**
+
+### Arreglado
+- **La barra desaparecía y la tecla Windows solo abría Inicio.** SurfBar creía que una ventana maximizada (por ejemplo el navegador) era un juego en pantalla completa y se escondía. Ahora distingue bien las dos cosas: con la barra en modo oculto, la tecla Windows muestra el menú y la barra a la vez.
+- **Pantalla cortada abajo.** Si la barra estaba escondida, los paneles se medían con la barra fuera de la pantalla y su parte de abajo quedaba cortada. Ahora siempre caben completos, en cualquier resolución, escala (100–200 %) y monitor.
+- **El ocultado automático a veces tardaba.** Cada movimiento del ratón volvía a empezar la cuenta. Ahora la barra se esconde siempre al mismo ritmo.
+
+### Nuevo
+- **Barra abajo, arriba, a la izquierda o a la derecha.** Desde Ajustes → Posición o escribiendo «pon la barra a la izquierda». En los lados la barra es vertical; los paneles se abren junto a ella, el ocultado automático la esconde hacia su borde y Windows deja libre ese espacio para tus ventanas.
+- **Iconos del escritorio:** tamaño (pequeños, medianos, grandes o enormes), organizar automáticamente y alinear a la cuadrícula, desde el panel Escritorio o escribiendo «iconos grandes». El botón «Volver a como estaba» deja todo como lo tenías.
+- **Gadget «Zona»:** un recuadro en el escritorio con el contenido de una carpeta (tus accesos agrupados). Las carpetas van primero, se actualiza solo, le puedes cambiar el nombre y eliges abrir con un clic o con doble clic. Puedes poner varias.
+- **Optimizar → Ajustes rápidos**, cada uno con lo que hace explicado: efectos de transparencia, animaciones de Windows y modo de juego (son los mismos interruptores de Configuración, se cambian de vuelta cuando quieras), vaciar la caché de DNS y reiniciar el Explorador (te pregunta antes). Nada se borra.
+- **Estética más pulida:** paneles y barra con mejor relieve sobre fondos claros u oscuros, más contraste en el tema claro, botones que responden al presionarlos, barras de desplazamiento iguales en todos lados y foco del teclado siempre visible.
+- 8 pruebas automáticas nuevas, una por cada arreglo; la autoprueba en Windows ahora también revisa los iconos del escritorio, los ajustes rápidos y la detección de pantalla completa.
+
 ## 1.8.1
 SurfBar ya no se cierra si cierras una pestaña de la terminal después de actualizarse.
 

@@ -6,6 +6,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { createStore } = require('./store');
+const layout = require('./layout');
 const { createPlatform, isWin } = require('./platform');
 const { FileIndex } = require('./files');
 const cleaner = require('./cleaner');
@@ -68,9 +69,7 @@ function layoutWindow() {
   const s = store.settings;
   const d = targetDisplay();
   const area = s.hideTaskbar && isWin ? d.bounds : d.workArea;
-  const h = Math.min(780, area.height - 10);
-  const y = s.position === 'top' ? area.y : area.y + area.height - h;
-  const want = { x: area.x, y, width: area.width, height: h };
+  const want = layout.windowRect(s.position, area);
   const cur = win.getBounds();
   if (cur.x !== want.x || cur.y !== want.y || cur.width !== want.width || cur.height !== want.height) win.setBounds(want);
 }
@@ -90,9 +89,7 @@ async function applyTaskbar() {
       const { reserve } = barMetrics(s);
       const phys = screen.dipToScreenRect(null, d.bounds);
       const r = Math.round(reserve * d.scaleFactor);
-      const work = s.position === 'top'
-        ? [phys.x, phys.y + r, phys.x + phys.width, phys.y + phys.height]
-        : [phys.x, phys.y, phys.x + phys.width, phys.y + phys.height - r];
+      const work = layout.workArea(s.position, phys, r);
       await platform.taskbarHide(work);
       desiredWork = work;
       taskbarApplied = true;
@@ -771,6 +768,30 @@ function ipc() {
   });
   h('desk:undo', () => { const n = organizer.undo(store.data.organizeLog || []); store.data.organizeLog = []; store.saveData(true); return n; });
   h('desk:canUndo', () => (store.data.organizeLog || []).length);
+  // desktop icons view; the first time SurfBar changes it, the original is kept so "Volver a como estaba" works
+  const { cleanView } = layout;
+  h('desk:view', async () => { const v = await platform.deskView(); return v ? { ...cleanView(v), saved: !!store.data.deskViewOrig } : null; });
+  h('desk:setView', async (v) => {
+    if (!store.data.deskViewOrig) { const cur = await platform.deskView(); if (cur) { store.data.deskViewOrig = cleanView(cur); store.saveData(true); } }
+    await platform.setDeskView(cleanView(v));
+    return platform.deskView();
+  });
+  h('desk:resetView', async () => {
+    const o = store.data.deskViewOrig; if (!o) return false;
+    await platform.setDeskView(o); store.data.deskViewOrig = null; store.saveData(true); return true;
+  });
+  h('tweaks:get', () => platform.tweaks());
+  h('tweaks:set', (id, value) => (['transparency', 'animations', 'gameMode'].includes(id) ? platform.setTweak(id, !!value) : false));
+  h('fix:dns', () => platform.flushDns());
+  // Explorer frozen or icons missing: restart it, then SurfBar sets the taskbar and the Windows key up again
+  h('fix:explorer', async () => {
+    if (!isWin) return false;
+    await new Promise((res) => { const p = spawn('taskkill.exe', ['/F', '/IM', 'explorer.exe'], { windowsHide: true, stdio: 'ignore' }); p.on('exit', res); p.on('error', res); });
+    await new Promise((r) => setTimeout(r, 1200));
+    spawn('explorer.exe', [], { detached: true, stdio: 'ignore' }).unref();
+    setTimeout(() => { if (store.settings.hideTaskbar) applyTaskbar(); else applyWinKey(); applyTrayHost(); }, 5000);
+    return true;
+  });
   h('startup:list', () => platform.startupList());
   h('startup:set', (source, name, enabled) => platform.startupSet(source, name, !!enabled));
   h('procs:top', () => platform.procsTop());
@@ -902,6 +923,8 @@ function ipc() {
   h('gadget:resize', (id, size) => { if (['s', 'm', 'l'].includes(size)) gadgets.resize(String(id), size); return true; });
   h('gadget:menu', async (id, extra) => { const r = await gadgets.menu(String(id), extra); if (r === 'settings') { openPanel('settings', { tab: 'gadgets' }); return null; } return r; });
   h('gadget:pickFolder', (id) => gadgets.pickFolder(String(id)));
+  h('gadget:folder', (folder) => gadgets.folderList(typeof folder === 'string' ? folder : ''));
+  h('gadget:reveal', (p) => { if (typeof p === 'string' && p) shell.openPath(p); return true; });
   h('gadget:photo', (folder, index, width) => gadgets.photoAt(typeof folder === 'string' ? folder : '', +index || 0, Math.max(120, Math.min(1600, +width || 600))));
   h('gadget:openPanel', (name) => { if (typeof name === 'string' && /^[a-z]{2,20}$/.test(name)) openPanel(name); return true; });
   // 1.6: tray icons, sound devices, devices, graphics, printers, network
@@ -1184,6 +1207,10 @@ async function selfTest(outFile) {
   await step('files', async () => { await files.build(5000); return { indexed: files.items.length }; });
   await step('clean.scan', async () => { const r = cleaner.scan(cleaner.targets(process.env, app.getPath('userData'))); return r.map((x) => `${x.id}:${x.files}`).join(' '); });
   await step('desk.plan', async () => { const p = organizer.plan(app.getPath('desktop')); return { loose: p.moves.length }; });
+  // desktop view and quick tweaks are read only here: the self-test never changes the PC
+  await step('desk.view', async () => { const v = await platform.deskView(); if (!v || !v.size) throw new Error('no desktop list view'); return v; }, false);
+  await step('tweaks', async () => { const t = await platform.tweaks(); if (!t || typeof t.animations !== 'boolean') throw new Error('no tweaks'); return t; }, false);
+  await step('fullscreen.rule', async () => { const t = await platform.tick({}); return { fullscreen: !!(t && t.fullscreen) }; }, false);
   await step('startup.list', async () => { const l = await platform.startupList(); return { count: Array.isArray(l) ? l.length : l ? 1 : 0 }; });
   await step('procs.top', async () => { const l = await platform.procsTop(); const n = Array.isArray(l) ? l.length : l ? 1 : 0; if (isWin && !n) throw new Error('no processes'); return { count: n }; });
   await step('wallpaper', async () => {
