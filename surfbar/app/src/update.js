@@ -117,7 +117,10 @@ function swapScript(pid, moves, exe, opts = {}) {
     `    if (-not (Test-Path -LiteralPath $m[0])) { continue }`,
     `    for ($i = 0; $i -lt 40; $i++) { try { Move-Item -LiteralPath $m[0] -Destination $m[1] -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 250 } }`,
     `  }`,
-    `  Start-Process -FilePath ${q(exe)} -ArgumentList '--updated'`,
+    // started through WMI: SurfBar gets no console and no parent, so closing a terminal can't take it down
+    `  $cmd = '"' + ${q(exe)} + '" --updated'`,
+    `  $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd }`,
+    `  if (-not $r -or $r.ReturnValue -ne 0) { Start-Process -FilePath ${q(exe)} -ArgumentList '--updated' }`,
     `}`,
     ...(opts.task ? [`schtasks.exe /Delete /TN ${q(opts.task)} /F | Out-Null`] : []),
   ].join('\n');
@@ -126,8 +129,10 @@ function swapScript(pid, moves, exe, opts = {}) {
 // Starts the swap script outside SurfBar's process tree. A plain child process can be taken down together
 // with SurfBar (job objects, security tools), which left SurfBar closed after an update. Task Scheduler
 // runs it on its own; a detached PowerShell is the fallback. Returns 'task' or 'spawn'.
+// conhost --headless: with Windows Terminal as the default terminal, -WindowStyle Hidden still opened a visible
+// tab, and closing that tab closed SurfBar too.
 function launchSwap({ spawnSync, spawn, scriptPath, task, powershell = 'powershell.exe' }) {
-  const run = `${powershell} -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "${scriptPath}"`;
+  const run = `conhost.exe --headless ${powershell} -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "${scriptPath}"`;
   const opt = { windowsHide: true, stdio: 'ignore', timeout: 15000 };
   try {
     const made = spawnSync('schtasks.exe', ['/Create', '/F', '/TN', task, '/SC', 'ONCE', '/ST', '00:00', '/IT', '/TR', run], opt);

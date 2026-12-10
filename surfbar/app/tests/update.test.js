@@ -91,6 +91,7 @@ test('quick update: plan, staged download with SHA-256 check, swap script', asyn
     assert.match(sc, /Wait-Process -Id 4242/);
     assert.match(sc, /\$moves\.Add\(@\('C:\\Users\\O''Neil\\a\.download', 'C:\\a'\)\)/);
     assert.match(sc, /Start-Process -FilePath 'C:\\SurfBar\.exe' -ArgumentList '--updated'/);
+    assert.match(sc, /Win32_Process -MethodName Create/, 'relaunched through WMI: no console, no terminal parent');
     // handshake marker first, nothing moved while SurfBar is still open, task removed at the end
     const sc2 = U.swapScript(7, [['C:\\a.download', 'C:\\a']], 'C:\\S.exe', { marker: 'C:\\t\\swap.started', task: 'SurfBarUpdate' });
     const lines = sc2.split('\n');
@@ -100,9 +101,12 @@ test('quick update: plan, staged download with SHA-256 check, swap script', asyn
     // launcher: Task Scheduler first, detached PowerShell only when that fails
     const calls = [];
     const fakeSpawn = (cmd, args) => { calls.push(['spawn', cmd, args]); return { unref() {} }; };
-    const ok = (cmd, args) => { calls.push([cmd, args[0]]); return { status: 0 }; };
+    let tr = '';
+    const ok = (cmd, args) => { calls.push([cmd, args[0]]); if (args[0] === '/Create') tr = args[args.indexOf('/TR') + 1]; return { status: 0 }; };
     assert.equal(U.launchSwap({ spawnSync: ok, spawn: fakeSpawn, scriptPath: 'C:\\t\\swap.ps1', task: 'T' }), 'task');
     assert.deepEqual(calls.map((c) => c[1]), ['/Create', '/Run']);
+    assert.match(tr, /^conhost\.exe --headless powershell\.exe /, 'no Windows Terminal tab that could be closed');
+    assert.ok(tr.length < 262, 'schtasks /TR limit');
     calls.length = 0;
     const deny = (cmd, args) => { calls.push([cmd, args[0]]); return { status: 1 }; };
     assert.equal(U.launchSwap({ spawnSync: deny, spawn: fakeSpawn, scriptPath: 'C:\\t\\swap.ps1', task: 'T' }), 'spawn');

@@ -1,5 +1,10 @@
 # SurfBar — cambios
 
+## 1.8.1
+SurfBar ya no se cierra si cierras una pestaña de la terminal después de actualizarse.
+
+- Con Windows Terminal como terminal predeterminada, la actualización abría una pestaña de terminal visible aunque debía ir oculta; al cerrarla se cerraba SurfBar. Ahora la actualización corre sin ninguna ventana y SurfBar se vuelve a abrir por su cuenta, sin depender de ninguna terminal.
+
 ## 1.8.0
 **Tu cuenta de Liquid en SurfBar.** Inicia sesión una vez y tus favoritas, tus playlists y lo que escuchaste aparecen en el reproductor.
 
