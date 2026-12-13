@@ -99,6 +99,11 @@
     root.setProperty('--gap', Math.round(bar * 0.1) + 'px');
     const dark = S.theme === 'auto' ? darkMQ.matches : S.theme !== 'light';
     document.body.classList.toggle('theme-light', !dark);
+    // colors from the wallpaper: dock and panels take a dark tint of its main hue (dark theme only)
+    const pal = dark && S.wallColors && S.wallPalette;
+    if (pal) { root.setProperty('--surface', pal.surface.join(', ')); root.setProperty('--panel', pal.panel.join(', ')); }
+    else { root.removeProperty('--surface'); root.removeProperty('--panel'); }
+    document.body.classList.toggle('tinted', !!pal);
     document.body.classList.toggle('reduce-motion', !!S.reduceMotion);
     document.body.classList.toggle('docked', S.dockStyle === 'docked');
     document.body.classList.toggle('compact', !!S.compact);
@@ -1080,6 +1085,17 @@
     return { el: e, cleanup: () => { if (!S.taskbarAsked) setSettings({ taskbarAsked: true }); } };
   }
 
+  // Wallpaper style cards (.wcard2): live previews; «Tu fondo» shows your own wallpaper picture.
+  const wallCardsHtml = (w) => `<div class="wgrid">${SurfWall.STYLES.map(([k, l]) => `<button class="wcard2${w.enabled && w.style === k ? ' sel' : ''}" data-s="${k}" aria-pressed="${w.enabled && w.style === k}"><canvas></canvas><span>${l}</span></button>`).join('')}</div>`;
+  function wireWallCards(box, previews, redraw) {
+    $$('.wcard2', box).forEach((b) => {
+      const cv = $('canvas', b);
+      if (b.dataset.s === 'photo') { if (GLASS && GLASS.url) cv.style.background = `center/cover no-repeat url("${GLASS.url}")`; else cv.classList.add('nophoto'); }
+      else previews.push(SurfWall.create(cv, { style: b.dataset.s, accent: S.accent, scale: 1, clock: false }));
+      b.onclick = () => setSettings({ wallpaper: { ...S.wallpaper, style: b.dataset.s, enabled: true } }).then(redraw);
+    });
+  }
+
   // ---------- Escritorio: animated wallpaper + tidy desktop
   function DesktopPanel(opts) {
     const e = el('section', 'settings deskp', head('Escritorio', 'Iconos, zonas, orden y fondo animado') + '<div class="pbody"></div>');
@@ -1091,7 +1107,8 @@
       const w = S.wallpaper;
       body.innerHTML = `<div class="sect">Fondo animado</div>
         <div class="srow"><div class="tx"><div class="t">Activar el fondo animado</div><div class="s">${P.isWin ? 'No cambia tu fondo de pantalla: se dibuja detrás de los iconos y se pausa cuando una ventana lo tapa' : 'Solo en Windows'}</div></div><button class="sw2 wpon${w.enabled ? ' on' : ''}"></button></div>
-        <div class="wgrid">${SurfWall.STYLES.map(([k, l]) => `<button class="wcard2${w.style === k ? ' sel' : ''}" data-s="${k}"><canvas></canvas><span>${l}</span></button>`).join('')}</div>
+        ${wallCardsHtml(w)}
+        <div class="srow"><div class="tx"><div class="t">Visualizador de audio</div><div class="s">Barras abajo de la pantalla que bailan con lo que suena</div></div><button class="sw2 wpviz${w.viz ? ' on' : ''}"></button></div>
         <div class="srow"><div class="tx"><div class="t">Reloj grande en el escritorio</div></div><button class="sw2 wpclock${w.clock ? ' on' : ''}"></button></div>
         <div class="srow"><div class="tx"><div class="t">Pausar con batería</div><div class="s">Ahorra energía en portátiles</div></div><button class="sw2 wpbat${w.battery ? ' on' : ''}"></button></div>
         <div class="srow"><div class="tx"><div class="t">Velocidad</div></div><div class="slider"><input type="range" class="wpspd" min="0.25" max="3" step="0.25" value="${w.speed}" style="--p:${((w.speed - 0.25) / 2.75) * 100}%"><span class="v">${w.speed}×</span></div></div>
@@ -1101,12 +1118,10 @@
         <div class="sect" data-id="icons">Iconos del escritorio</div>
         <div class="srow"><div class="tx"><div class="t">Mostrar los iconos</div><div class="s">Oculta todos para un escritorio limpio; tus archivos no se mueven</div></div><button class="sw2 dicons${TOG.desktopIcons !== false ? ' on' : ''}"></button></div>
         <div class="dview"><div class="empty" style="padding:10px">Leyendo el escritorio…</div></div>`;
-      $$('.wcard2', body).forEach((b) => {
-        previews.push(SurfWall.create($('canvas', b), { style: b.dataset.s, accent: S.accent, scale: 1, clock: false }));
-        b.onclick = () => setSettings({ wallpaper: { ...S.wallpaper, style: b.dataset.s, enabled: true } }).then(draw);
-      });
+      wireWallCards(body, previews, draw);
       const tog = (cls, key) => { $(cls, body).onclick = () => setSettings({ wallpaper: { ...S.wallpaper, [key]: !S.wallpaper[key] } }).then(draw); };
       tog('.wpon', 'enabled'); tog('.wpclock', 'clock'); tog('.wpbat', 'battery');
+      $('.wpviz', body).onclick = () => setSettings({ wallpaper: { ...S.wallpaper, viz: !S.wallpaper.viz, ...(S.wallpaper.viz ? {} : { enabled: true, style: S.wallpaper.enabled ? S.wallpaper.style : 'photo' }) } }).then(draw);
       const spd = $('.wpspd', body);
       spd.oninput = () => { spd.style.setProperty('--p', ((spd.value - 0.25) / 2.75) * 100 + '%'); spd.nextElementSibling.textContent = spd.value + '×'; };
       spd.onchange = () => setSettings({ wallpaper: { ...S.wallpaper, speed: +spd.value } });
@@ -2410,12 +2425,13 @@
   // ---------- settings
   const ACCENTS = ['#3d8bff', '#ff3d7f', '#ff3b3b', '#ff8a1f', '#ffcc1f', '#22c55e', '#14b8a6', '#22d3ee', '#8b5cf6', '#e8edf5'];
   function SettingsPanel(opts) {
-    let tab = opts.tab || 'appearance';
+    let tab = opts.tab || 'home';
     const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs"></nav><div class="tabpane"></div></div>`);
     wireClose(e);
-    const tabs = [['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
+    const previews = [];
+    const tabs = [['home', 'Inicio', 'star'], ['look', 'Fondo y color', 'image'], ['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
     const nav = $('.tabs', e), pane = $('.tabpane', e);
-    tabs.forEach(([k, l, ic]) => { const b = el('button', k === tab ? 'sel' : '', `${I(ic)}${l}`); b.onclick = () => { tab = k; $$('button', nav).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; nav.append(b); });
+    tabs.forEach(([k, l, ic]) => { const b = el('button', k === tab ? 'sel' : '', `${I(ic)}${l}`); b.dataset.k = k; b.onclick = () => { tab = k; $$('button', nav).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; nav.append(b); });
     const row = (t, s, ctl, id) => `<div class="srow"${id ? ` data-id="${id}"` : ''}><div class="tx"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>${ctl}</div>`;
     const sw = (k, v) => `<button class="sw2${v ? ' on' : ''}" data-k="${k}"></button>`;
     const slider = (k, min, max, step, v, fmt) => `<div class="slider"><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${((v - min) / (max - min)) * 100}%"><span class="v">${fmt(v)}</span></div>`;
@@ -2423,9 +2439,46 @@
     const FMT = { radius: (v) => `${v}%`, dockSize: (v) => `${v}%`, magnification: (v) => `${(+v).toFixed(1)}×`, opacity: (v) => `${v}%`, gadgetOpacity: (v) => `${v}%`, textScale: (v) => `${v}%` };
 
     function draw() {
+      previews.splice(0).forEach((p) => p.destroy());
       pane.innerHTML = '';
       pane.style.animation = 'none'; void pane.offsetWidth; pane.style.animation = '';
-      if (tab === 'appearance') {
+      if (tab === 'home') {
+        const now = new Date(), hr = now.getHours();
+        const hi = hr < 6 ? 'Buenas noches' : hr < 12 ? 'Buenos días' : hr < 20 ? 'Buenas tardes' : 'Buenas noches';
+        const night = hr < 7 || hr >= 19;
+        const w = S.wallpaper;
+        const up = T.uptime ? `${Math.floor(T.uptime / 3600)} h ${Math.floor((T.uptime % 3600) / 60)} min` : '—';
+        const card = (go, ic, t, s) => `<button class="hcard" data-go="${go}">${I(ic)}<b>${t}</b><span>${s}</span></button>`;
+        pane.innerHTML = `<div class="hero${night ? ' night' : ''}"><div class="hx"><div class="hk">${esc(cap(new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }).format(now)))}</div><h2>${hi}${P.user ? ', ' + esc(P.user) : ''}</h2><p>SurfBar ${esc(P.version || '')} · todo lo de tu barra, en un lugar</p></div><div class="orb" aria-hidden="true"></div></div>
+          ${row('Colores de tu fondo', 'El acento y el tono de la barra salen de tu fondo de pantalla, y cambian con él', sw('wallColors', S.wallColors))}
+          ${row('Visualizador en el escritorio', 'Barras abajo de la pantalla que bailan con tu música', `<button class="sw2 hviz${w.enabled && w.viz ? ' on' : ''}"></button>`)}
+          <div class="sect">Tu equipo</div>
+          <div class="hstats"><div><span>CPU</span><b class="tabnum">${T.cpu ?? 0}%</b></div><div><span>Memoria</span><b class="tabnum">${T.mem ?? 0}%</b></div><div><span>Encendida</span><b class="tabnum">${up}</b></div><div><span>Sistema</span><b>${esc(P.os === 'win32' ? 'Windows' : P.os || '—')}</b></div></div>
+          <div class="sect">Ir a</div>
+          <div class="hgrid">${card('look', 'image', 'Fondo y color', 'Fondo animado y barras')}${card('widgets', 'widget', 'Widgets', 'Lo que ves en la barra')}${card('gadgets', 'desktop', 'Gadgets', 'Tarjetas en el escritorio')}${card('p:optimize', 'bolt', 'Optimizar', 'Libera espacio')}${card('appearance', 'spark', 'Apariencia', 'Tamaño y posición')}${card('p:keys', 'icons', 'Atajos', 'Todo sin ratón')}</div>`;
+        $('.hviz', pane).onclick = () => setSettings({ wallpaper: { ...S.wallpaper, viz: !(w.enabled && w.viz), ...(w.enabled && w.viz ? {} : { enabled: true, style: w.enabled ? w.style : 'photo' }) } }).then(draw);
+        $$('.hcard', pane).forEach((b) => { b.onclick = () => { const g = b.dataset.go; if (g.startsWith('p:')) { openPanel(g.slice(2), null, { force: true }); return; } tab = g; $$('button', nav).forEach((x) => x.classList.toggle('sel', x.dataset.k === g)); draw(); }; });
+      } else if (tab === 'look') {
+        const w = S.wallpaper, pal = S.wallColors && S.wallPalette;
+        pane.innerHTML =
+          row('Colores de tu fondo', pal ? `Tomados de tu fondo <span class="palx"><i style="background:${pal.accent}"></i><i style="background:rgb(${pal.panel.join(',')})"></i><i style="background:rgb(${pal.surface.join(',')})"></i></span>` : 'El acento y el tono de la barra, los paneles y los gadgets salen de tu fondo de pantalla', sw('wallColors', S.wallColors), 'wallColors') +
+          `<div class="sect">Fondo del escritorio</div>` +
+          row('Fondo animado', P.isWin ? 'Se dibuja detrás de los iconos y se pausa cuando una ventana lo tapa' : 'Solo en Windows', `<button class="sw2 lwp${w.enabled ? ' on' : ''}"></button>`) +
+          wallCardsHtml(w) +
+          row('Visualizador de audio', 'Barras abajo de la pantalla que bailan con lo que suena', `<button class="sw2 lviz${w.viz ? ' on' : ''}"></button>`, 'viz') +
+          row('Estilo de las barras', '', `<div class="segctl lvs">${SurfViz.STYLES.map(([k, l]) => `<button data-v="${k}" class="${w.vizStyle === k ? 'sel' : ''}">${l}</button>`).join('')}</div>`) +
+          row('Reloj grande en el escritorio', '', `<button class="sw2 lclk${w.clock ? ' on' : ''}"></button>`) +
+          row('Gadget «Visualizador»', 'Las mismas barras en una tarjeta que puedes mover', `<button class="btn sm lgad">${I('plus')}Agregar</button>`) +
+          row('Más opciones del escritorio', 'Velocidad, batería, iconos y orden', `<button class="btn sm ldesk">${I('desktop')}Abrir</button>`);
+        wireWallCards(pane, previews, draw);
+        const wp = (patch) => setSettings({ wallpaper: { ...S.wallpaper, ...patch } }).then(draw);
+        $('.lwp', pane).onclick = () => wp({ enabled: !w.enabled });
+        $('.lviz', pane).onclick = () => wp(w.viz ? { viz: false } : { viz: true, enabled: true, style: w.enabled ? w.style : 'photo' });
+        $('.lclk', pane).onclick = () => wp({ clock: !w.clock });
+        $$('.lvs button', pane).forEach((b) => { b.onclick = () => wp({ vizStyle: b.dataset.v }); });
+        $('.lgad', pane).onclick = async () => { await api.gadgets.add('visualizer'); toast('Gadget «Visualizador» en tu escritorio', { icon: 'wave' }); };
+        $('.ldesk', pane).onclick = () => openPanel('desktop', null, { force: true });
+      } else if (tab === 'appearance') {
         pane.innerHTML =
           row('Color de acento', 'O dilo: «ponlo rosa» · <a href="#" class="wacc">usar el de Windows</a>', `<div class="swatches">${ACCENTS.map((c) => `<button data-c="${c}" class="${c === S.accent ? 'sel' : ''}" style="background:${c};color:${c}"></button>`).join('')}<input type="color" value="${S.accent}" title="Otro color"></div>`, 'accent') +
           row('Radio de esquinas', 'De recto a píldora', slider('radius', 0, 100, 1, S.radius, FMT.radius), 'radius') +
@@ -2598,7 +2651,11 @@
       if (opts.focus) { const r = $(`.srow[data-id="${opts.focus}"]`, pane); if (r) { r.scrollIntoView({ block: 'center' }); r.classList.add('flash'); } opts.focus = null; }
     }
     draw();
-    return { el: e, onSettings: () => { if (tab === 'appearance' && !dragLock) { /* keep sliders in sync with voice commands */ $$('input[type=range]', pane).forEach((r) => { const v = S[r.dataset.k]; if (+r.value !== v) { r.value = v; r.style.setProperty('--p', `${((v - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = FMT[r.dataset.k](v); } }); } } };
+    let lastLook = '';
+    return { el: e, onSettings: () => {
+      // «Fondo y color»: redraw when the palette from the wallpaper arrives or the wallpaper changes elsewhere
+      if (tab === 'look' || tab === 'home') { const k = JSON.stringify([S.wallColors, S.wallPalette, S.wallpaper]); if (k !== lastLook) { if (lastLook) draw(); lastLook = k; } }
+      if (tab === 'appearance' && !dragLock) { /* keep sliders in sync with voice commands */ $$('input[type=range]', pane).forEach((r) => { const v = S[r.dataset.k]; if (+r.value !== v) { r.value = v; r.style.setProperty('--p', `${((v - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = FMT[r.dataset.k](v); } }); } } };
   }
 
   // pointer-driven sortable list (FLIP animated)

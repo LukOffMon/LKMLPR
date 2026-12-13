@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { createStore } = require('./store');
 const layout = require('./layout');
+const C = require('./renderer/core.js');
 const { createPlatform, isWin } = require('./platform');
 const { FileIndex } = require('./files');
 const cleaner = require('./cleaner');
@@ -212,8 +213,12 @@ function openPanel(name, opts) {
 }
 
 // ---------------------------------------------------------------- settings
-function updateSettings(patch) {
+function updateSettings(patch, opts = {}) {
   const before = store.settings;
+  // picking a color by hand ends "colors from the wallpaper"; turning that off drops the tint
+  if ('accent' in patch && !opts.fromWall && before.wallColors && patch.wallColors !== true) patch = { ...patch, wallColors: false };
+  if (patch.wallColors === false) patch = { ...patch, wallPalette: null };
+  if (patch.wallColors === true) setTimeout(() => applyWallColors(true, true), 0);
   const s = store.setSettings(patch);
   if ('hotkey' in patch) registerHotkey();
   if ('launchAtLogin' in patch) applyLoginItem();
@@ -593,7 +598,8 @@ function ipc() {
   h('files:reveal', (p) => { shell.showItemInFolder(p); return true; });
   h('sys:volume', (v) => platform.setVolume(Math.max(0, Math.min(100, Math.round(v)))));
   h('sys:mute', (m) => platform.setMute(!!m));
-  h('sys:media', (cmd) => platform.mediaCmd(cmd).then(() => setTimeout(mediaTick, 350)));
+  // returns a plain value: handing back the timer made Electron fail with «An object could not be cloned»
+  h('sys:media', async (cmd) => { const r = await platform.mediaCmd(cmd); setTimeout(mediaTick, 350); return r !== false; });
   // Liquid: SurfBar's own music player
   const LCMD = ['play', 'pause', 'toggle', 'next', 'prev', 'seek', 'volume', 'shuffle', 'repeat', 'mix'];
   h('liquid:state', () => liquidState());
@@ -664,6 +670,12 @@ function ipc() {
         const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Vaciar', 'Cancelar'], defaultId: 1, cancelId: 1, message: '¿Vaciar la papelera?', detail: 'Los archivos se eliminarán para siempre.' });
         if (r.response === 0) spawn('powershell.exe', ['-NoProfile', '-Command', 'Clear-RecycleBin -Force -ErrorAction SilentlyContinue'], { windowsHide: true });
         return r.response === 0;
+      }
+      // audio bars on the desktop: your own wallpaper underneath, the bars along the bottom
+      case 'wallViz': {
+        const w = store.settings.wallpaper;
+        updateSettings({ wallpaper: { ...w, enabled: true, viz: true, style: w.enabled ? w.style : 'photo' } });
+        return true;
       }
       case 'downloads': return shell.openPath(path.join(home, 'Downloads'));
       case 'documents': return shell.openPath(path.join(home, 'Documents'));
@@ -1001,6 +1013,52 @@ async function applyWallpaper() {
     wallWin.showInactive();
   }
   wallWin.webContents.send('wall:settings', { ...w, accent: store.settings.accent });
+  if (w.style === 'photo') sendWallImage();
+}
+
+// "Tu fondo": the Windows wallpaper itself, drawn by the animated wallpaper (so the visualizer can go on top)
+let wallImageStamp = 0;
+function sendWallImage(force) {
+  if (!wallWin || wallWin.isDestroyed()) return;
+  const p = wallpaperPath(); if (!p) { wallWin.webContents.send('wall:image', null); return; }
+  const stamp = wallpaperStamp();
+  if (!force && stamp === wallImageStamp) return;
+  wallImageStamp = stamp;
+  try {
+    const img = nativeImage.createFromPath(p);
+    if (img.isEmpty()) { wallWin.webContents.send('wall:image', null); return; }
+    const d = targetDisplay(), width = Math.min(img.getSize().width, Math.round(d.bounds.width * d.scaleFactor), 3840);
+    wallWin.webContents.send('wall:image', img.resize({ width, quality: 'good' }).toJPEG(90).toString('base64'));
+  } catch (e) { console.warn('wallpaper image', e.message); }
+}
+function wallpaperStamp() { try { const p = wallpaperPath(); return p ? fs.statSync(p).mtimeMs : 0; } catch { return 0; } }
+
+// Colors from the wallpaper: one strong hue becomes the accent; the dock and panels take a dark tint of it.
+let wallColorsStamp = 0;
+function applyWallColors(force, announce) {
+  const s = store.settings;
+  if (!s.wallColors) return null;
+  const p = wallpaperPath();
+  if (!p) { if (announce) send('toast', { text: 'No encontré tu fondo de pantalla de Windows', error: true }); return null; }
+  const stamp = wallpaperStamp();
+  if (!force && stamp === wallColorsStamp) return null;
+  wallColorsStamp = stamp;
+  let pal = null;
+  try { const img = nativeImage.createFromPath(p); if (!img.isEmpty()) pal = C.paletteFromPixels(img.resize({ width: 120, quality: 'good' }).toBitmap()); } catch (e) { console.warn('wallpaper colors', e.message); }
+  if (!pal || !pal.accent) { if (announce) send('toast', { text: 'Tu fondo casi no tiene color: dejé el acento como estaba' }); return null; }
+  const next = { accent: pal.accent, surface: pal.surface, panel: pal.panel };
+  if (JSON.stringify(next) !== JSON.stringify(s.wallPalette) || s.accent !== pal.accent) updateSettings({ accent: pal.accent, wallPalette: next }, { fromWall: true });
+  return next;
+}
+// Windows has no "wallpaper changed" event we can hear: a cheap file check every 20 s is enough.
+let wallSeen = 0;
+function watchWallpaper() {
+  const st = wallpaperStamp();
+  if (st === wallSeen) return;
+  wallSeen = st;
+  sendGlass();
+  applyWallColors();
+  if (store.settings.wallpaper.enabled && store.settings.wallpaper.style === 'photo') sendWallImage();
 }
 
 // ---------------------------------------------------------------- Liquid: music from lukoffmon.github.io/LiquidBrush
@@ -1330,7 +1388,8 @@ async function boot() {
   });
   win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
   win.webContents.once('did-finish-load', () => setTimeout(announceUpdate, 3000));
-  setInterval(sendGlass, 10 * 60 * 1000); // picks up wallpaper changes
+  setInterval(watchWallpaper, 20 * 1000); // picks up wallpaper changes (glass, colors, "Tu fondo")
+  setTimeout(() => { wallSeen = wallpaperStamp(); applyWallColors(true); }, 2500);
   platform.start().then(() => { applyTaskbar(); listApps(); applyWallpaper(); applyTrayHost(); }).catch((e) => { console.error('helper', e.message); listApps(); });
   setInterval(tick, 1000);
   setInterval(mediaTick, 2000);

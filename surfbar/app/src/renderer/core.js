@@ -510,7 +510,80 @@
     water: { label: 'Agua', desc: 'Vasos de agua de hoy', w: 240, h: 150, words: ['agua', 'water', 'hidratacion', 'vasos'] },
     launcher: { label: 'Accesos', desc: 'Tus apps ancladas en una cuadrícula', w: 280, h: 200, words: ['accesos', 'lanzador', 'launcher', 'apps', 'atajos'] },
     zone: { label: 'Zona', desc: 'Una carpeta en el escritorio: sus archivos y accesos, a un clic', w: 320, h: 240, multi: true, words: ['zona', 'zonas', 'fences', 'carpeta en el escritorio', 'grupo', 'agrupar iconos', 'cajon'] },
+    visualizer: { label: 'Visualizador', desc: 'Barras que bailan con lo que suena en tu PC', w: 380, h: 150, words: ['visualizador', 'visualizer', 'ecualizador', 'barras de audio', 'espectro', 'cava'] },
   };
+
+  // ---------- audio visualizer ----------
+  // Bytes of an AnalyserNode (0..255 per FFT bin) -> n bands from lo to hi Hz on a log scale, each 0..1.
+  function vizBands(bytes, sampleRate, fftSize, n, lo = 40, hi = 16000) {
+    const out = new Array(n).fill(0);
+    if (!bytes || !bytes.length || !n) return out;
+    const hz = sampleRate / fftSize;
+    const top = Math.min(hi, sampleRate / 2);
+    for (let i = 0; i < n; i++) {
+      const f0 = lo * Math.pow(top / lo, i / n), f1 = lo * Math.pow(top / lo, (i + 1) / n);
+      let a = Math.floor(f0 / hz), b = Math.max(a + 1, Math.ceil(f1 / hz));
+      a = Math.min(a, bytes.length - 1); b = Math.min(b, bytes.length);
+      let peak = 0, sum = 0;
+      for (let k = a; k < b; k++) { const v = bytes[k]; sum += v; if (v > peak) peak = v; }
+      const avg = sum / Math.max(1, b - a);
+      // highs carry less energy: lift them a little so the right side of the bars is not always flat
+      const tilt = 0.85 + 0.45 * (i / n);
+      out[i] = clamp(((peak * 0.6 + avg * 0.4) / 255) * tilt, 0, 1);
+    }
+    return out;
+  }
+  // Rise fast, fall slowly: the bars look alive without flickering.
+  function vizSmooth(prev, next, rise = 0.6, fall = 0.12) {
+    if (!prev || prev.length !== next.length) return next.slice();
+    return next.map((v, i) => { const p = prev[i]; return p + (v - p) * (v > p ? rise : fall); });
+  }
+
+  // ---------- colors taken from the wallpaper ----------
+  const rgbToHsl = (r, g, b) => {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+    if (mx === mn) return [0, 0, l];
+    const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h * 60, s, l];
+  };
+  const hslToRgb = (h, s, l) => {
+    const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+    const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    return [f(0), f(8), f(4)].map((v) => Math.round(v * 255));
+  };
+  const toHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+  // pixels: RGBA or BGRA bytes (Electron's toBitmap() is BGRA on Windows). Returns null for a gray picture.
+  function paletteFromPixels(px, opts = {}) {
+    const bgra = opts.bgra !== false;
+    const buckets = Array.from({ length: 24 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+    let lum = 0, count = 0;
+    const step = Math.max(4, Math.floor(px.length / 4 / 6000) * 4);
+    for (let i = 0; i + 3 < px.length; i += step) {
+      const r = bgra ? px[i + 2] : px[i], g = px[i + 1], b = bgra ? px[i] : px[i + 2];
+      const [h, s, l] = rgbToHsl(r, g, b);
+      lum += l; count++;
+      if (s < 0.15 || l < 0.1 || l > 0.92) continue;
+      const w = s * (1 - Math.abs(l - 0.5) * 1.4);
+      if (w <= 0) continue;
+      const k = buckets[Math.floor(h / 15) % 24];
+      k.w += w; k.r += r * w; k.g += g * w; k.b += b * w;
+    }
+    if (!count) return null;
+    // neighbouring hues belong together: score each bucket with its two neighbours
+    let best = -1, bestW = 0;
+    for (let i = 0; i < 24; i++) { const w = buckets[i].w + 0.5 * (buckets[(i + 23) % 24].w + buckets[(i + 1) % 24].w); if (w > bestW) { bestW = w; best = i; } }
+    const share = bestW / count;
+    const light = lum / count > 0.55;
+    if (best < 0 || share < 0.02) return { accent: null, surface: null, panel: null, light };
+    const k = buckets[best];
+    const [h, s] = rgbToHsl(k.r / k.w, k.g / k.w, k.b / k.w);
+    const accent = toHex(hslToRgb(h, clamp(s, 0.55, 0.9), 0.66));
+    const surface = hslToRgb(h, Math.min(s, 0.28), 0.075);
+    const panel = hslToRgb(h, Math.min(s, 0.24), 0.1);
+    return { accent, surface, panel, light };
+  }
   const QUOTES = [['La simplicidad es la máxima sofisticación.', 'Leonardo da Vinci'], ['Hecho es mejor que perfecto.', 'Anónimo'], ['No cuentes los días, haz que los días cuenten.', 'Muhammad Ali'], ['El secreto para avanzar es empezar.', 'Mark Twain'], ['La mejor forma de predecir el futuro es crearlo.', 'Peter Drucker'], ['Lo que no se mide no se puede mejorar.', 'Peter Drucker'], ['Un viaje de mil millas comienza con un paso.', 'Lao Tsé'], ['Haz hoy lo que otros no quieren, mañana vivirás como otros no pueden.', 'Jerry Rice'], ['La disciplina es el puente entre metas y logros.', 'Jim Rohn'], ['Si puedes soñarlo, puedes hacerlo.', 'Walt Disney'], ['La creatividad es la inteligencia divirtiéndose.', 'Albert Einstein'], ['Cae siete veces, levántate ocho.', 'Proverbio japonés'], ['El tiempo es lo más valioso que puedes gastar.', 'Theophrastus'], ['La suerte es lo que sucede cuando la preparación se encuentra con la oportunidad.', 'Séneca'], ['Menos, pero mejor.', 'Dieter Rams'], ['Sé el cambio que quieres ver en el mundo.', 'Gandhi'], ['El éxito es la suma de pequeños esfuerzos repetidos día tras día.', 'Robert Collier'], ['Todo parece imposible hasta que se hace.', 'Nelson Mandela'], ['Enfócate en el progreso, no en la perfección.', 'Anónimo'], ['Las olas no se detienen, pero puedes aprender a surfear.', 'Jon Kabat-Zinn'], ['Lo que haces cada día importa más que lo que haces de vez en cuando.', 'Gretchen Rubin'], ['No esperes. El momento nunca será el justo.', 'Napoleon Hill'], ['La calma es un superpoder.', 'Anónimo'], ['Primero haz lo necesario, luego lo posible, y de pronto harás lo imposible.', 'Francisco de Asís'], ['Quien tiene un porqué para vivir puede soportar casi cualquier cómo.', 'Friedrich Nietzsche'], ['La paciencia es amarga, pero su fruto es dulce.', 'Jean-Jacques Rousseau'], ['El mejor momento para plantar un árbol fue hace 20 años; el segundo mejor es ahora.', 'Proverbio chino'], ['Haz una cosa a la vez, y hazla bien.', 'Anónimo'], ['Descansar también es avanzar.', 'Anónimo'], ['La curiosidad es la mecha en la vela del aprendizaje.', 'William Arthur Ward']];
   const GADGET_SCALE = { s: 0.8, m: 1, l: 1.3 };
   function gadgetSize(type, size) {
@@ -1170,6 +1243,6 @@
   return {
     norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    pickPlayer, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
+    pickPlayer, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });

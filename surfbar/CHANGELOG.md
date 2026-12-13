@@ -1,5 +1,23 @@
 # SurfBar — cambios
 
+## 1.10.0
+**Tu escritorio con ritmo: visualizador de audio, colores de tu fondo y Ajustes renovados. Y menos fallos.**
+
+### Arreglado
+- **Clics en el dock que a veces no hacían nada.** Todo lo de Windows pasaba por un solo proceso que atendía un pedido a la vez: si estaba leyendo tus apps, el Wi-Fi o los dispositivos (hasta 60 s), cambiar de ventana esperaba y fallaba. Ahora lo lento y los iconos van por carriles aparte, y los clics responden al momento.
+- **SurfBar podía cerrarse solo** («EPIPE») si el ayudante de Windows se caía justo mientras le pedía algo. Ahora esa petición falla con calma y el ayudante se vuelve a abrir.
+- **Los botones del reproductor fallaban** con «An object could not be cloned» al pausar o cambiar de canción en otra app.
+- La pestaña elegida en Ajustes ahora se distingue siempre de la que tiene el foco del teclado.
+- Los títulos largos de canciones se desvanecen al final en vez de cortarse a media letra.
+
+### Nuevo
+- **Visualizador de audio.** Barras que bailan con lo que suena en tu PC (Liquid, Spotify, YouTube…), en tres estilos: barras, espejo y onda. Puedes ponerlas a lo largo de la parte de abajo del escritorio o en el nuevo gadget «Visualizador». Se pausa cuando una ventana tapa el escritorio y no graba nada.
+- **«Tu fondo» como fondo animado:** tu fondo de pantalla de siempre, con el visualizador y el reloj grande encima.
+- **Colores de tu fondo.** El color de acento sale de tu fondo de pantalla, y la barra, los paneles y los gadgets toman un tono oscuro de ese color. Cambia solo cuando cambias de fondo. Si eliges un color a mano, se desactiva.
+- **Ajustes renovados:** más grandes, con una página de **Inicio** (saludo, tu equipo de un vistazo, accesos rápidos) y una pestaña **Fondo y color** con todo lo visual en un solo lugar.
+- **Paneles con el mismo acabado que la barra:** vidrio, un toque de tu color arriba y bordes teñidos.
+- 9 pruebas automáticas nuevas (colores del fondo, bandas del visualizador, carriles del ayudante y los tres fallos de arriba).
+
 ## 1.9.0
 **La barra donde quieras, sin cortes, y un escritorio a tu medida.**
 
