@@ -3,7 +3,7 @@
   "use strict";
 
   // ── Datos de contacto (por confirmar). Si whatsapp queda vacío, WhatsApp pide elegir el contacto.
-  const CONFIG = { whatsapp: "", email: "" };
+  const CONFIG = { whatsapp: "524492094034", email: "" };
 
   const PRICES = {
     MXN: { trial: 20, carta: 290, servicio: 690, completo: 1290, cadena: 990, ticket: { min: 20, max: 600, step: 10, def: 120 } },

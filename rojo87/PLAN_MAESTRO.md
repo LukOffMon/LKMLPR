@@ -153,7 +153,7 @@ Es una meta, no una promesa. Así se ve en números:
 
 ## 9. Pendientes por decidir
 
-- Número de WhatsApp y correo de ventas de Rojo 87 (en el sitio: `CONFIG.whatsapp` y `CONFIG.email`). Mientras estén vacíos, el botón abre WhatsApp para elegir contacto.
+- Correo de ventas de Rojo 87 (`CONFIG.email`). El WhatsApp de ventas quedó en el de LKM’r (449 209 4034).
 - Dominio propio.
 - Liga de cobro del primer mes ($1).
 - Primer local piloto para grabar el caso de éxito.
@@ -170,5 +170,24 @@ Es una meta, no una promesa. Así se ve en números:
 | **Licencias y pagos** (llave maestra): aprobar cuentas, registrar el pago de $20 del primer mes o del plan, renovar, cancelar, ingreso mensual | `rojo87/lealtad/llave-maestra.html` (oculta) | Solo tú |
 | **Prospectos**: lista por país, invitación por WhatsApp, segundo mensaje con QR de prueba, embudo y límite diario | `rojo87/prospectos/` (oculta, con PIN) | Solo tú |
 | API y base de datos | `rojo87/supabase/` | — |
+| **Fase 0 de la mesa**: carta por mesa, pedido, Luz Roja (llamar, cuenta con forma de pago, otra ronda) y reservas, todo al WhatsApp del local; tarjetas de mesa con QR | `rojo87/mesa/` (ver su `LEEME.md`) | Restaurante y sus clientes |
 
 **Flujo completo de una venta:** invitación (prospectos) → dice que sí → segundo mensaje con QR → el dueño crea su cuenta (queda pendiente 12 h) → paga $20 MXN → en la llave maestra registras el pago con el plan *Primer mes ($1)* → su cuenta queda activa 1 mes → al terminar registras su plan (Carta, Servicio, Completo o Cadena).
+
+---
+
+## 11. Estado real (13 dic. 2026)
+
+Revisado contra el código. El sitio y las propuestas solo prometen lo que está en «Funciona hoy».
+
+| Luz | Funciona hoy | En desarrollo |
+|---|---|---|
+| Carta | `mesa/`: carta con fotos reales y precios, español e inglés, agotados (los cambia LKM’r cuando el dueño avisa) | Que el dueño edite carta y agotados él solo; más idiomas |
+| Comanda | Pedido de la mesa al WhatsApp de barra o cocina, con número de mesa y nota | Pantalla de cocina en tiempo real (Supabase Realtime), tiempos por platillo |
+| Luz Roja | Llamar, la cuenta (con forma de pago) y otra ronda, al WhatsApp del local | Mapa del salón en los celulares del personal |
+| Agenda | Reserva por link al WhatsApp (`mesa/?r=<local>&v=reservar`) | Agenda con cupo y recordatorio automático |
+| Regreso | Lealtad real (`lealtad/`): cuenta, QR del mostrador, sellos, Google Wallet, campañas | Apple Wallet (falta certificado), reseñas con quejas en privado |
+| Concierge | Respuestas rápidas de WhatsApp Business configuradas por LKM’r | Agente con IA (WhatsApp Cloud API) |
+| Panel de la noche | — | Todo |
+
+Primer mes de $20: incluye lo de «Funciona hoy». Siguiente paso técnico: tablas `r87_orders` y `r87_calls` con Realtime en el proyecto que ya existe, para la pantalla de cocina y el mapa del salón (fase 1).
