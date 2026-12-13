@@ -46,12 +46,12 @@ test('Windows shortcuts the hidden taskbar used to give', () => {
 test('tray widget: in the defaults, added once to existing docks, and removing it sticks', () => {
   assert.ok(DEFAULTS.widgets.includes('tray'));
   assert.ok(C.WIDGETS.tray && C.WIDGETS.devices && C.WIDGETS.notifications && C.WIDGETS.taskview);
-  const old = sanitize({ widgets: ['search', 'apps', 'clock', 'media'] });
+  const old = sanitize({ settingsMigrated: true, widgets: ['search', 'apps', 'clock', 'media'] });
   assert.deepEqual(old.widgets, ['search', 'apps', 'tray', 'clock', 'media']);
   assert.equal(old.trayMigrated, true);
   const removed = sanitize({ ...old, widgets: ['search', 'apps', 'clock', 'media'] });
   assert.deepEqual(removed.widgets, ['search', 'apps', 'clock', 'media']);
-  const noClock = sanitize({ widgets: ['search'] });
+  const noClock = sanitize({ settingsMigrated: true, widgets: ['search'] });
   assert.deepEqual(noClock.widgets, ['search', 'tray']);
   assert.equal(sanitize({}).trayHost, true);
   assert.equal(sanitize({ trayHost: false }).trayHost, false);

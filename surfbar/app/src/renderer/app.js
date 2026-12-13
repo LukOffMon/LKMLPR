@@ -181,11 +181,11 @@
       if (r === 'left' && i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; setSettings({ widgets: list }); }
       if (r === 'right' && i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; setSettings({ widgets: list }); }
       if (r === 'widgets') openPanel('settings', null, { tab: 'widgets', force: true });
-      if (r === 'settings') openPanel('settings', null, { tab: 'appearance', force: true });
+      if (r === 'settings') openPanel('settings', null, { tab: 'home', force: true });
       return;
     }
     const r = await api.menuDock();
-    if (r === 'settings') openPanel('settings', null, { tab: 'appearance' });
+    if (r === 'settings') openPanel('settings', null, { tab: 'home' });
     if (r === 'widgets') openPanel('settings', null, { tab: 'widgets' });
     if (r === 'pick') pickAndPin();
   });
@@ -917,6 +917,7 @@
   const W_uptime = infoW('power', () => [fmtDur(T.uptime || 0), 'Encendida'], 60000);
   // one-click buttons
   const W_screenshot = btnW('camera', 'Captura de pantalla', () => api.sys.command('screenshot'));
+  const W_settings = btnW('gear', 'Ajustes de SurfBar', () => openPanel('settings', null, { tab: 'home' }));
   const W_showdesktop = btnW('desktop', 'Mostrar el escritorio', () => api.sys.command('showDesktop'));
   const W_lock = btnW('lock', 'Bloquear la PC', () => api.sys.command('lock'));
   const W_trash = btnW('trash', 'Papelera (clic derecho: vaciar)', () => api.sys.command('trash'));
@@ -1720,9 +1721,9 @@
   const relTime = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'Ahora' : m < 60 ? `Hace ${m} min` : m < 1440 ? `Hace ${Math.round(m / 60)} h` : `Hace ${Math.round(m / 1440)} días`; };
 
   const WIDGET_IMPL = { search: W_search, toggles: W_toggles, volume: W_volume, start: W_start, apps: W_apps, clock: W_clock, system: W_system, screentime: W_screentime, weather: W_weather, media: W_media, pomodoro: W_pomodoro, network: W_network, battery: W_battery, date: W_date, worldclock: W_worldclock, disk: W_disk, notes: W_notes, calendar: W_calendar,
-    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, tray: W_tray, devices: W_devices, notifications: W_notifications, taskview: W_taskview, spacer: W_spacer, separator: W_separator };
+    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, settings: W_settings, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, tray: W_tray, devices: W_devices, notifications: W_notifications, taskview: W_taskview, spacer: W_spacer, separator: W_separator };
   const WIDGET_ICON = { search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
-    stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
+    stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', settings: 'gear', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
 
   const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons', zone: 'folder' };
 
@@ -2647,7 +2648,7 @@
         r.addEventListener('input', () => { const v = +r.value; r.style.setProperty('--p', `${((v - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = FMT[k](v); send(v); });
       });
       $$('.sw2[data-k]', pane).forEach((b) => { if (b.disabled) return; b.onclick = () => { const k = b.dataset.k; const v = !S[k]; b.classList.toggle('on', v); setSettings({ [k]: v }); }; });
-      $$('.segctl', pane).forEach((sc) => { $$('button', sc).forEach((b) => { b.onclick = () => { $$('button', sc).forEach((x) => x.classList.toggle('sel', x === b)); setSettings({ [sc.dataset.k]: b.dataset.v }); if (sc.dataset.k === 'units') { WX = null; loadWeather(true); } }; }); });
+      $$('.segctl[data-k]', pane).forEach((sc) => { $$('button', sc).forEach((b) => { b.onclick = () => { $$('button', sc).forEach((x) => x.classList.toggle('sel', x === b)); setSettings({ [sc.dataset.k]: b.dataset.v }); if (sc.dataset.k === 'units') { WX = null; loadWeather(true); } }; }); });
       if (opts.focus) { const r = $(`.srow[data-id="${opts.focus}"]`, pane); if (r) { r.scrollIntoView({ block: 'center' }); r.classList.add('flash'); } opts.focus = null; }
     }
     draw();

@@ -1,5 +1,18 @@
 # SurfBar — cambios
 
+## 1.11.0
+**El fondo animado por fin se ve en Windows 11 nuevo, y Ajustes a un clic.**
+
+### Arreglado
+- **El fondo animado no se veía** en Windows 11 24H2 y posteriores: el visualizador, «Tu fondo», el reloj grande y los estilos animados se dibujaban en una capa que Windows ya no muestra. Ahora van justo debajo de los iconos del escritorio, donde sí se ven.
+- **El selector «Estilo de las barras» no hacía nada:** guardaba el cambio con un nombre vacío. Ahora Barras, Espejo y Onda cambian al momento, y el ajuste roto se borra solo.
+- **El visualizador solo se movía a la izquierda:** las barras ahora usan todo el ancho, también con los agudos.
+
+### Nuevo
+- **Engrane de Ajustes en el dock:** un clic y estás en Ajustes. Se agrega solo una vez; si lo quitas, no vuelve.
+- **Ajustes abre en «Inicio»** desde el clic derecho del dock, con lo nuevo a la vista.
+- 5 pruebas automáticas nuevas.
+
 ## 1.10.0
 **Tu escritorio con ritmo: visualizador de audio, colores de tu fondo y Ajustes renovados. Y menos fallos.**
 

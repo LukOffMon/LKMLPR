@@ -465,6 +465,7 @@
     ping: { label: 'Latencia', desc: 'Qué tan rápido responde internet', words: ['ping', 'latencia', 'latency'] },
     uptime: { label: 'Tiempo encendida', desc: 'Desde cuándo está prendida la PC', words: ['uptime', 'tiempo encendida', 'encendida'] },
     screenshot: { label: 'Captura', desc: 'Botón de captura de pantalla', words: ['screenshot button', 'boton captura', 'recortes'] },
+    settings: { label: 'Ajustes', desc: 'Un clic para abrir los Ajustes de SurfBar', words: ['ajustes', 'settings', 'configuracion', 'engrane', 'opciones'] },
     showdesktop: { label: 'Mostrar escritorio', desc: 'Minimiza todo con un clic', words: ['show desktop button', 'boton escritorio', 'mostrar escritorio'] },
     lock: { label: 'Bloquear', desc: 'Bloquea la PC con un clic', words: ['lock button', 'boton bloquear', 'candado'] },
     trash: { label: 'Papelera', desc: 'Abre o vacía la papelera', words: ['trash button', 'papelera', 'reciclaje', 'recycle bin'] },
@@ -515,7 +516,7 @@
 
   // ---------- audio visualizer ----------
   // Bytes of an AnalyserNode (0..255 per FFT bin) -> n bands from lo to hi Hz on a log scale, each 0..1.
-  function vizBands(bytes, sampleRate, fftSize, n, lo = 40, hi = 16000) {
+  function vizBands(bytes, sampleRate, fftSize, n, lo = 50, hi = 12000) {
     const out = new Array(n).fill(0);
     if (!bytes || !bytes.length || !n) return out;
     const hz = sampleRate / fftSize;
@@ -528,7 +529,7 @@
       for (let k = a; k < b; k++) { const v = bytes[k]; sum += v; if (v > peak) peak = v; }
       const avg = sum / Math.max(1, b - a);
       // highs carry less energy: lift them a little so the right side of the bars is not always flat
-      const tilt = 0.85 + 0.45 * (i / n);
+      const tilt = 0.8 + 0.75 * Math.pow(i / n, 1.4);
       out[i] = clamp(((peak * 0.6 + avg * 0.4) / 255) * tilt, 0, 1);
     }
     return out;

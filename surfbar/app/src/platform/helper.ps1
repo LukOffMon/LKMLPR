@@ -651,15 +651,34 @@ namespace SurfNative {
       if (worker == IntPtr.Zero) worker = FindWindowEx(progman, IntPtr.Zero, "WorkerW", null); // Windows 11 24H2+
       return worker;
     }
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetStyle(IntPtr h, int idx);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetStyle(IntPtr h, int idx, int v);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
     public static bool Attach(long hwnd, int x, int y, int w, int h) {
       IntPtr layer = Layer();
       if (layer == IntPtr.Zero) return false;
       IntPtr me = new IntPtr(hwnd);
+      IntPtr progman = FindWindow("Progman", null);
+      IntPtr icons = FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null);
+      if (icons != IntPtr.Zero && FindWindowEx(progman, IntPtr.Zero, "WorkerW", null) != IntPtr.Zero) {
+        // Windows 11 24H2+: the icons and the wallpaper are both children of Progman, and anything
+        // put inside that WorkerW is never drawn. Become a child of Progman right under the icons,
+        // and make the layered window (Electron sets WS_EX_LAYERED for click-through) fully opaque,
+        // or Windows doesn't paint it at all.
+        int st = GetStyle(me, -16);
+        SetStyle(me, -16, (st & ~unchecked((int)0x80000000) & ~0x00C00000 & ~0x00040000) | 0x40000000); // -POPUP -CAPTION -THICKFRAME +CHILD
+        SetParent(me, progman);
+        if ((GetStyle(me, -20) & 0x80000) != 0) SetLayeredWindowAttributes(me, 0, 255, 2);
+        SetWindowPos(me, icons, x, y, w, h, 0x0010 | 0x0040); // below the icons, no activate, show
+        ShowWindow(me, 4);
+        return true;
+      }
       SetParent(me, layer);
       MoveWindow(me, x, y, w, h, true);
       ShowWindow(me, 4);
       return true;
     }
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
     public static void Detach(long hwnd) { SetParent(new IntPtr(hwnd), IntPtr.Zero); RefreshWallpaper(); }
     // Re-applies the current wallpaper so Windows repaints the desktop after the layer goes away.
     public static void RefreshWallpaper() {
