@@ -23,7 +23,7 @@
     dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
     city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
     autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,
-    liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
+    liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, desktopCanvas: true, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
   };
   try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
   if (params.has('reset')) store.settings = { ...defaults };
@@ -179,6 +179,20 @@
     onData: on('data'),
     // 1.6 (demo data)
     tray: { async list() { return []; }, async click() { return true; } }, onTray() {},
+    // demo infinite desktop: three windows that slide with the offset
+    canvas: (() => {
+      const base = [{ t: 'Firefox — Noticias', x: 120, y: 90, w: 900, h: 620 }, { t: 'Spotify', x: 1180, y: 160, w: 620, h: 520 }, { t: 'Notas', x: -820, y: 260, w: 560, h: 420 }];
+      let ox = -640, oy = 0, cb = null;
+      const tell = () => cb && cb({ x: ox, y: oy });
+      setTimeout(tell, 800);
+      return {
+        async list() { return { x: ox, y: oy, screen: { x: 0, y: 0, width: 1920, height: 1080 }, wins: base.map((w) => ({ ...w, x: w.x + ox, y: w.y + oy })) }; },
+        async center() { ox = 0; oy = 0; tell(); return true; },
+        async go(dx, dy) { ox += dx; oy += dy; tell(); return true; },
+        _on(f) { cb = f; },
+      };
+    })(),
+    onCanvas(f) { this.canvas._on(f); },
     audio: {
       async devices() { return { out: [{ id: '{0.0.0.1}.{demo-a}', name: 'Audífonos', adapter: 'Auriculares USB', isDefault: true }, { id: '{0.0.0.1}.{demo-b}', name: 'Monitor', adapter: 'Audio HDMI', isDefault: false }], in: [{ id: '{0.0.1.1}.{demo-c}', name: 'Micrófono', adapter: 'Auriculares USB', isDefault: true }] }; },
       async setDefault() { return true; }, async mixer() { return [{ pid: 1, name: 'Música', path: '', volume: 80, muted: false, active: true }, { pid: 2, name: 'Navegador', path: '', volume: 100, muted: false, active: false }, { pid: -1, name: 'Sonidos del sistema', path: '', volume: 100, muted: false, system: true }]; },

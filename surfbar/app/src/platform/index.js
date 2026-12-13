@@ -183,6 +183,11 @@ function createPlatform() {
     async setDeskView(v) { return helper ? call('desk.view.set', v || {}, 6000) : false; },
     onEvent(fn) { if (helper) helper.onEvent = fn; },
     async winKey(on, numbers) { return helper ? call('winkey', { on: !!on, numbers: !!numbers }) : false; },
+    // infinite desktop: the wheel over the empty desktop slides the windows; center brings them back
+    async canvas(on, pid) { return helper ? call('canvas.enable', { on: !!on, pid }) : false; },
+    async canvasList() { return helper ? call('canvas.list', {}) : null; },
+    async canvasCenter(now) { return helper ? call('canvas.center', { now: !!now }) : false; },
+    async canvasGo(dx, dy) { return helper ? call('canvas.go', { dx: Math.round(dx) || 0, dy: Math.round(dy) || 0 }) : false; },
     async taskbarPeek(show) { return helper ? call('taskbar.peek', { show: !!show }) : false; },
     async taskbarPins() { return helper ? arr(await call('taskbar.pins', {}, 20000)) : []; },
     async desktopAttach(r) { return helper ? call('desktop.attach', r) : false; },

@@ -696,6 +696,188 @@ namespace SurfNative {
     }
   }
 
+  // ---------- Infinite desktop ----------
+  // The mouse wheel over the empty desktop slides every normal window, as if the desktop were an endless
+  // canvas and the screen a window onto it (Shift + wheel: up and down). The offset is kept so "center"
+  // can always bring everything back. Maximized, minimized, tool and cloaked windows, and SurfBar's own
+  // windows, never move. A low-level mouse hook on its own thread; the hook only queues, a worker moves.
+  public class CanvasWin { public string t; public int x, y, w, h; }
+  public static class Canvas {
+    delegate IntPtr LLProc(int nCode, IntPtr wParam, IntPtr lParam);
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] struct PT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] struct MSLL { public PT pt; public int data; public uint flags; public uint time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr w; public IntPtr l; public uint time; public int x; public int y; }
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, LLProc fn, IntPtr hMod, uint tid);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetLong(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+    [DllImport("user32.dll")] static extern IntPtr BeginDeferWindowPos(int n);
+    [DllImport("user32.dll")] static extern IntPtr DeferWindowPos(IntPtr d, IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern bool EndDeferWindowPos(IntPtr d);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
+    static readonly LLProc proc = Hook;
+    static IntPtr hook = IntPtr.Zero;
+    static System.Threading.Thread thread, mover;
+    static volatile bool enabled;
+    static uint ownPid;
+    static int offX, offY;            // how far the canvas has slid from where it started
+    static int wantX, wantY;          // still to move (the worker eases toward 0)
+    static readonly object gate = new object();
+    static DateTime lastEmit = DateTime.MinValue;
+    static readonly Dictionary<long, int[]> moved = new Dictionary<long, int[]>(); // how far each window was slid
+    public static int Step = 240;     // pixels per wheel notch
+    public static bool Active { get { return hook != IntPtr.Zero; } }
+    public static int X { get { return offX; } }
+    public static int Y { get { return offY; } }
+
+    public static void Enable(bool on, long pid) {
+      enabled = on; ownPid = (uint)pid;
+      if (!on || thread != null) return;
+      thread = new System.Threading.Thread(delegate () {
+        hook = SetWindowsHookEx(14, proc, GetModuleHandle(null), 0);
+        MSG m;
+        while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
+      });
+      thread.IsBackground = true;
+      thread.Start();
+      mover = new System.Threading.Thread(Mover);
+      mover.IsBackground = true;
+      mover.Start();
+    }
+    // after a restart SurfBar tells us where the canvas was left, so "center" still works
+    public static void SetOffset(int x, int y) { lock (gate) { offX = x; offY = y; } }
+
+    static bool OverDesktop(PT p) {
+      IntPtr root = GetAncestor(WindowFromPoint(p), 2);
+      var c = new StringBuilder(32); GetClassName(root, c, 32);
+      string s = c.ToString();
+      return s == "Progman" || s == "WorkerW";
+    }
+    static IntPtr Hook(int n, IntPtr w, IntPtr l) {
+      if (n >= 0 && enabled) {
+        int msg = w.ToInt32();
+        if (msg == 0x020A || msg == 0x020E) {
+          var m = (MSLL)Marshal.PtrToStructure(l, typeof(MSLL));
+          if (OverDesktop(m.pt)) {
+            int notches = (short)(m.data >> 16);
+            bool shift = (GetKeyState(0x10) & 0x8000) != 0;
+            // wheel down / tilt right = look further right, so the windows slide left
+            int d = notches * Step / 120;
+            lock (gate) {
+              if (msg == 0x020E) wantX += -d; else if (shift) wantY += d; else wantX += d;
+            }
+            return new IntPtr(1);
+          }
+        }
+      }
+      return CallNextHookEx(hook, n, w, l);
+    }
+    static void Mover() {
+      while (true) {
+        int dx, dy;
+        lock (gate) {
+          dx = wantX == 0 ? 0 : (Math.Abs(wantX) < 6 ? wantX : (int)(wantX * 0.35));
+          dy = wantY == 0 ? 0 : (Math.Abs(wantY) < 6 ? wantY : (int)(wantY * 0.35));
+          wantX -= dx; wantY -= dy;
+        }
+        if (dx != 0 || dy != 0) {
+          try { Move(dx, dy); } catch { }
+          if ((DateTime.Now - lastEmit).TotalMilliseconds > 90 || (wantX == 0 && wantY == 0)) {
+            lastEmit = DateTime.Now;
+            try { Console.Out.WriteLine("{\"event\":\"canvas\",\"x\":" + offX + ",\"y\":" + offY + "}"); Console.Out.Flush(); } catch { }
+          }
+          System.Threading.Thread.Sleep(14);
+        } else System.Threading.Thread.Sleep(30);
+      }
+    }
+    static bool Movable(IntPtr h) {
+      if (!IsWindowVisible(h) || IsIconic(h)) return false;
+      if (GetWindow(h, 4) != IntPtr.Zero) return false;                 // owned popups follow their owner
+      int ex = GetLong(h, -20);
+      if ((ex & 0x80) != 0) return false;                                // tool windows
+      if (GetWindowTextLength(h) == 0) return false;
+      int cloaked; if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return false; // other virtual desktop / suspended
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      if (pid == ownPid) return false;
+      var c = new StringBuilder(64); GetClassName(h, c, 64);
+      string s = c.ToString();
+      if (s == "Progman" || s == "WorkerW" || s == "Shell_TrayWnd" || s == "Shell_SecondaryTrayWnd" || s == "Windows.UI.Core.CoreWindow" || s == "XamlExplorerHostIslandWindow") return false;
+      return true;
+    }
+    static List<IntPtr> Windows() {
+      var list = new List<IntPtr>();
+      EnumWindows(delegate (IntPtr h, IntPtr l) { if (Movable(h)) list.Add(h); return true; }, IntPtr.Zero);
+      return list;
+    }
+    // slide every movable window; the offset only counts what really moved the canvas
+    public static void Move(int dx, int dy) {
+      var list = Windows();
+      lock (gate) {
+        offX += dx; offY += dy;
+        foreach (var h in list) { int[] m; if (!moved.TryGetValue(h.ToInt64(), out m)) moved[h.ToInt64()] = m = new int[2]; m[0] += dx; m[1] += dy; }
+      }
+      if (list.Count == 0) return;
+      IntPtr d = BeginDeferWindowPos(list.Count);
+      foreach (var h in list) {
+        RECT r; if (!GetWindowRect(h, out r)) continue;
+        IntPtr nd = DeferWindowPos(d, h, IntPtr.Zero, r.l + dx, r.t + dy, 0, 0, 0x0001 | 0x0004 | 0x0010 | 0x0200); // nosize nozorder noactivate noownerzorder
+        if (nd == IntPtr.Zero) { // a window we may not move (elevated app): move the others one by one
+          foreach (var g in list) { RECT q; if (GetWindowRect(g, out q)) SetWindowPos(g, IntPtr.Zero, q.l + dx, q.t + dy, 0, 0, 0x0001 | 0x0004 | 0x0010 | 0x0200); }
+          return;
+        }
+        d = nd;
+      }
+      EndDeferWindowPos(d);
+    }
+    // glide every window back to where it was before it was slid (windows opened later stay put)
+    public static void Center() { new System.Threading.Thread(delegate () { Restore(8); }) { IsBackground = true }.Start(); }
+    static void Restore(int frames) {
+      Dictionary<long, int[]> left;
+      lock (gate) { wantX = 0; wantY = 0; left = new Dictionary<long, int[]>(moved); moved.Clear(); offX = 0; offY = 0; }
+      for (int f = frames; f >= 1; f--) {
+        foreach (var kv in left) {
+          int sx = kv.Value[0] / f, sy = kv.Value[1] / f;
+          if (sx == 0 && sy == 0) continue;
+          IntPtr h = new IntPtr(kv.Key); RECT r;
+          if (IsWindowVisible(h) && GetWindowRect(h, out r)) SetWindowPos(h, IntPtr.Zero, r.l - sx, r.t - sy, 0, 0, 0x0001 | 0x0004 | 0x0010 | 0x0200);
+          kv.Value[0] -= sx; kv.Value[1] -= sy;
+        }
+        if (frames > 1) System.Threading.Thread.Sleep(14);
+      }
+      try { Console.Out.WriteLine("{\"event\":\"canvas\",\"x\":0,\"y\":0}"); Console.Out.Flush(); } catch { }
+    }
+    // put a canvas point at the middle of the screen: (x, y) in screen pixels as the map shows them
+    public static void Go(int dx, int dy) { lock (gate) { wantX += dx; wantY += dy; } }
+    // instant, for quitting: no glide
+    public static void CenterNow() { Restore(1); }
+    public static List<CanvasWin> List() {
+      var o = new List<CanvasWin>();
+      foreach (var h in Windows()) {
+        RECT r; if (!GetWindowRect(h, out r)) continue;
+        var t = new StringBuilder(120); GetWindowText(h, t, 120);
+        o.Add(new CanvasWin { t = t.ToString(), x = r.l, y = r.t, w = r.r - r.l, h = r.b - r.t });
+      }
+      return o;
+    }
+  }
+
   // ---------- Windows key -> SurfBar ----------
   // Low-level keyboard hook on its own message-loop thread. A *lone* press of the Windows key
   // (no other key while it was held) is swallowed by injecting a dummy key before the key-up,
@@ -1256,6 +1438,10 @@ function Invoke-Cmd($cmd, $a) {
       return $true
     }
     'winkey' { [SurfNative.WinKey]::Enable([bool]$a.on, [bool]$a.numbers); Start-Sleep -Milliseconds 150; return [SurfNative.WinKey]::Active }
+    'canvas.enable' { if ($null -ne $a.x) { [SurfNative.Canvas]::SetOffset([int]$a.x, [int]$a.y) }; [SurfNative.Canvas]::Enable([bool]$a.on, [long]$a.pid); Start-Sleep -Milliseconds 150; return [SurfNative.Canvas]::Active }
+    'canvas.list' { return @{ x = [SurfNative.Canvas]::X; y = [SurfNative.Canvas]::Y; wins = @([SurfNative.Canvas]::List() | ForEach-Object { @{ t = $_.t; x = $_.x; y = $_.y; w = $_.w; h = $_.h } }) } }
+    'canvas.center' { if ($a.now) { [SurfNative.Canvas]::CenterNow() } else { [SurfNative.Canvas]::Center() }; return $true }
+    'canvas.go' { [SurfNative.Canvas]::Go([int]$a.dx, [int]$a.dy); return $true }
     'tray.start' { return [SurfNative.Tray]::Start() }
     'tray.stop' { [SurfNative.Tray]::Stop(); return $true }
     'tray.list' { return , @([SurfNative.Tray]::List() | ForEach-Object { @{ key = $_.key; tip = $_.tip; png = $_.png; pid = $_.pid; path = $_.path; changed = $_.changed } }) }

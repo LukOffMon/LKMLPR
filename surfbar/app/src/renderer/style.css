@@ -825,3 +825,14 @@ body.reduce-motion .hero .orb, body.reduce-motion .hero { animation: none; }
 .tabs button.sel::before { content: ""; position: absolute; left: -8px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--accent); }
 .tabs button:focus-visible:not(.sel) { background: transparent; }
 .palx i { border-color: rgba(255, 255, 255, .28); }
+
+/* ---------- 1.12: infinite desktop map ---------- */
+.panel.mapp { width: min(460px, calc(100vw - 24px)); }
+.mapp .cmap { display: block; width: 100%; height: 250px; border-radius: 14px; background: rgba(0, 0, 0, .28); border: 1px solid var(--line); }
+.mapp .mrow { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.mapp .mof { flex: 1; font-size: 12.5px; color: var(--muted, rgba(255, 255, 255, .7)); font-variant-numeric: tabular-nums; }
+.mapp .mctr:disabled { opacity: .45; pointer-events: none; }
+.toast.mchip { cursor: pointer; padding-right: 6px; }
+.toast.mchip .btn { margin-left: 4px; }
+.toast.mchip .btn .ic { width: 14px; height: 14px; }
+body:has(.panel.mapp) .toast.mchip { display: none; }

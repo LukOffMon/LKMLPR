@@ -1,5 +1,14 @@
 # SurfBar — cambios
 
+## 1.12.0
+**Escritorio infinito: tu escritorio ya no se acaba en el borde de la pantalla.**
+
+### Nuevo
+- **Muévete con la rueda.** La rueda del ratón sobre el escritorio vacío desliza tus ventanas a los lados, como si el escritorio siguiera más allá de la pantalla. Con Mayús, arriba y abajo. Las ventanas maximizadas también se mueven; las minimizadas y las de SurfBar se quedan quietas.
+- **Mapa del escritorio.** Muestra tu pantalla y dónde quedó cada ventana. Haz clic en una ventana para traerla al centro, o en **Centrar** para que cada ventana vuelva a donde estaba antes de moverte.
+- **Nunca te pierdes.** Mientras estés fuera del centro aparece el aviso «Estás fuera del centro», con su botón Centrar. Al cerrar SurfBar, todo vuelve solo a su lugar.
+- Lo encuentras en Ajustes → Fondo y color (ahí también se apaga), con el widget «Mapa del escritorio» o buscando «mapa» o «centrar».
+
 ## 1.11.0
 **El fondo animado por fin se ve en Windows 11 nuevo, y Ajustes a un clic.**
 

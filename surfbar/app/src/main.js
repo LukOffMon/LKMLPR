@@ -117,6 +117,12 @@ let taskbarTimer = null;
 function applyTaskbarSoon() { clearTimeout(taskbarTimer); taskbarTimer = setTimeout(applyTaskbar, 700); }
 
 // The Windows key opens SurfBar's search only while SurfBar replaces the Windows taskbar.
+// infinite desktop: on unless turned off; the offset is remembered so quitting can put windows back
+let canvasMoved = false;
+async function applyCanvas() {
+  if (!isWin) return;
+  try { await platform.canvas(store.settings.desktopCanvas !== false, process.pid); } catch (e) { console.error('canvas', e.message); }
+}
 async function applyWinKey() {
   if (!isWin) return;
   const s = store.settings;
@@ -224,6 +230,7 @@ function updateSettings(patch, opts = {}) {
   if ('launchAtLogin' in patch) applyLoginItem();
   if (patch.liquid === false && player) player.cmd('pause').catch(() => {});
   if ('winKey' in patch || 'winNumbers' in patch) applyWinKey();
+  if ('desktopCanvas' in patch) { applyCanvas(); if (patch.desktopCanvas === false && canvasMoved) platform.canvasCenter(false).catch(() => {}); }
   if ('widgets' in patch || 'trayHost' in patch) applyTrayHost();
   if ('shortcuts' in patch) registerExtraShortcuts();
   if ('wallpaper' in patch || ('accent' in patch && s.wallpaper.enabled)) applyWallpaper();
@@ -782,6 +789,9 @@ function ipc() {
   h('desk:canUndo', () => (store.data.organizeLog || []).length);
   // desktop icons view; the first time SurfBar changes it, the original is kept so "Volver a como estaba" works
   const { cleanView } = layout;
+  h('canvas:list', async () => { const r = await platform.canvasList(); const d = targetDisplay(); return r ? { x: r.x | 0, y: r.y | 0, wins: Array.isArray(r.wins) ? r.wins : r.wins ? [r.wins] : [], screen: d.bounds } : null; });
+  h('canvas:center', async () => platform.canvasCenter(false));
+  h('canvas:go', async (dx, dy) => platform.canvasGo(Number(dx) || 0, Number(dy) || 0));
   h('desk:view', async () => { const v = await platform.deskView(); return v ? { ...cleanView(v), saved: !!store.data.deskViewOrig } : null; });
   h('desk:setView', async (v) => {
     if (!store.data.deskViewOrig) { const cur = await platform.deskView(); if (cur) { store.data.deskViewOrig = cleanView(cur); store.saveData(true); } }
@@ -1384,13 +1394,14 @@ async function boot() {
     if (ev === 'winkey') onWinKey();
     else if (ev === 'winnum' && msg && msg.n >= 1 && msg.n <= 9) send('pinned:activate', msg.n - 1);
     else if (ev === 'tray') refreshTray();
-    else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); }
+    else if (ev === 'canvas' && msg) { canvasMoved = !!(msg.x || msg.y); send('canvas', { x: msg.x | 0, y: msg.y | 0 }); }
+    else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); applyCanvas(); }
   });
   win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
   win.webContents.once('did-finish-load', () => setTimeout(announceUpdate, 3000));
   setInterval(watchWallpaper, 20 * 1000); // picks up wallpaper changes (glass, colors, "Tu fondo")
   setTimeout(() => { wallSeen = wallpaperStamp(); applyWallColors(true); }, 2500);
-  platform.start().then(() => { applyTaskbar(); listApps(); applyWallpaper(); applyTrayHost(); }).catch((e) => { console.error('helper', e.message); listApps(); });
+  platform.start().then(() => { applyTaskbar(); listApps(); applyWallpaper(); applyTrayHost(); applyCanvas(); }).catch((e) => { console.error('helper', e.message); listApps(); });
   setInterval(tick, 1000);
   setInterval(mediaTick, 2000);
   setInterval(() => screenTick(10), 10000);
@@ -1422,6 +1433,8 @@ if (!restoreOnly && !selfTestOut && !app.requestSingleInstanceLock()) {
     try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
     try { if (store && store.settings.hideTaskbar) await Promise.race([restoreTaskbar(), new Promise((r) => setTimeout(r, 3000))]); } catch { /* ignore */ }
     try { if (trayOn) await Promise.race([platform.trayStop(), new Promise((r) => setTimeout(r, 2500))]); } catch { /* ignore */ }
+    // never leave windows slid off the screen
+    try { if (canvasMoved) await Promise.race([platform.canvasCenter(true), new Promise((r) => setTimeout(r, 2500))]); } catch { /* ignore */ }
     try { if (player) player.destroy(); } catch { /* ignore */ }
     if (store) store.flush();
     if (platform) platform.stop();
