@@ -23,7 +23,7 @@
     dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
     city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
     autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,
-    liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true }, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
+    liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
   };
   try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
   if (params.has('reset')) store.settings = { ...defaults };
@@ -114,7 +114,12 @@
   window.surf = {
     demo: true,
     async getState() { return { settings: clampS(store.settings), data, platform: { isWin: true, os: 'demo', version: '1.3.0', hotkey: 'Alt+Space', user: 'Invitado' }, tick: tickData(), media, liquid: liq.state() }; },
-    async setSettings(p) { store.settings = clampS({ ...store.settings, ...p }); save(); return store.settings; },
+    async setSettings(p) {
+      // demo of «Colores de tu fondo»: a pink wallpaper's palette
+      if (p.wallColors === true) p = { ...p, accent: '#e8789d', wallPalette: { accent: '#e8789d', surface: [24, 14, 18], panel: [32, 19, 24] } };
+      if (p.wallColors === false) p = { ...p, wallPalette: null };
+      store.settings = clampS({ ...store.settings, ...p }); save(); return store.settings;
+    },
     async resetSettings() { const keep = { pinned: store.settings.pinned, widgets: store.settings.widgets, recent: store.settings.recent }; store.settings = { ...defaults, ...keep }; save(); return store.settings; },
     async setData(k, v) { data[k] = v; return true; },
     liquid: liq.api, onLiquid: on('liquid'),

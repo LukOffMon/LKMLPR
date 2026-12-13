@@ -47,7 +47,9 @@ const DEFAULTS = Object.freeze({
   compact: false,
   accentFromWindows: false,
   shortcuts: true,
-  wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true },
+  wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' },
+  wallColors: false,
+  wallPalette: null,
   glass: true,
   gadgetsShown: true,
   gadgetLock: false,
@@ -75,7 +77,11 @@ function sanitize(s) {
   o.theme = ['dark', 'light', 'auto'].includes(o.theme) ? o.theme : 'dark';
   o.dockStyle = o.dockStyle === 'docked' ? 'docked' : 'floating';
   const wp = o.wallpaper && typeof o.wallpaper === 'object' ? o.wallpaper : {};
-  o.wallpaper = { enabled: !!wp.enabled, style: ['waves', 'aurora', 'particles', 'gradient'].includes(wp.style) ? wp.style : 'waves', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false };
+  o.wallpaper = { enabled: !!wp.enabled, style: ['photo', 'waves', 'aurora', 'particles', 'gradient'].includes(wp.style) ? wp.style : 'waves', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false, viz: !!wp.viz, vizStyle: ['bars', 'mirror', 'wave'].includes(wp.vizStyle) ? wp.vizStyle : 'bars' };
+  // colors taken from the Windows wallpaper: accent + tinted dock and panels
+  o.wallColors = !!o.wallColors;
+  const pal = o.wallPalette, trip = (c) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255);
+  o.wallPalette = pal && typeof pal === 'object' && /^#[0-9a-f]{6}$/i.test(pal.accent) && trip(pal.surface) && trip(pal.panel) ? { accent: pal.accent.toLowerCase(), surface: pal.surface.slice(), panel: pal.panel.slice() } : null;
   o.glass = o.glass !== false;
   o.gadgetsShown = o.gadgetsShown !== false;
   o.gadgetSnap = o.gadgetSnap !== false;

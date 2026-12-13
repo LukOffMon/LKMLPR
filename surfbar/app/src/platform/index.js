@@ -24,6 +24,8 @@ class WinHelper {
         ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helperPath()],
         { windowsHide: true, env: { ...process.env, SURFBAR_PID: String(process.pid) }, stdio: ['pipe', 'pipe', 'pipe'] });
       this.proc = proc;
+      // a helper that died mid-write must not take SurfBar down with it (EPIPE)
+      proc.stdin.on('error', () => {});
       let started = false;
       const timer = setTimeout(() => { if (!started) reject(new Error('helper timeout')); }, 30000);
       proc.stdout.setEncoding('utf8');
@@ -70,11 +72,41 @@ class WinHelper {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`helper timeout: ${cmd}`)); }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this.proc.stdin.write(JSON.stringify({ id, cmd, args }) + '\n');
+      const fail = (err) => { if (!this.pending.has(id)) return; this.pending.delete(id); clearTimeout(timer); reject(err); };
+      const proc = this.proc;
+      if (!proc || !proc.stdin.writable) { fail(new Error('helper exited')); return; }
+      try { proc.stdin.write(JSON.stringify({ id, cmd, args }) + '\n', (err) => { if (err) fail(new Error('helper exited')); }); } catch (e) { fail(new Error('helper exited')); }
     });
   }
 
   stop() { try { this.proc && this.proc.kill(); } catch { /* already gone */ } }
+}
+
+// The helper answers one command at a time. Slow scans (installed apps, Wi-Fi, devices…) and the flood of
+// icon requests at start-up get their own helper process, so a click on the dock never waits behind them.
+// Only stateless commands go to the side lanes; hooks, tray, taskbar and audio stay on the main helper.
+const LANES = {
+  slow: new Set(['apps', 'taskbar.pins', 'recycle.size', 'startup.list', 'procs.top', 'usb.list', 'usb.eject', 'devices.list', 'device.props', 'bt.list', 'gpu.list', 'printers.list', 'printer.default', 'wifi.list', 'dns.flush']),
+  icon: new Set(['icon']),
+};
+function laneOf(cmd) { for (const [k, set] of Object.entries(LANES)) if (set.has(cmd)) return k; return 'main'; }
+
+class HelperPool {
+  constructor() { this.main = new WinHelper(); this.side = {}; this.idle = {}; }
+  set onEvent(fn) { this.main.onEvent = fn; }
+  get onEvent() { return this.main.onEvent; }
+  get proc() { return this.main.proc; }
+  start() { return this.main.start(); }
+  call(cmd, args, timeoutMs) {
+    const lane = laneOf(cmd);
+    if (lane === 'main') return this.main.call(cmd, args, timeoutMs);
+    const h = this.side[lane] || (this.side[lane] = new WinHelper());
+    // a side helper that sits idle for 2 minutes is closed; the next request starts it again
+    clearTimeout(this.idle[lane]);
+    const done = () => { clearTimeout(this.idle[lane]); this.idle[lane] = setTimeout(() => { if (!h.pending.size) h.stop(); }, 120000); };
+    return h.call(cmd, args, timeoutMs).finally(done);
+  }
+  stop() { this.main.stop(); for (const h of Object.values(this.side)) h.stop(); for (const t of Object.values(this.idle)) clearTimeout(t); }
 }
 
 // PowerShell turns a one-item list into a bare object and an empty one into {} or null: always hand back an array.
@@ -106,7 +138,7 @@ function linuxApps() {
 }
 
 function createPlatform() {
-  const helper = isWin ? new WinHelper() : null;
+  const helper = isWin ? new HelperPool() : null;
   let fakeVolume = 62, fakeMuted = false;
   const call = (cmd, args, t) => helper.call(cmd, args, t);
   let lastNet = null;
@@ -196,4 +228,4 @@ function createPlatform() {
   };
 }
 
-module.exports = { createPlatform, isWin, arr };
+module.exports = { createPlatform, isWin, arr, laneOf, WinHelper, HelperPool };

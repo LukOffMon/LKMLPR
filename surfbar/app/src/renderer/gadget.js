@@ -60,6 +60,9 @@
     st.setProperty('--ts', String((S.textScale || 100) / 100));
     const dark = S.theme === 'auto' ? matchMedia('(prefers-color-scheme: dark)').matches : S.theme !== 'light';
     document.body.classList.toggle('theme-light', !dark);
+    // colors from the wallpaper: the card takes the dark tint of its main hue
+    const pal = dark && S.wallColors && S.wallPalette;
+    if (pal) st.setProperty('--surface', pal.surface.join(', ')); else st.removeProperty('--surface');
     document.body.classList.toggle('contrast', !!S.highContrast);
     document.body.classList.toggle('reduce-motion', !!S.reduceMotion);
     document.body.classList.toggle('locked', !!S.gadgetLock);
@@ -149,6 +152,38 @@
     mount(r) { r.innerHTML = `<div class="hd">${I('netdown')}<span>Red</span></div><div class="kv"><span>${I('netdown')}</span><b class="rx tab grow"></b><span>${I('netup')}</span><b class="tx tab grow"></b></div><div class="sp2 grow"></div>`; },
     update() { if (!T) return; $('.rx').textContent = fmtBytes(T.rx) + '/s'; $('.tx').textContent = fmtBytes(T.tx) + '/s'; $('.sp2').innerHTML = spark(T.history && T.history.rx, T.history && T.history.tx); },
   });
+
+  // Audio bars that dance with whatever plays on the PC (Liquid, Spotify, YouTube…)
+  GD.visualizer = () => {
+    let cv, g, unsub = null, quietSince = 0;
+    const paint = (bands) => {
+      const k = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
+      const W = Math.round(r.width * k), H = Math.round(r.height * k);
+      if (!W || !H) return;
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      g.clearRect(0, 0, W, H);
+      SurfViz.draw(g, bands, { x: 0, y: 0, w: W, h: H }, { color: S.accent, style: G.opts.style || 'bars', scale: k, barWidth: (C.GADGET_SCALE[G.size] || 1) * 7, gap: 3 });
+      // a hint when nothing has played for a while
+      const loud = bands.some((v) => v > 0.03);
+      if (loud) quietSince = 0; else if (!quietSince) quietSince = performance.now();
+      root.classList.toggle('quiet', !!quietSince && performance.now() - quietSince > 2500);
+    };
+    const run = (on) => { if (on && !unsub) unsub = SurfViz.subscribe(paint); if (!on && unsub) { unsub(); unsub = null; } };
+    return {
+      mount(r) {
+        r.innerHTML = `<canvas class="viz" aria-hidden="true"></canvas><div class="viz-hint muted">Pon música para verlo bailar</div>`;
+        cv = $('canvas', r); g = cv.getContext('2d');
+        run(!document.hidden);
+        document.addEventListener('visibilitychange', () => run(!document.hidden));
+      },
+      update() {},
+      menu: () => [...SurfViz.STYLES.map(([id, label]) => ({ id: 's:' + id, label, checked: (G.opts.style || 'bars') === id })), '-', { id: 'wall', label: 'Ponerlo también en el fondo del escritorio' }],
+      onMenu(id) {
+        if (id.startsWith('s:')) saveOpts({ style: id.slice(2) });
+        if (id === 'wall') api.sys.command && api.sys.command('wallViz');
+      },
+    };
+  };
 
   const PAPER = { amarillo: '#ffe27a', rosa: '#ffb3c8', verde: '#bdf0a8', azul: '#aedcff', lila: '#d8c4ff', blanco: '#f6f4ee' };
   GD.note = () => ({

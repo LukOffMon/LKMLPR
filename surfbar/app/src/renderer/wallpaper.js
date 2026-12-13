@@ -6,7 +6,7 @@
   const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
   function create(canvas, opts = {}) {
-    const g = canvas.getContext('2d', { alpha: false });
+    const g = canvas.getContext('2d', { alpha: false }); // opaque: the "lighter" blending of Aurora needs it
     let o = { style: 'waves', clock: false, speed: 1, accent: '#3d8bff', scale: 0.6, ...opts };
     let raf = 0, last = 0, t0 = performance.now(), paused = false, W = 0, H = 0, parts = [];
     const deep = [5, 8, 26];
@@ -85,7 +85,7 @@
     }
     function frame(now) {
       raf = 0;
-      if (paused) return;
+      if (paused || o.style === 'photo') return; // «Tu fondo» is a picture: nothing to animate here
       raf = requestAnimationFrame(frame);
       if (now - last < 1000 / 30) return; // 30 fps is plenty for a background
       last = now;
@@ -102,5 +102,5 @@
     raf = requestAnimationFrame(frame);
     return api;
   }
-  window.SurfWall = { create, STYLES: [['waves', 'Olas'], ['aurora', 'Aurora'], ['particles', 'Partículas'], ['gradient', 'Degradado']] };
+  window.SurfWall = { create, STYLES: [['photo', 'Tu fondo'], ['waves', 'Olas'], ['aurora', 'Aurora'], ['particles', 'Partículas'], ['gradient', 'Degradado']] };
 })();
