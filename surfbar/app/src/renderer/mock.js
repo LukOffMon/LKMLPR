@@ -19,7 +19,7 @@
   const store = { settings: null };
   const defaults = {
     accent: '#3d8bff', radius: 60, dockSize: 80, magnification: 1.8, opacity: 86, theme: 'dark', position: 'bottom', showSeconds: true, clock24: false,
-    widgets: ['search', 'toggles', 'volume', 'start', 'apps', 'clock', 'system', 'screentime', 'weather', 'media'],
+    widgets: ['search', 'toggles', 'volume', 'start', 'apps', 'clock', 'system', 'screentime', 'weather', 'media', 'settings'],
     dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
     city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
     autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,

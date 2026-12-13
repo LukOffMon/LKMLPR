@@ -61,6 +61,7 @@ const DEFAULTS = Object.freeze({
   winNumbers: true,
   liquid: true,
   trayMigrated: false,
+  settingsMigrated: false,
 });
 
 const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
@@ -90,7 +91,7 @@ function sanitize(s) {
   o.displayId = typeof o.displayId === 'number' && isFinite(o.displayId) ? o.displayId : 0;
   o.position = ['bottom', 'top', 'left', 'right'].includes(o.position) ? o.position : 'bottom';
   o.units = o.units === 'f' ? 'f' : 'c';
-  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast', 'trayMigrated']) o[k] = !!o[k];
+  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast', 'trayMigrated', 'settingsMigrated']) o[k] = !!o[k];
   o.trayHost = o.trayHost !== false;
   o.winNumbers = o.winNumbers !== false;
   o.liquid = o.liquid !== false;
@@ -105,6 +106,10 @@ function sanitize(s) {
     o.trayMigrated = true;
     if (!o.widgets.includes('tray')) { const i = o.widgets.indexOf('clock'); o.widgets.splice(i >= 0 ? i : o.widgets.length, 0, 'tray'); }
   }
+  // 1.11: a gear on the dock so Settings is one click away. Added once, at the end; removing it sticks.
+  if (!o.settingsMigrated) { o.settingsMigrated = true; if (!o.widgets.includes('settings')) o.widgets.push('settings'); }
+  // keys saved by a broken control (1.10's bar-style picker wrote one named "undefined")
+  for (const k of ['undefined', 'null']) Reflect.deleteProperty(o, k);
   o.dockToggles = Array.isArray(o.dockToggles) ? [...new Set(o.dockToggles.filter((w) => typeof w === 'string'))].slice(0, 8) : DEFAULTS.dockToggles.slice();
   o.pinned = Array.isArray(o.pinned) ? o.pinned.filter((p) => p && typeof p.name === 'string' && (p.lnk || p.appId || p.target)).slice(0, 40) : [];
   o.recent = Array.isArray(o.recent) ? o.recent.filter((r) => typeof r === 'string').slice(0, 8) : [];
