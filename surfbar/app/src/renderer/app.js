@@ -58,7 +58,7 @@
     const t = el('div', 'toast' + (opts.error ? ' err' : ''), `${I(opts.error ? 'x' : (opts.icon || 'check'))}<span>${esc(text)}</span>`);
     if (opts.onClick) { t.style.cursor = 'pointer'; t.onclick = () => { t.remove(); opts.onClick(); }; }
     toasts.append(t);
-    while (toasts.children.length > 3) toasts.firstChild.remove();
+    while (toasts.querySelectorAll('.toast:not(.mchip)').length > 3) toasts.querySelector('.toast:not(.mchip)').remove();
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, opts.ms || 2600);
   }
 
@@ -917,6 +917,7 @@
   const W_uptime = infoW('power', () => [fmtDur(T.uptime || 0), 'Encendida'], 60000);
   // one-click buttons
   const W_screenshot = btnW('camera', 'Captura de pantalla', () => api.sys.command('screenshot'));
+  const W_map = btnW('map', 'Mapa del escritorio', (e) => openPanel('map', e));
   const W_settings = btnW('gear', 'Ajustes de SurfBar', () => openPanel('settings', null, { tab: 'home' }));
   const W_showdesktop = btnW('desktop', 'Mostrar el escritorio', () => api.sys.command('showDesktop'));
   const W_lock = btnW('lock', 'Bloquear la PC', () => api.sys.command('lock'));
@@ -1721,9 +1722,9 @@
   const relTime = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'Ahora' : m < 60 ? `Hace ${m} min` : m < 1440 ? `Hace ${Math.round(m / 60)} h` : `Hace ${Math.round(m / 1440)} días`; };
 
   const WIDGET_IMPL = { search: W_search, toggles: W_toggles, volume: W_volume, start: W_start, apps: W_apps, clock: W_clock, system: W_system, screentime: W_screentime, weather: W_weather, media: W_media, pomodoro: W_pomodoro, network: W_network, battery: W_battery, date: W_date, worldclock: W_worldclock, disk: W_disk, notes: W_notes, calendar: W_calendar,
-    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, settings: W_settings, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, tray: W_tray, devices: W_devices, notifications: W_notifications, taskview: W_taskview, spacer: W_spacer, separator: W_separator };
+    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, settings: W_settings, map: W_map, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, tray: W_tray, devices: W_devices, notifications: W_notifications, taskview: W_taskview, spacer: W_spacer, separator: W_separator };
   const WIDGET_ICON = { search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
-    stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', settings: 'gear', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
+    stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', settings: 'gear', map: 'map', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
 
   const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons', zone: 'folder' };
 
@@ -1838,6 +1839,7 @@
       case 'stopwatch': stopwatch.start(); if (!S.widgets.includes('stopwatch')) setSettings({ widgets: [...S.widgets, 'stopwatch'] }); break;
       case 'water': addWater(1); break;
       case 'wallpaper': await setSettings({ wallpaper: { ...S.wallpaper, enabled: a.enabled !== false, ...(a.style ? { style: a.style } : {}) } }); break;
+      case 'canvascenter': await api.canvas.center(); toast('Ventanas de vuelta al centro', { icon: 'target' }); break;
       case 'deskundo': { const n = await api.desk.undo(); toast(n ? `${n} archivos regresaron a su lugar` : 'No hay nada que deshacer', { icon: 'undo' }); break; }
       case 'powerplan': { const ok = await api.care.setPlan(a.plan); if (!ok) { toast('Ese plan de energía no está disponible en este equipo', { error: true }); return false; } break; }
       case 'brightness': {
@@ -2469,6 +2471,9 @@
           row('Visualizador de audio', 'Barras abajo de la pantalla que bailan con lo que suena', `<button class="sw2 lviz${w.viz ? ' on' : ''}"></button>`, 'viz') +
           row('Estilo de las barras', '', `<div class="segctl lvs">${SurfViz.STYLES.map(([k, l]) => `<button data-v="${k}" class="${w.vizStyle === k ? 'sel' : ''}">${l}</button>`).join('')}</div>`) +
           row('Reloj grande en el escritorio', '', `<button class="sw2 lclk${w.clock ? ' on' : ''}"></button>`) +
+          `<div class="sect">Escritorio infinito</div>` +
+          row('Moverte con la rueda', 'La rueda del ratón sobre el escritorio desliza tus ventanas a los lados; con Mayús, arriba y abajo', sw('desktopCanvas', S.desktopCanvas !== false)) +
+          row('Mapa del escritorio', 'Mira dónde quedó cada ventana y vuelve al centro', `<button class="btn sm lmap">${I('map')}Abrir</button>`) +
           row('Gadget «Visualizador»', 'Las mismas barras en una tarjeta que puedes mover', `<button class="btn sm lgad">${I('plus')}Agregar</button>`) +
           row('Más opciones del escritorio', 'Velocidad, batería, iconos y orden', `<button class="btn sm ldesk">${I('desktop')}Abrir</button>`);
         wireWallCards(pane, previews, draw);
@@ -2479,6 +2484,7 @@
         $$('.lvs button', pane).forEach((b) => { b.onclick = () => wp({ vizStyle: b.dataset.v }); });
         $('.lgad', pane).onclick = async () => { await api.gadgets.add('visualizer'); toast('Gadget «Visualizador» en tu escritorio', { icon: 'wave' }); };
         $('.ldesk', pane).onclick = () => openPanel('desktop', null, { force: true });
+        $('.lmap', pane).onclick = () => openPanel('map', null, { force: true });
       } else if (tab === 'appearance') {
         pane.innerHTML =
           row('Color de acento', 'O dilo: «ponlo rosa» · <a href="#" class="wacc">usar el de Windows</a>', `<div class="swatches">${ACCENTS.map((c) => `<button data-c="${c}" class="${c === S.accent ? 'sel' : ''}" style="background:${c};color:${c}"></button>`).join('')}<input type="color" value="${S.accent}" title="Otro color"></div>`, 'accent') +
@@ -2710,7 +2716,87 @@
     return { el: e, cleanup: () => { if (S.firstRun) setSettings({ firstRun: false }); } };
   }
 
-  const PANELS = { search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
+  // ------------------------------------------------------------------ infinite desktop: map + "off center" chip
+  // The wheel over the empty desktop slides the windows (the helper does it). The map shows the screen and
+  // every window around it; click one to bring it to the middle, or Centrar to put everything back.
+  function drawCanvasMap(cv, d, hover) {
+    const g = cv.getContext('2d'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const s = d.screen, scr = { x: s.x, y: s.y, w: s.width, h: s.height }, all = [scr, ...d.wins];
+    let x0 = Math.min(...all.map((r) => r.x)), y0 = Math.min(...all.map((r) => r.y)), x1 = Math.max(...all.map((r) => r.x + r.w)), y1 = Math.max(...all.map((r) => r.y + r.h));
+    const pad = Math.max(x1 - x0, y1 - y0) * 0.05; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+    const k = Math.min(W / (x1 - x0), H / (y1 - y0)), ox = (W - (x1 - x0) * k) / 2 - x0 * k, oy = (H - (y1 - y0) * k) / 2 - y0 * k;
+    const T = (r) => ({ x: ox + r.x * k, y: oy + r.y * k, w: Math.max(3, r.w * k), h: Math.max(3, r.h * k) });
+    const acc = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#3d8bff';
+    const box = (r, fill, stroke, lw) => { g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, Math.min(6, r.w / 4, r.h / 4)); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw || 1; g.stroke(); } };
+    const sr = T(scr);
+    box(sr, 'rgba(255,255,255,.06)', acc, 2);
+    const hits = [];
+    d.wins.forEach((w, i) => {
+      const r = T(w);
+      box(r, i === hover ? acc : 'rgba(255,255,255,.18)', 'rgba(255,255,255,.35)', 1);
+      if (r.w > 46 && r.h > 16) {
+        g.save(); g.beginPath(); g.rect(r.x + 4, r.y, r.w - 8, r.h); g.clip();
+        g.fillStyle = i === hover ? '#fff' : 'rgba(255,255,255,.85)'; g.font = '600 11px Segoe UI, sans-serif'; g.textBaseline = 'top';
+        g.fillText(w.t, r.x + 5, r.y + 4); g.restore();
+      }
+      hits.push(r);
+    });
+    g.fillStyle = acc; g.font = '700 10px Segoe UI, sans-serif'; g.textBaseline = 'bottom'; g.fillText('TU PANTALLA', sr.x + 6, sr.y + sr.h - 4);
+    return hits;
+  }
+  function MapPanel() {
+    const e = el('section', 'mapp', head('Mapa del escritorio', 'Rueda sobre el escritorio para moverte · Mayús + rueda: arriba y abajo') +
+      `<div class="pbody"><canvas class="cmap" aria-label="Mapa de tus ventanas"></canvas><div class="mrow"><span class="mof"></span><button class="btn sm mctr">${I('target')}Centrar</button></div></div>`);
+    wireClose(e);
+    const cv = $('.cmap', e);
+    let data = null, hits = [], hover = -1, alive = true;
+    const draw = () => {
+      if (!data) return;
+      hits = drawCanvasMap(cv, data, hover);
+      const off = Math.round(Math.hypot(data.x, data.y));
+      $('.mof', e).textContent = off ? `Te moviste ${off.toLocaleString('es-MX')} px del centro` : (data.wins.length ? 'Todo está en su lugar' : 'No hay ventanas abiertas');
+      $('.mctr', e).disabled = !off;
+    };
+    const load = async () => {
+      if (!alive) return;
+      const d = await api.canvas.list().catch(() => null);
+      if (!d) { $('.mof', e).textContent = P.isWin ? 'El mapa necesita el ayudante de Windows' : 'Solo en Windows'; return; }
+      data = d; draw();
+    };
+    load();
+    const t = setInterval(load, 700);
+    cv.onmousemove = (ev) => {
+      const b = cv.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
+      let h = -1; for (let i = hits.length - 1; i >= 0; i--) { const r = hits[i]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { h = i; break; } }
+      if (h !== hover) { hover = h; cv.style.cursor = h >= 0 ? 'pointer' : ''; draw(); }
+    };
+    cv.onmouseleave = () => { if (hover !== -1) { hover = -1; draw(); } };
+    cv.onclick = async () => {
+      if (hover < 0 || !data) return;
+      const w = data.wins[hover], s = data.screen;
+      await api.canvas.go(s.x + s.width / 2 - (w.x + w.w / 2), s.y + s.height / 2 - (w.y + w.h / 2));
+      setTimeout(load, 350);
+    };
+    $('.mctr', e).onclick = async () => { await api.canvas.center(); setTimeout(load, 350); };
+    return { el: e, cleanup: () => { alive = false; clearInterval(t); } };
+  }
+  let mchip = null;
+  function onCanvasMove(m) {
+    const off = m && (m.x || m.y);
+    if (!off || !S.desktopCanvas) {
+      if (mchip) { const c = mchip; mchip = null; c.classList.add('out'); setTimeout(() => c.remove(), 300); }
+      return;
+    }
+    if (mchip) return;
+    mchip = el('div', 'toast mchip', `${I('map')}<span>Estás fuera del centro</span><button class="btn sm">${I('target')}Centrar</button>`);
+    mchip.title = 'Abre el mapa del escritorio';
+    mchip.onclick = (ev) => { if (ev.target.closest('button')) api.canvas.center(); else openPanel('map', null, { force: true }); };
+    toasts.append(mchip);
+  }
+  if (api.onCanvas) api.onCanvas(onCanvasMove);
+
+  const PANELS = { map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));

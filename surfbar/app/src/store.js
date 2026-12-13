@@ -62,6 +62,7 @@ const DEFAULTS = Object.freeze({
   liquid: true,
   trayMigrated: false,
   settingsMigrated: false,
+  desktopCanvas: true,
 });
 
 const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
@@ -93,6 +94,7 @@ function sanitize(s) {
   o.units = o.units === 'f' ? 'f' : 'c';
   for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast', 'trayMigrated', 'settingsMigrated']) o[k] = !!o[k];
   o.trayHost = o.trayHost !== false;
+  o.desktopCanvas = o.desktopCanvas !== false;
   o.winNumbers = o.winNumbers !== false;
   o.liquid = o.liquid !== false;
   o.countdown = o.countdown && typeof o.countdown.title === 'string' ? { title: o.countdown.title.slice(0, 40), date: /^\d{4}-\d{2}-\d{2}$/.test(o.countdown.date) ? o.countdown.date : '' } : { ...DEFAULTS.countdown };
