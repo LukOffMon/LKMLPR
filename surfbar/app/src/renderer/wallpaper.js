@@ -7,7 +7,9 @@
 
   function create(canvas, opts = {}) {
     const g = canvas.getContext('2d', { alpha: false }); // opaque: the "lighter" blending of Aurora needs it
-    let o = { style: 'waves', clock: false, speed: 1, accent: '#3d8bff', scale: 0.6, ...opts };
+    let o = { style: 'waves', clock: false, speed: 1, accent: '#3d8bff', scale: 0.6, panX: 0, panY: 0, ...opts };
+    const wrap = (v, m) => ((v % m) + m) % m;
+    const px = () => (o.panX || 0) * o.scale, py = () => (o.panY || 0) * o.scale;
     let raf = 0, last = 0, t0 = performance.now(), paused = false, W = 0, H = 0, parts = [];
     const deep = [5, 8, 26];
 
@@ -26,11 +28,12 @@
       const bg = g.createLinearGradient(0, 0, 0, H);
       bg.addColorStop(0, rgba(mix(deep, acc, 0.18), 1)); bg.addColorStop(1, rgba(deep, 1));
       g.fillStyle = bg; g.fillRect(0, 0, W, H);
+      const sx = px(), sy = py() * 0.25;
       for (let i = 0; i < 7; i++) {
         const c = mix(acc, [255, 255, 255], i / 14);
         const y0 = H * (0.42 + i * 0.075), amp = H * (0.05 + i * 0.012), len = W / (1.3 + i * 0.22);
         g.beginPath(); g.moveTo(0, H);
-        for (let x = 0; x <= W + 8; x += 8) g.lineTo(x, y0 + Math.sin(x / len * Math.PI * 2 + t * (0.25 + i * 0.07) + i) * amp + Math.sin(x / (len * 0.45) - t * 0.4 + i * 2) * amp * 0.25);
+        for (let x = 0; x <= W + 8; x += 8) { const u = x - sx * (0.6 + i * 0.12); g.lineTo(x, sy + y0 + Math.sin(u / len * Math.PI * 2 + t * (0.25 + i * 0.07) + i) * amp + Math.sin(u / (len * 0.45) - t * 0.4 + i * 2) * amp * 0.25); }
         g.lineTo(W, H); g.closePath();
         g.fillStyle = rgba(c, 0.07 + i * 0.025); g.fill();
       }
@@ -41,7 +44,7 @@
       g.globalCompositeOperation = 'lighter';
       const blobs = [[acc, 0.35], [mix(acc, [123, 92, 255], 0.7), 0.3], [mix(acc, [34, 211, 238], 0.7), 0.25], [mix(acc, [255, 61, 127], 0.6), 0.2]];
       blobs.forEach(([c, a], i) => {
-        const x = W * (0.5 + 0.38 * Math.sin(t * 0.11 * (i + 1) + i * 1.7)), y = H * (0.45 + 0.3 * Math.cos(t * 0.09 * (i + 1.3) + i));
+        const x = W * (0.5 + 0.38 * Math.sin(t * 0.11 * (i + 1) + i * 1.7 - px() / W * 2)), y = H * (0.45 + 0.3 * Math.cos(t * 0.09 * (i + 1.3) + i - py() / H * 2));
         const r = Math.max(W, H) * (0.45 + 0.1 * Math.sin(t * 0.2 + i));
         const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, rgba(c, a)); gr.addColorStop(1, rgba(c, 0));
         g.fillStyle = gr; g.fillRect(0, 0, W, H);
@@ -56,18 +59,20 @@
       const link = Math.min(W, H) * 0.14;
       for (const p of parts) { p.x += p.vx * o.speed; p.y += p.vy * o.speed; if (p.x < 0 || p.x > W) p.vx *= -1; if (p.y < 0 || p.y > H) p.vy *= -1; }
       g.lineWidth = 1;
-      for (let i = 0; i < parts.length; i++) {
-        for (let j = i + 1; j < parts.length; j++) {
-          const a = parts[i], b = parts[j], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+      const ox = px(), oy = py(), q = parts.map((p) => ({ x: wrap(p.x + ox, W), y: wrap(p.y + oy, H), r: p.r }));
+      for (let i = 0; i < q.length; i++) {
+        for (let j = i + 1; j < q.length; j++) {
+          const a = q[i], b = q[j], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
           if (d < link) { g.strokeStyle = rgba(acc, (1 - d / link) * 0.35); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
         }
       }
-      for (const p of parts) { g.fillStyle = rgba(mix(acc, [255, 255, 255], 0.5), 0.85); g.beginPath(); g.arc(p.x, p.y, p.r, 0, Math.PI * 2); g.fill(); }
+      for (const p of q) { g.fillStyle = rgba(mix(acc, [255, 255, 255], 0.5), 0.85); g.beginPath(); g.arc(p.x, p.y, p.r, 0, Math.PI * 2); g.fill(); }
     }
     function drawGradient(t) {
       const acc = hexRgb(o.accent);
       const a = mix(acc, [123, 92, 255], 0.5 + 0.5 * Math.sin(t * 0.15)), b = mix(deep, acc, 0.3 + 0.2 * Math.cos(t * 0.12));
-      const gr = g.createLinearGradient(W * (0.5 + 0.5 * Math.cos(t * 0.05)), 0, W * (0.5 - 0.5 * Math.cos(t * 0.05)), H);
+      const k = t * 0.05 - px() / W;
+      const gr = g.createLinearGradient(W * (0.5 + 0.5 * Math.cos(k)), 0, W * (0.5 - 0.5 * Math.cos(k)), H);
       gr.addColorStop(0, rgba(a, 1)); gr.addColorStop(1, rgba(b, 1));
       g.fillStyle = gr; g.fillRect(0, 0, W, H);
     }

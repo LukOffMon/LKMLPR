@@ -517,6 +517,19 @@
 
   // ---------- audio visualizer ----------
   // Bytes of an AnalyserNode (0..255 per FFT bin) -> n bands from lo to hi Hz on a log scale, each 0..1.
+  // Store apps: an app id like "Claude_pzs8sxrjxfjjc!Claude" -> { name: "claude", publisher: "pzs8sxrjxfjjc" }
+  function storePackage(appId) {
+    const m = /^([^!\\/]+)_([a-z0-9]{13})!/i.exec(appId || '');
+    return m ? { name: m[1].toLowerCase(), publisher: m[2].toLowerCase() } : null;
+  }
+  // is this exe path inside that package (WindowsApps\<name>_<version>_<arch>__<publisher>\...)?
+  function inStorePackage(path, pkg) {
+    const p = String(path || '').toLowerCase().replace(/\//g, '\\');
+    const i = p.indexOf('\\windowsapps\\' + pkg.name + '_');
+    if (i < 0) return false;
+    const dir = p.slice(i + 13).split('\\')[0];
+    return dir.endsWith('__' + pkg.publisher);
+  }
   function vizBands(bytes, sampleRate, fftSize, n, lo = 50, hi = 12000) {
     const out = new Array(n).fill(0);
     if (!bytes || !bytes.length || !n) return out;
@@ -1247,6 +1260,6 @@
   return {
     norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    pickPlayer, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
+    pickPlayer, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });

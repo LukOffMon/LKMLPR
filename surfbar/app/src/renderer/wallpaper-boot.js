@@ -46,9 +46,19 @@
   }
   apply({});
 
+  // infinite desktop: the scene slides with the windows (your picture repeats, so it never runs out)
+  function pan(m) {
+    const x = (m && m.x) | 0, y = (m && m.y) | 0;
+    w.set({ panX: x, panY: y });
+    photo.style.backgroundRepeat = x || y ? 'repeat' : '';
+    photo.style.backgroundPosition = x || y ? `calc(50% + ${x}px) calc(50% + ${y}px)` : '';
+  }
+  window.SurfWallPan = pan;
+
   if (window.wall) {
     window.wall.onSettings((s) => apply(s));
     window.wall.onPause((p) => { paused = !!p; w.pause(p); applyViz(); });
+    if (window.wall.onPan) window.wall.onPan(pan);
     if (window.wall.onImage) window.wall.onImage((b64) => { photo.style.backgroundImage = b64 ? `url("data:image/jpeg;base64,${b64}")` : ''; });
   } else if (q.get('photo')) photo.style.backgroundImage = `url("${q.get('photo')}")`;
 })();

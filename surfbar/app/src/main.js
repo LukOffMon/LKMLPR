@@ -1394,7 +1394,12 @@ async function boot() {
     if (ev === 'winkey') onWinKey();
     else if (ev === 'winnum' && msg && msg.n >= 1 && msg.n <= 9) send('pinned:activate', msg.n - 1);
     else if (ev === 'tray') refreshTray();
-    else if (ev === 'canvas' && msg) { canvasMoved = !!(msg.x || msg.y); send('canvas', { x: msg.x | 0, y: msg.y | 0 }); }
+    else if (ev === 'canvas' && msg) {
+      canvasMoved = !!(msg.x || msg.y);
+      const m = { x: msg.x | 0, y: msg.y | 0 };
+      send('canvas', m);
+      if (wallWin && !wallWin.isDestroyed()) wallWin.webContents.send('wall:pan', m);
+    }
     else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); applyCanvas(); }
   });
   win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
