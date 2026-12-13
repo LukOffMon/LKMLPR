@@ -55,7 +55,10 @@
 
   // ------------------------------------------------------------------ toasts
   function toast(text, opts = {}) {
+    // the same notice twice in a row (two windows reported it) shows once
+    for (const old of toasts.querySelectorAll('.toast:not(.mchip):not(.out)')) if (old.dataset.text === String(text)) return;
     const t = el('div', 'toast' + (opts.error ? ' err' : ''), `${I(opts.error ? 'x' : (opts.icon || 'check'))}<span>${esc(text)}</span>`);
+    t.dataset.text = String(text);
     if (opts.onClick) { t.style.cursor = 'pointer'; t.onclick = () => { t.remove(); opts.onClick(); }; }
     toasts.append(t);
     while (toasts.querySelectorAll('.toast:not(.mchip)').length > 3) toasts.querySelector('.toast:not(.mchip)').remove();
@@ -341,11 +344,14 @@
   function windowsFor(a) {
     const exe = exeOf(a);
     const tgt = (a.target || '').toLowerCase();
+    const pkg = C.storePackage(a.appId);
     return (T.windows || []).filter((w) => {
       const p = (w.path || '').toLowerCase();
       if (!p) return false;
       if (tgt && p === tgt) return true;
       if (exe && p.endsWith('\\' + exe)) return true;
+      // Store apps (Claude, Spotify…): pinned by their app id, they run from WindowsApps\<name>_<version>__<publisher>\
+      if (pkg && C.inStorePackage(p, pkg)) return true;
       if (/applicationframehost\.exe$/.test(p) && a.name && (w.title || '').toLowerCase().includes(a.name.toLowerCase())) return true;
       return false;
     });
@@ -2781,18 +2787,21 @@
     $('.mctr', e).onclick = async () => { await api.canvas.center(); setTimeout(load, 350); };
     return { el: e, cleanup: () => { alive = false; clearInterval(t); } };
   }
-  let mchip = null;
+  let mchip = null, mchipTimer = 0;
+  function hideChip() { clearTimeout(mchipTimer); if (mchip) { const c = mchip; mchip = null; c.classList.add('out'); setTimeout(() => c.remove(), 300); } }
   function onCanvasMove(m) {
     const off = m && (m.x || m.y);
-    if (!off || !S.desktopCanvas) {
-      if (mchip) { const c = mchip; mchip = null; c.classList.add('out'); setTimeout(() => c.remove(), 300); }
-      return;
+    if (segs.map) segs.map.el.classList.toggle('moved', !!off);
+    if (!off || S.desktopCanvas === false) { hideChip(); return; }
+    if (!mchip) {
+      mchip = el('div', 'toast mchip', `${I('map')}<span></span><button class="btn sm">${I('target')}Centrar</button>`);
+      mchip.title = 'Abre el mapa del escritorio';
+      mchip.onclick = (ev) => { hideChip(); if (ev.target.closest('button')) api.canvas.center(); else openPanel('map', null, { force: true }); };
+      toasts.append(mchip);
     }
-    if (mchip) return;
-    mchip = el('div', 'toast mchip', `${I('map')}<span>Estás fuera del centro</span><button class="btn sm">${I('target')}Centrar</button>`);
-    mchip.title = 'Abre el mapa del escritorio';
-    mchip.onclick = (ev) => { if (ev.target.closest('button')) api.canvas.center(); else openPanel('map', null, { force: true }); };
-    toasts.append(mchip);
+    $('span', mchip).textContent = `${Math.round(Math.hypot(m.x, m.y)).toLocaleString('es-MX')} px del centro`;
+    clearTimeout(mchipTimer);
+    mchipTimer = setTimeout(hideChip, 4000);
   }
   if (api.onCanvas) api.onCanvas(onCanvasMove);
 

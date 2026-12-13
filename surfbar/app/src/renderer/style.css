@@ -836,3 +836,8 @@ body.reduce-motion .hero .orb, body.reduce-motion .hero { animation: none; }
 .toast.mchip .btn { margin-left: 4px; }
 .toast.mchip .btn .ic { width: 14px; height: 14px; }
 body:has(.panel.mapp) .toast.mchip { display: none; }
+.seg.map.moved::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px rgba(var(--panel), 1); }
+.seg.map { position: relative; }
+/* with a panel open, notices step aside instead of covering it (bar on top or on a side) */
+body.pos-top:has(.panel) #toasts, body.vert:has(.panel) #toasts { left: auto; right: 24px; transform: none; align-items: flex-end; }
+body.vert:has(.panel) #toasts { bottom: 24px; }

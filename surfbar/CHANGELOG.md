@@ -1,5 +1,13 @@
 # SurfBar — cambios
 
+## 1.12.1
+**Arreglos del escritorio infinito y de la barra.**
+
+- **El fondo se mueve contigo.** Al girar la rueda sobre el escritorio, el fondo animado (o tu foto) se desliza junto con las ventanas, así se nota que te moviste.
+- **El aviso de centrar ya no estorba.** Sale unos segundos mientras te mueves y se va solo. El botón del mapa queda marcado con un punto mientras estás fuera del centro.
+- **Una app abierta ya no sale dos veces.** Las apps de la Tienda (Claude, Spotify…) se juntan con su icono anclado en vez de aparecer aparte.
+- **Barra arriba o a los lados:** los avisos ya no se repiten ni tapan el panel abierto.
+
 ## 1.12.0
 **Escritorio infinito: tu escritorio ya no se acaba en el borde de la pantalla.**
 
