@@ -1,0 +1,21 @@
+{
+  "nombre": "Cantina de ejemplo",
+  "ejemplo": true,
+  "whatsapp": "",
+  "whatsappReservas": "",
+  "moneda": "MXN",
+  "mesas": 8,
+  "pagos": ["efectivo", "tarjeta", "transferencia"],
+  "carta": [
+    { "categoria": "Para picar", "platillos": [
+      { "id": "guac", "nombre": "Guacamole con totopos", "desc": "Para 2 a 3 personas.", "precio": 120 },
+      { "id": "tacos", "nombre": "Tacos al pastor (3)", "desc": "Con piña, cebolla y cilantro.", "precio": 75 },
+      { "id": "queso", "nombre": "Queso fundido", "desc": "Con chorizo y tortillas de harina.", "precio": 110, "agotado": true }
+    ]},
+    { "categoria": "Bebidas", "platillos": [
+      { "id": "cerveza", "nombre": "Cerveza nacional", "desc": "Botella de 355 ml.", "precio": 45 },
+      { "id": "michelada", "nombre": "Michelada", "desc": "Clamato, limón y chile.", "precio": 70 },
+      { "id": "refresco", "nombre": "Refresco", "desc": "355 ml.", "precio": 35 }
+    ]}
+  ]
+}

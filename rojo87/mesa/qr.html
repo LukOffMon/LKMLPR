@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rojo 87 · Tarjetas de mesa</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{--rojo:#E10600;--ink:#0B0B0B;--hueso:#EFE9DF}
+*{box-sizing:border-box}
+body{margin:0;background:#ddd;font:400 1rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
+.barra{max-width:820px;margin:16px auto;padding:0 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.barra p{margin:0;font-size:.9rem;max-width:56ch}
+.barra button{min-height:44px;padding:0 18px;border-radius:999px;border:0;background:var(--ink);color:#fff;font-weight:700;cursor:pointer}
+.hoja{width:216mm;min-height:279mm;margin:0 auto 16px;background:#fff;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:131mm;gap:6mm;padding:8mm}
+.t{border:1px dashed #bbb;border-radius:4mm;background:var(--ink);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:7mm 6mm;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.t-m{font-weight:900;font-size:4mm;letter-spacing:.16em;text-transform:uppercase;color:#FF2A1A;margin:0}
+.t-n{font-weight:900;font-size:15mm;line-height:1;margin:2mm 0 0}
+.t-l{font-size:3.6mm;color:#D9D1C3;margin:1mm 0 0}
+.t-qr{background:#fff;border-radius:3mm;padding:2.5mm;width:50mm;height:50mm}
+.t-qr svg{width:100%;height:100%;display:block}
+.t-p{font-size:3.5mm;margin:0;line-height:1.35}
+.t-p b{color:#FF2A1A}
+@media print{@page{size:letter;margin:0}body{background:#fff}.barra{display:none}.hoja{margin:0;page-break-after:always}}
+</style>
+</head>
+<body>
+<div class="barra"><p id="info">Tarjetas de mesa de 10 × 13 cm, cuatro por hoja carta. Imprime al 100 % y escanea una antes de enmicar.</p><button type="button" onclick="window.print()">Imprimir</button></div>
+<div id="hojas"></div>
+<script src="vendor/qrcode-generator.js"></script>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var slug = (q.get("r") || "demo").replace(/[^a-z0-9-]/gi, "").toLowerCase() || "demo";
+  var base = "https://lukoffmon.github.io/LKMLPR/rojo87/mesa/?r=" + slug + "&m=";
+  function svg(url) {
+    var qr = qrcode(0, "M"); qr.addData(url); qr.make();
+    var n = qr.getModuleCount(), z = 2, t = n + 2 * z, d = "";
+    for (var f = 0; f < n; f++) for (var c = 0; c < n; c++) if (qr.isDark(f, c)) d += "M" + (c + z) + " " + (f + z) + "h1v1h-1z";
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + t + " " + t + '" shape-rendering="crispEdges" role="img" aria-label="QR"><path d="' + d + '"/></svg>';
+  }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  fetch("locales/" + slug + ".json").then(function (r) { return r.json(); }).then(function (L) {
+    var total = Math.min(200, parseInt(q.get("n"), 10) || L.mesas || 4), html = "", hoja = "";
+    for (var i = 1; i <= total; i++) {
+      hoja += '<div class="t"><div><p class="t-m">Rojo 87</p><p class="t-n">Mesa ' + i + '</p><p class="t-l">' + esc(L.nombre) + '</p></div><div class="t-qr">' + svg(base + i) + '</div><p class="t-p">Escanea para ver la carta y pedir.<br><b>●</b> Toca <b>Llamar</b>, <b>La cuenta</b> u <b>Otra ronda</b>.</p></div>';
+      if (i % 4 === 0 || i === total) { html += '<div class="hoja">' + hoja + "</div>"; hoja = ""; }
+    }
+    document.getElementById("hojas").innerHTML = html;
+    document.getElementById("info").textContent += " " + total + " mesas · QR: " + base + "N";
+  }).catch(function () { document.getElementById("info").textContent = "No encontramos el local «" + slug + "»."; });
+})();
+</script>
+</body>
+</html>

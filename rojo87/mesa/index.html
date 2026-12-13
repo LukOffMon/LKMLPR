@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rojo 87 · Mesa</title>
+<meta name="description" content="Carta, pedido y Luz Roja de tu mesa. Los avisos llegan al WhatsApp del restaurante.">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0B0B0B">
+<link rel="stylesheet" href="mesa.css">
+<script src="mesa.js" defer></script>
+</head>
+<body>
+<header class="m-cab">
+  <div>
+    <p class="m-marca">Rojo 87</p>
+    <h1 id="local">Cargando…</h1>
+  </div>
+  <div class="m-cab-der">
+    <p class="m-mesa" id="mesa"></p>
+    <button type="button" class="m-idioma" id="idioma" aria-label="English">EN</button>
+  </div>
+</header>
+<p class="m-ejemplo" id="ejemplo" hidden></p>
+
+<main id="principal">
+  <section id="vista-carta" aria-labelledby="t-carta">
+    <h2 id="t-carta" class="m-oculto" data-t="carta">Carta</h2>
+    <nav class="m-cats" id="cats" aria-label="Categorías"></nav>
+    <div id="carta"></div>
+  </section>
+
+  <section id="vista-reserva" class="m-reserva" aria-labelledby="t-reserva" hidden>
+    <h2 id="t-reserva" data-t="reservaT">Reserva tu mesa</h2>
+    <form id="f-reserva" onsubmit="return false">
+      <label><span data-t="nombre">Nombre</span><input name="nombre" autocomplete="name" required></label>
+      <label><span data-t="personas">Personas</span><input name="personas" type="number" min="1" max="40" value="2" required></label>
+      <label><span data-t="fecha">Fecha</span><input name="fecha" type="date" required></label>
+      <label><span data-t="hora">Hora</span><input name="hora" type="time" required></label>
+      <label><span data-t="nota">Nota (opcional)</span><input name="nota" autocomplete="off"></label>
+      <button type="submit" class="m-boton" data-t="reservar">Pedir mi reserva por WhatsApp</button>
+      <p class="m-chica" data-t="reservaNota">El restaurante te confirma por WhatsApp.</p>
+    </form>
+  </section>
+</main>
+
+<div class="m-luz" id="luz" hidden>
+  <button type="button" data-luz="llamar"><span class="m-foco" aria-hidden="true"></span><span data-t="llamar">Llamar</span></button>
+  <button type="button" data-luz="cuenta"><span class="m-foco" aria-hidden="true"></span><span data-t="cuenta">La cuenta</span></button>
+  <button type="button" data-luz="ronda"><span class="m-foco" aria-hidden="true"></span><span data-t="ronda">Otra ronda</span></button>
+</div>
+
+<button type="button" class="m-pedido-btn" id="abrir-pedido" hidden></button>
+
+<div class="m-hoja" id="hoja" hidden>
+  <div class="m-hoja-caja" role="dialog" aria-modal="true" aria-labelledby="hoja-t">
+    <h2 id="hoja-t"></h2>
+    <div id="hoja-cuerpo"></div>
+    <button type="button" class="m-cerrar" id="cerrar" data-t="cerrar">Cerrar</button>
+  </div>
+</div>
+
+<p class="m-estado" id="estado" role="status" aria-live="polite"></p>
+<footer class="m-pie"><p data-t="pie">Los avisos llegan al WhatsApp del restaurante. Rojo 87 no guarda tus datos.</p></footer>
+</body>
+</html>
