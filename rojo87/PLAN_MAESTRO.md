@@ -170,6 +170,7 @@ Es una meta, no una promesa. Así se ve en números:
 | **Licencias y pagos** (llave maestra): aprobar cuentas, registrar el pago de $20 del primer mes o del plan, renovar, cancelar, ingreso mensual | `rojo87/lealtad/llave-maestra.html` (oculta) | Solo tú |
 | **Prospectos**: lista por país, invitación por WhatsApp, segundo mensaje con QR de prueba, embudo y límite diario | `rojo87/prospectos/` (oculta, con PIN) | Solo tú |
 | API y base de datos | `rojo87/supabase/` | — |
+| **Propuestas por local** con todas las disposiciones (carta real, demo en celular, las 5 luces, calculadora, maqueta de sitio, imprimibles en PDF, mensajes). Estándar obligatorio en `ESTANDAR.md` | `rojo87/propuestas/<local>/` (primera: `monosanto/`) | Vendedor y dueño del local |
 | **Fase 0 de la mesa**: carta por mesa, pedido, Luz Roja (llamar, cuenta con forma de pago, otra ronda) y reservas, todo al WhatsApp del local; tarjetas de mesa con QR | `rojo87/mesa/` (ver su `LEEME.md`) | Restaurante y sus clientes |
 
 **Flujo completo de una venta:** invitación (prospectos) → dice que sí → segundo mensaje con QR → el dueño crea su cuenta (queda pendiente 12 h) → paga $20 MXN → en la llave maestra registras el pago con el plan *Primer mes ($1)* → su cuenta queda activa 1 mes → al terminar registras su plan (Carta, Servicio, Completo o Cadena).

@@ -17,7 +17,8 @@ Todas son `noindex`. Español e inglés.
 2. Llena `nombre`, `whatsapp` (número que recibe pedidos y Luz Roja, con 52 adelante; idealmente el celular de la barra o del capitán), `whatsappReservas` (si es otro), `mesas` y `pagos` (`efectivo`, `tarjeta`, `transferencia`).
 3. Captura la carta **real** (regla LKM’r: solo lo que aparece en su carta o en sus fotos). `foto` es opcional y debe ser foto real del platillo; `agotado: true` lo apaga.
 4. Prueba en un celular: un pedido, Llamar, La cuenta y una reserva tienen que llegar al WhatsApp del local.
-5. Imprime `qr.html?r=<local>` y escanea una tarjeta impresa antes de entregarlas.
+5. Opcional: `tema` (colores de la marca del local: `rojo`, `rojo-2`, `ink`, `ink-2`, `hueso`, `hueso-2`, `gris`, en hex) y `aviso` (`{"es":…,"en":…}`, texto de la franja mientras sea vista previa con `ejemplo: true`).
+6. Imprime `qr.html?r=<local>` y escanea una tarjeta impresa antes de entregarlas.
 
 ## Límites honestos (díselos al dueño)
 
