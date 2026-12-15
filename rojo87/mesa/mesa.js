@@ -47,7 +47,7 @@
     $("idioma").textContent = lang === "en" ? "ES" : "EN";
     $("idioma").setAttribute("aria-label", lang === "en" ? "Español" : "English");
     $("mesa").textContent = mesa ? t("mesa") + " " + mesa : (vista === "carta" ? t("paraLlevar") : "");
-    if (L && L.ejemplo) { $("ejemplo").hidden = false; $("ejemplo").textContent = t("demoAviso"); }
+    if (L && L.ejemplo) { $("ejemplo").hidden = false; $("ejemplo").textContent = (L.aviso && (L.aviso[lang] || L.aviso.es)) || t("demoAviso"); }
   }
 
   function pintarCarta() {
@@ -163,6 +163,10 @@
   $("idioma").addEventListener("click", function () { lang = lang === "en" ? "es" : "en"; textos(); if (L && vista === "carta") pintarCarta(); });
 
   fetch("locales/" + slug + ".json", { cache: "no-cache" }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (d) {
+    /* tema opcional del local: solo colores de las variables conocidas */
+    if (d.tema) ["rojo", "rojo-2", "ink", "ink-2", "hueso", "hueso-2", "gris"].forEach(function (k) {
+      var v = d.tema[k]; if (/^#[0-9a-f]{3,8}$/i.test(v || "")) document.documentElement.style.setProperty("--" + k, v);
+    });
     L = d; document.title = d.nombre + " · Rojo 87"; $("local").textContent = d.nombre; iniciar();
   }).catch(function () { $("local").textContent = "Rojo 87"; $("carta").innerHTML = '<p class="m-reserva">' + esc(t("noLocal")) + "</p>"; textos(); });
 })();

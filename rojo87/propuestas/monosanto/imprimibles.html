@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MONOSANTO × Rojo 87 · Imprimibles</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--rojo:#E10600;--rojo-2:#FF2A1A;--brasa:#FF5A1A;--oro:#F2B33D;--ink:#0E0C0A;--ink-2:#1A1714;--hueso:#EFE9DF;--hueso-2:#D9D1C3;--gris:#6E685F;
+  --display:"Anton",Impact,sans-serif;--serif:"Instrument Serif",serif;--sans:"Inter",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;background:#888}
+body{font:400 11pt/1.45 var(--sans);color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.hoja{width:216mm;height:279mm;margin:10mm auto;background:#fff;position:relative;overflow:hidden;page-break-after:always;break-after:page}
+.hoja:last-child{page-break-after:auto;break-after:auto}
+@page{size:letter;margin:0}
+@media print{html,body{background:#fff}.hoja{margin:0}}
+.qr{background:#fff;display:block}.qr svg{width:100%;height:100%;display:block}
+.d{font-family:var(--display);font-weight:400;text-transform:uppercase;letter-spacing:.01em}
+.s{font-family:var(--serif);font-style:italic}
+
+/* 1 · propuesta en una hoja */
+.p1{background:var(--ink);color:var(--hueso);padding:16mm 16mm 12mm;display:flex;flex-direction:column}
+.p1 .top{display:flex;justify-content:space-between;align-items:center;font-size:9pt;letter-spacing:.16em;text-transform:uppercase;color:var(--brasa)}
+.p1 h1{margin:8mm 0 0;font:400 64pt/.86 var(--display);text-transform:uppercase}
+.p1 h1 .o{color:transparent;-webkit-text-stroke:1.4pt var(--hueso)}
+.p1 h1 .s{display:block;text-transform:none;font-size:30pt;line-height:1.1;color:var(--rojo-2);margin-top:3mm}
+.p1 .lead{font-size:11.5pt;color:var(--hueso-2);max-width:150mm;margin:6mm 0 0}
+.p1 .grid{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:8mm}
+.p1 .c{border:.3mm solid #ffffff26;border-radius:4mm;padding:4.5mm}
+.p1 .c h3{margin:0 0 1.5mm;font:400 15pt/1 var(--display);text-transform:uppercase;color:var(--oro)}
+.p1 .c p{margin:0;font-size:9.5pt;color:var(--hueso-2)}
+.p1 .pie{margin-top:auto;display:grid;grid-template-columns:1fr 34mm;gap:8mm;align-items:end;border-top:.3mm solid #ffffff26;padding-top:6mm}
+.p1 .precio{font:400 40pt/1 var(--display);color:var(--rojo-2)}
+.p1 .precio small{font:600 11pt var(--sans);color:var(--hueso-2)}
+.p1 .pie p{margin:2mm 0 0;font-size:9.5pt;color:var(--hueso-2)}
+.p1 .pie .qr{width:34mm;height:34mm;padding:2mm;border-radius:2mm}
+.p1 .qrl{font-size:7.5pt;color:var(--gris);text-align:center;margin-top:1.5mm}
+
+/* 2 · tarjetas de mesa (4 por hoja, 10 x 13 cm) */
+.p2{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:128mm;gap:5mm;padding:8mm}
+.t{border:.3mm dashed #bbb;border-radius:4mm;background:var(--ink);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:7mm 6mm;text-align:center;position:relative;overflow:hidden}
+.t::after{content:"";position:absolute;left:-20%;right:-20%;bottom:-40mm;height:60mm;background:radial-gradient(closest-side,#ff5a1a55,transparent)}
+.t-m{font-weight:900;font-size:3.6mm;letter-spacing:.18em;text-transform:uppercase;color:var(--rojo-2);margin:0}
+.t-n{font:400 17mm/1 var(--display);margin:2mm 0 0;text-transform:uppercase}
+.t-l{font-size:3.4mm;letter-spacing:.2em;color:var(--hueso-2);margin:1mm 0 0}
+.t .qr{border-radius:3mm;padding:2.5mm;width:50mm;height:50mm;position:relative;z-index:1}
+.t-p{font-size:3.4mm;margin:0;line-height:1.35;position:relative;z-index:1}.t-p b{color:var(--rojo-2)}
+
+/* 3 · cartel «Toca la luz» */
+.p3{background:var(--rojo);color:var(--hueso);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20mm}
+.p3 .k{font-size:11pt;letter-spacing:.3em;text-transform:uppercase;font-weight:800}
+.p3 h2{font:400 92pt/.86 var(--display);text-transform:uppercase;margin:8mm 0}
+.p3 .s{font-size:30pt;line-height:1.1}
+.p3 .foco{width:46mm;height:46mm;border-radius:50%;background:var(--hueso);margin:14mm 0;box-shadow:0 0 0 8mm #efe9df33,0 0 0 16mm #efe9df1a}
+.p3 .btns{display:flex;gap:5mm;font:400 16pt var(--display);text-transform:uppercase}
+.p3 .btns span{border:.5mm solid var(--hueso);border-radius:20mm;padding:3mm 7mm}
+.p3 .f{position:absolute;bottom:12mm;font-size:9pt;letter-spacing:.2em;text-transform:uppercase}
+
+/* 4 · stickers de puerta y tarjetas de celebración */
+.p4{padding:12mm;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:8mm}
+.st{border-radius:50%;background:var(--hueso);border:1.2mm solid var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:3mm;aspect-ratio:1;align-self:center;justify-self:center;width:92mm}
+.st .d{font-size:24pt;line-height:.95}
+.st .qr{width:38mm;height:38mm}
+.st p{margin:0;font-size:8.5pt;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.ce{border-radius:4mm;border:.3mm dashed #bbb;background:linear-gradient(165deg,#3a2410,#120d08);color:var(--hueso);display:grid;grid-template-columns:1fr 36mm;gap:5mm;align-items:center;padding:8mm}
+.ce .s{font-size:28pt;color:var(--oro);line-height:1}
+.ce p{font-size:9.5pt;color:var(--hueso-2);margin:3mm 0 0}
+.ce .qr{width:36mm;height:36mm;padding:2mm;border-radius:2mm}
+.ce small{display:block;margin-top:4mm;font-size:7.5pt;letter-spacing:.18em;text-transform:uppercase;color:var(--rojo-2);font-weight:800}
+
+/* 5 · carta con QR para mostrador */
+.p5{padding:14mm 16mm;background:var(--hueso)}
+.p5 header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:.8mm solid var(--ink);padding-bottom:4mm}
+.p5 h2{margin:0;font:400 34pt/1 var(--display);text-transform:uppercase}
+.p5 header p{margin:0;font-size:9pt;text-align:right}
+.p5 .cols{columns:2;column-gap:10mm;margin-top:3mm}
+.p5 h3{break-after:avoid;margin:2.6mm 0 1mm;font:400 11pt var(--display);text-transform:uppercase;color:var(--rojo);letter-spacing:.04em}
+.p5 .it{display:flex;justify-content:space-between;gap:4mm;font-size:8.2pt;padding:.45mm 0;border-bottom:.2mm dotted #0002;break-inside:avoid}
+.p5 .it b{white-space:nowrap}
+.p5 footer{position:absolute;left:16mm;right:16mm;bottom:12mm;display:flex;gap:6mm;align-items:center;border-top:.4mm solid var(--ink);padding-top:4mm}
+.p5 footer .qr{width:26mm;height:26mm}
+.p5 footer p{margin:0;font-size:9pt}
+</style>
+</head>
+<body>
+<div id="hojas"></div>
+<script src="../../mesa/vendor/qrcode-generator.js"></script>
+<script>
+(function () {
+  var BASE = "https://lukoffmon.github.io/LKMLPR/rojo87/";
+  var MESA = BASE + "mesa/?r=monosanto";
+  function qr(url) {
+    var q = qrcode(0, "M"); q.addData(url); q.make();
+    var n = q.getModuleCount(), z = 2, t = n + 2 * z, d = "";
+    for (var f = 0; f < n; f++) for (var c = 0; c < n; c++) if (q.isDark(f, c)) d += "M" + (c + z) + " " + (f + z) + "h1v1h-1z";
+    return '<span class="qr"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + t + " " + t + '" shape-rendering="crispEdges"><path fill="#0E0C0A" d="' + d + '"/></svg></span>';
+  }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  var h = "";
+
+  /* 1 · propuesta */
+  h += '<section class="hoja p1"><div class="top"><span>Rojo 87 × MONOSANTO</span><span>Propuesta · dic. 2026</span></div>' +
+    '<h1>El fuego<br><span class="o">manda.</span><span class="s">La luz roja también.</span></h1>' +
+    '<p class="lead">Tu carta, tus mesas, tus reservas y el regreso de tus clientes en el celular que ya traen. Sin aparatos, sin instalar nada y con 0 % de comisión por pedido.</p>' +
+    '<div class="grid">' +
+    '<div class="c"><h3>1 · Carta</h3><p>48 platillos ya capturados, en español e inglés. Agotados en un WhatsApp.</p></div>' +
+    '<div class="c"><h3>2 · Comanda</h3><p>Pedido de cada mesa al WhatsApp de tu barra, con número de mesa y nota.</p></div>' +
+    '<div class="c"><h3>3 · Luz Roja</h3><p>Llamar, La cuenta (con forma de pago) y Otra ronda, en un toque.</p></div>' +
+    '<div class="c"><h3>4 · Agenda</h3><p>Reserva directa por link a tu WhatsApp. La nota «cumpleaños» llega antes que el cliente.</p></div>' +
+    '<div class="c"><h3>5 · Regreso</h3><p>Tarjeta de lealtad en el celular con QR en el mostrador y sellos.</p></div>' +
+    '<div class="c"><h3>+ Tu sitio</h3><p>Sitio propio con carta, reservas y para llevar sin comisión. Maqueta lista.</p></div>' +
+    '</div>' +
+    '<div class="pie"><div><div class="precio">$20 <small>MXN el primer mes</small></div><p>Todo lo que funciona hoy, un mes completo. Después plan Completo $1,290 MXN/mes, sin plazo forzoso. Pantalla de cocina, mapa del salón y Concierge con IA: en desarrollo.</p><p><b>WhatsApp 449 209 4034</b> · Rojo 87 por LKM’r Company</p></div>' +
+    '<div>' + qr(BASE + "propuestas/monosanto/") + '<div class="qrl">Ver la propuesta</div></div></div></section>';
+
+  /* 2 · tarjetas de mesa 1 a 8 (las 30 en mesa/qr.html?r=monosanto) */
+  for (var p = 0; p < 2; p++) {
+    h += '<section class="hoja p2">';
+    for (var k = 1; k <= 4; k++) {
+      var m = p * 4 + k;
+      h += '<div class="t"><div><p class="t-m">Rojo 87</p><p class="t-n">Mesa ' + m + '</p><p class="t-l">MONOSANTO</p></div>' + qr(MESA + "&m=" + m) +
+        '<p class="t-p">Escanea para ver la carta y pedir.<br><b>●</b> Toca <b>Llamar</b>, <b>La cuenta</b> u <b>Otra ronda</b>.</p></div>';
+    }
+    h += "</section>";
+  }
+
+  /* 3 · cartel */
+  h += '<section class="hoja p3"><p class="k">MONOSANTO · Brasa &amp; Fuego</p><h2>¿Otra<br>ronda?</h2><p class="s">No levantes la mano. Toca la luz.</p><div class="foco"></div>' +
+    '<div class="btns"><span>Llamar</span><span>La cuenta</span><span>Otra ronda</span></div><p class="f">Escanea el QR de tu mesa · Rojo 87</p></section>';
+
+  /* 4 · stickers + celebración */
+  h += '<section class="hoja p4">' +
+    '<div class="st"><span class="d">Pide<br>directo</span>' + qr(MESA) + '<p>Para llevar · sin comisión</p></div>' +
+    '<div class="st"><span class="d">Reserva<br>tu mesa</span>' + qr(MESA + "&v=reservar") + '<p>A cualquier hora · WhatsApp</p></div>' +
+    '<div class="ce"><div><span class="s">¿Cumpleaños?</span><p>Reserva tu próxima celebración y escribe la fecha en la nota: te esperamos con un detalle en la mesa.</p><small>MONOSANTO · Rojo 87</small></div>' + qr(MESA + "&v=reservar") + '</div>' +
+    '<div class="ce"><div><span class="s">¿Te gustó?</span><p>Pide para llevar directo a nuestro WhatsApp: sin apps de por medio.</p><small>MONOSANTO · Rojo 87</small></div>' + qr(MESA) + '</div>' +
+    '</section>';
+
+  /* 5 · carta de mostrador desde el mismo JSON que usa la mesa */
+  fetch("../../mesa/locales/monosanto.json").then(function (r) { return r.json(); }).then(function (L) {
+    var c = '<section class="hoja p5"><header><h2>MONOSANTO · Carta</h2><p>Brasa &amp; Fuego · Blvd. José María Chávez 1335<br>Precios en MXN · de su carta pública, a confirmar</p></header><div class="cols">';
+    L.carta.forEach(function (cat) {
+      c += "<h3>" + esc(cat.categoria) + "</h3>";
+      cat.platillos.forEach(function (p) { c += '<div class="it"><span>' + esc(p.nombre) + "</span><b>$" + p.precio + "</b></div>"; });
+    });
+    c += '</div><footer>' + qr(MESA) + '<p><b>Escanea para ver descripciones, pedir para llevar o reservar.</b><br>En la mesa, usa el QR de tu tarjeta para llamar al mesero o pedir la cuenta.</p></footer></section>';
+    document.getElementById("hojas").innerHTML = h + c;
+    document.body.setAttribute("data-listo", "1");
+  });
+})();
+</script>
+</body>
+</html>

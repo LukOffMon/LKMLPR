@@ -1,0 +1,357 @@
+{
+ "nombre": "MONOSANTO · Brasa & Fuego",
+ "ejemplo": true,
+ "aviso": {
+  "es": "Vista previa para MONOSANTO hecha por Rojo 87: los mensajes se muestran aquí y aún no se envían. Precios tomados de su carta pública.",
+  "en": "Preview for MONOSANTO by Rojo 87: messages are shown here and not sent yet. Prices from their public menu."
+ },
+ "tema": {
+  "rojo": "#D9480F",
+  "rojo-2": "#FF7A1A",
+  "ink": "#0E0C0A",
+  "ink-2": "#1A1714",
+  "hueso": "#F1EADB",
+  "hueso-2": "#DCD2BF"
+ },
+ "whatsapp": "",
+ "whatsappReservas": "",
+ "moneda": "MXN",
+ "mesas": 30,
+ "pagos": [
+  "efectivo",
+  "tarjeta",
+  "transferencia"
+ ],
+ "carta": [
+  {
+   "categoria": "Entradas",
+   "platillos": [
+    {
+     "id": "coliflor-rostizada",
+     "nombre": "Coliflor Rostizada",
+     "precio": 195,
+     "desc": "Sobre espejo de aderezo cítrico, toque de ceniza de habanero, parmesano y cacahuate tostado. (600 g)"
+    },
+    {
+     "id": "guacamole-ramos",
+     "nombre": "Guacamole Ramos",
+     "precio": 212,
+     "desc": "Fresco guacamole, pico de gallo y jugoso chicharrón de la Ramos. (310 g)"
+    },
+    {
+     "id": "guacamole-de-la-casa",
+     "nombre": "Guacamole de la Casa",
+     "precio": 167,
+     "desc": "Tradicional guacamole con pico de gallo. (250 g)"
+    },
+    {
+     "id": "pork-belly-bites",
+     "nombre": "Pork Belly Bites",
+     "precio": 178,
+     "desc": "Cubos de belly de cerdo rostizados y glaseados con salsa oriental, sobre cama de guacamole y tiritas de tortilla. (250 g)"
+    },
+    {
+     "id": "betabel-rostizado",
+     "nombre": "Betabel Rostizado",
+     "precio": 178,
+     "desc": "Láminas de betabel rostizado sobre cremoso de quesos, ceniza de cebolla, brotes de cilantro, pistache y reducción spicy de balsámico."
+    },
+    {
+     "id": "papas-trufa",
+     "nombre": "Papas Trufa",
+     "precio": 167,
+     "desc": "Papas a la francesa bañadas con aderezo de trufa, parmesano y perejil frito. (300 g)"
+    },
+    {
+     "id": "chistorra-gratinada",
+     "nombre": "Chistorra Gratinada",
+     "precio": 200,
+     "desc": "Chistorra asada y gratinada con mix de quesos Oaxaca y manchego. (250 g)"
+    },
+    {
+     "id": "costillas-de-elote",
+     "nombre": "Costillas de Elote",
+     "precio": 167,
+     "desc": "Costillas fritas barnizadas con mantequilla, ranch, queso fresco, tajín y hojuelas de chile. (6 pzas)"
+    }
+   ]
+  },
+  {
+   "categoria": "Brasa y Fuego",
+   "platillos": [
+    {
+     "id": "taco-gobernador-a-las-brasas-1-pza",
+     "nombre": "Taco Gobernador a las Brasas (1 pza)",
+     "precio": 99,
+     "desc": "Camarón, cebolla, chile poblano y queso en tortilla de maíz, terminado directamente en las brasas."
+    },
+    {
+     "id": "back-ribs-640-g",
+     "nombre": "Back Ribs (640 g)",
+     "precio": 424,
+     "desc": "Costillar completo de cerdo con salsa spicy BBQ, acompañado de costillas de elote."
+    },
+    {
+     "id": "fajitas-de-arrachera-250-g",
+     "nombre": "Fajitas de Arrachera (250 g)",
+     "precio": 357,
+     "desc": "Con cebolla, morrón y panela, preparadas al carbón, con aguacate."
+    },
+    {
+     "id": "fajitas-de-pollo-250-g",
+     "nombre": "Fajitas de Pollo (250 g)",
+     "precio": 290,
+     "desc": "Con cebolla, morrón y panela, preparadas al carbón, con aguacate."
+    }
+   ]
+  },
+  {
+   "categoria": "Especialidades",
+   "platillos": [
+    {
+     "id": "hamburguesa-monosanto-200-g",
+     "nombre": "Hamburguesa Monosanto (200 g)",
+     "precio": 268,
+     "desc": "La estrella de la casa: carne choice, mermelada de tocino, aros de cebolla, aderezos de la casa, un toque de blue cheese y papas."
+    },
+    {
+     "id": "smoke-burger-200-g",
+     "nombre": "Smoke Burger (200 g)",
+     "precio": 268,
+     "desc": "Carne choice, queso americano, tocino, cebolla caramelizada, pepinillos y aderezo."
+    },
+    {
+     "id": "philly-cheese-steak",
+     "nombre": "Philly Cheese Steak",
+     "precio": 268,
+     "desc": "Baguette de masa madre con rib eye a la plancha, pimientos, salchicha polaca, quesos gratinados y papas."
+    },
+    {
+     "id": "burro-percheron",
+     "nombre": "Burro Percherón",
+     "precio": 268,
+     "desc": "Tortilla sobaquera, frijoles meneados, quesos, carne asada norteña, pimiento, salchicha polaca, guacamole y papas."
+    }
+   ]
+  },
+  {
+   "categoria": "Tacos de Harina",
+   "platillos": [
+    {
+     "id": "tacos-richi-2-pzas",
+     "nombre": "Tacos Richi (2 pzas)",
+     "precio": 240,
+     "desc": "Costra de queso, gaonera de rib eye, chicharrón de la Ramos en salsa verde, aguacate y cebolla morada con habanero."
+    },
+    {
+     "id": "tacos-de-gaonera-de-rib-eye-2-pzas",
+     "nombre": "Tacos de Gaonera de Rib Eye (2 pzas)",
+     "precio": 240,
+     "desc": "Gaonera a la plancha con costra de queso, aguacate y cebolla cambray con limón, chile piquín y aceite de oliva."
+    },
+    {
+     "id": "pirata-2-pzas-160-g",
+     "nombre": "Pirata (2 pzas · 160 g)",
+     "precio": 228,
+     "desc": "Frijoles, aguacate, queso fundido, carne asada norteña y cebolla morada con habanero."
+    },
+    {
+     "id": "gringa-de-arrachera-1-pza",
+     "nombre": "Gringa de Arrachera (1 pza)",
+     "precio": 156,
+     "desc": "Tortilla de harina con queso, aguacate y arrachera."
+    },
+    {
+     "id": "gringa-de-chicharron-de-la-ramos-1-pza",
+     "nombre": "Gringa de Chicharrón de la Ramos (1 pza)",
+     "precio": 144,
+     "desc": "Tortilla de harina con queso, aguacate y chicharrón de la Ramos."
+    },
+    {
+     "id": "gringa-de-carne-asada-1-pza",
+     "nombre": "Gringa de Carne Asada (1 pza)",
+     "precio": 144,
+     "desc": "Tortilla de harina con queso, aguacate y carne asada."
+    },
+    {
+     "id": "gringa-al-pastor-1-pza",
+     "nombre": "Gringa al Pastor (1 pza)",
+     "precio": 144,
+     "desc": "Tortilla de harina con queso, aguacate y pastor."
+    }
+   ]
+  },
+  {
+   "categoria": "Tacos de Maíz",
+   "platillos": [
+    {
+     "id": "tacos-de-arrachera-con-tuetano-4-pzas",
+     "nombre": "Tacos de Arrachera con Tuétano (4 pzas)",
+     "precio": 312,
+     "desc": "Arrachera en tortilla de maíz con tuétano, cilantro y cebolla con habanero. (200 g)"
+    },
+    {
+     "id": "tacos-esquineros-mixtos-4-pzas",
+     "nombre": "Tacos Esquineros Mixtos (4 pzas)",
+     "precio": 256,
+     "desc": "Con cilantro, cebolla, piña asada y salsas. (200 g)"
+    },
+    {
+     "id": "tacos-de-carne-asada-nortena-4-pzas",
+     "nombre": "Tacos de Carne Asada Norteña (4 pzas)",
+     "precio": 245,
+     "desc": "Tortillas hechas a mano, carne asada, queso fundido y aguacate. (200 g)"
+    },
+    {
+     "id": "tacos-esquineros-de-pastor-4-pzas",
+     "nombre": "Tacos Esquineros de Pastor (4 pzas)",
+     "precio": 222,
+     "desc": "Con cilantro, cebolla y piña asada. (200 g)"
+    }
+   ]
+  },
+  {
+   "categoria": "Ensaladas",
+   "platillos": [
+    {
+     "id": "ensalada-de-mandarina",
+     "nombre": "Ensalada de Mandarina",
+     "precio": 200,
+     "desc": "Lechugas romana y lisa, arándanos, queso de cabra, nuez garapiñada y vinagreta de balsámico y miel."
+    },
+    {
+     "id": "ensalada-a-la-brasa",
+     "nombre": "Ensalada a la Brasa",
+     "precio": 200,
+     "desc": "Lechuga, pimientos y portobello con lemon pepper, mezcla mexa de chistorra, frijol y elote, aderezo de cilantro y queso Cotija."
+    },
+    {
+     "id": "ensalada-regia",
+     "nombre": "Ensalada Regia",
+     "precio": 200,
+     "desc": "Lechugas asadas, aguacate, pistaches, betabel, tomates cherry, espárragos, quesos, cilantro y aderezo de limón."
+    },
+    {
+     "id": "ensalada-cesar-con-pollo",
+     "nombre": "Ensalada César con Pollo",
+     "precio": 228,
+     "desc": "Lechuga, crotones, parmesano, pollo a la parrilla y aderezo César de la casa."
+    }
+   ]
+  },
+  {
+   "categoria": "Sopas",
+   "platillos": [
+    {
+     "id": "sopa-de-tortilla",
+     "nombre": "Sopa de Tortilla",
+     "precio": 110,
+     "desc": "Fritura de tortilla, queso fresco, aguacate y slices de chile guajillo. (270 ml)"
+    },
+    {
+     "id": "crema-de-tomate-rostizado",
+     "nombre": "Crema de Tomate Rostizado",
+     "precio": 110,
+     "desc": "Con crotones y albahaca frita. (270 ml)"
+    }
+   ]
+  },
+  {
+   "categoria": "Complementos",
+   "platillos": [
+    {
+     "id": "vegetales-asados-en-las-brasas-250-g",
+     "nombre": "Vegetales Asados en las Brasas (250 g)",
+     "precio": 110,
+     "desc": "Lechuga, pimientos y portobello con aderezo de cilantro."
+    },
+    {
+     "id": "papas-a-la-francesa-200-g",
+     "nombre": "Papas a la Francesa (200 g)",
+     "precio": 83
+    },
+    {
+     "id": "elotes-toreados-2-pzas",
+     "nombre": "Elotes Toreados (2 pzas)",
+     "precio": 83
+    }
+   ]
+  },
+  {
+   "categoria": "Kids",
+   "platillos": [
+    {
+     "id": "hamburguesa-con-queso",
+     "nombre": "Hamburguesa con Queso",
+     "precio": 139,
+     "desc": "Con papas a la francesa."
+    },
+    {
+     "id": "fettuccine-4-quesos-y-tocino",
+     "nombre": "Fettuccine 4 Quesos y Tocino",
+     "precio": 122,
+     "desc": "Al burro, con mantequilla y tocino."
+    },
+    {
+     "id": "quesadilla-con-arrachera-2-pzas",
+     "nombre": "Quesadilla con Arrachera (2 pzas)",
+     "precio": 122,
+     "desc": "Con papas a la francesa."
+    },
+    {
+     "id": "taquitos-de-arrachera-2-pzas",
+     "nombre": "Taquitos de Arrachera (2 pzas)",
+     "precio": 122,
+     "desc": "Con papas a la francesa."
+    },
+    {
+     "id": "nuggets-de-pollo",
+     "nombre": "Nuggets de Pollo",
+     "precio": 122,
+     "desc": "Con papas a la francesa."
+    }
+   ]
+  },
+  {
+   "categoria": "Bebidas",
+   "platillos": [
+    {
+     "id": "coca-cola",
+     "nombre": "Coca-Cola",
+     "precio": 44
+    },
+    {
+     "id": "coca-cola-zero",
+     "nombre": "Coca-Cola Zero",
+     "precio": 44
+    },
+    {
+     "id": "coca-cola-light",
+     "nombre": "Coca-Cola Light",
+     "precio": 44
+    },
+    {
+     "id": "sprite",
+     "nombre": "Sprite",
+     "precio": 44
+    },
+    {
+     "id": "fanta-naranja",
+     "nombre": "Fanta Naranja",
+     "precio": 44
+    },
+    {
+     "id": "manzanita",
+     "nombre": "Manzanita",
+     "precio": 44
+    },
+    {
+     "id": "agua-mineral",
+     "nombre": "Agua Mineral",
+     "precio": 44,
+     "desc": "Con gas."
+    }
+   ]
+  }
+ ]
+}

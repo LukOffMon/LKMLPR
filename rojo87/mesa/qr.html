@@ -12,7 +12,7 @@ body{margin:0;background:#ddd;font:400 1rem/1.4 system-ui,-apple-system,"Segoe U
 .barra{max-width:820px;margin:16px auto;padding:0 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .barra p{margin:0;font-size:.9rem;max-width:56ch}
 .barra button{min-height:44px;padding:0 18px;border-radius:999px;border:0;background:var(--ink);color:#fff;font-weight:700;cursor:pointer}
-.hoja{width:216mm;min-height:279mm;margin:0 auto 16px;background:#fff;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:131mm;gap:6mm;padding:8mm}
+.hoja{width:216mm;height:279mm;overflow:hidden;margin:0 auto 16px;background:#fff;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:128mm;gap:5mm;padding:8mm}
 .t{border:1px dashed #bbb;border-radius:4mm;background:var(--ink);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:7mm 6mm;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .t-m{font-weight:900;font-size:4mm;letter-spacing:.16em;text-transform:uppercase;color:#FF2A1A;margin:0}
 .t-n{font-weight:900;font-size:15mm;line-height:1;margin:2mm 0 0}
@@ -25,7 +25,7 @@ body{margin:0;background:#ddd;font:400 1rem/1.4 system-ui,-apple-system,"Segoe U
 </style>
 </head>
 <body>
-<div class="barra"><p id="info">Tarjetas de mesa de 10 × 13 cm, cuatro por hoja carta. Imprime al 100 % y escanea una antes de enmicar.</p><button type="button" onclick="window.print()">Imprimir</button></div>
+<div class="barra"><p id="info">Tarjetas de mesa de 10 × 12.8 cm, cuatro por hoja carta. Imprime al 100 % y escanea una antes de enmicar.</p><button type="button" onclick="window.print()">Imprimir</button></div>
 <div id="hojas"></div>
 <script src="vendor/qrcode-generator.js"></script>
 <script>
