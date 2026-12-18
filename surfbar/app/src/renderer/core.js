@@ -694,6 +694,29 @@
   // ---------- intent engine ----------
   // Returns { answer?, actions: [...] } where each action is a plain object the renderer can execute.
   // ctx: { settings, toggles: {id: bool}, volume }
+  // Profiles: a named snapshot of how SurfBar looks (colors, bar, widgets, animated background), to switch
+  // between "trabajo", "noche" or "juego" in one step. Only these keys are saved and restored.
+  const PROFILE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockStyle', 'autoHideDock', 'glass', 'wallColors', 'accentFromWindows', 'wallpaper', 'widgets', 'compact', 'textScale', 'gadgetsShown'];
+  const PROFILE_MAX = 8;
+  const profileName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+  function profileSnapshot(settings) {
+    const o = {};
+    for (const k of PROFILE_KEYS) if (settings && settings[k] !== undefined) o[k] = JSON.parse(JSON.stringify(settings[k]));
+    return o;
+  }
+  function findProfile(profiles, name) {
+    const n = norm(profileName(name));
+    if (!n || !Array.isArray(profiles)) return null;
+    return profiles.find((p) => norm(p.name) === n) || profiles.find((p) => norm(p.name).startsWith(n)) || null;
+  }
+  // Save (replacing one with the same name), newest last, at most PROFILE_MAX.
+  function saveProfile(profiles, name, settings) {
+    const nm = profileName(name);
+    const list = (Array.isArray(profiles) ? profiles : []).filter((p) => norm(p.name) !== norm(nm));
+    list.push({ name: nm, s: profileSnapshot(settings) });
+    return list.slice(-PROFILE_MAX);
+  }
+
   function interpret(query, ctx = {}) {
     const raw = String(query || '').trim();
     const q = norm(raw).replace(/[¿?¡!.]+$/g, '').replace(/^[¿¡]/, '');
@@ -1129,6 +1152,7 @@
     if (/^(actualizar|actualizar surfbar|actualiza surfbar|update|update surfbar|buscar actualizaciones|nueva version|actualizacion de surfbar|hay actualizaciones)$/.test(q)) push({ key: 'panel:update', type: 'panel', panel: 'update', icon: 'import', title: 'Actualizar SurfBar', sub: 'Busca, descarga e instala la versión nueva', primary: 'Abrir' });
     if (/^(ayuda|help|que puedes hacer|comandos|commands|funciones|que sabes hacer|\?)$/.test(q)) push({ key: 'help', type: 'panel', panel: 'help', icon: 'spark', title: 'Todo lo que puedes pedirle a SurfBar', sub: 'Más de 100 comandos con ejemplos', primary: 'Ver' });
     moreCommands(raw, q, push, ans, now);
+    profileCommands(raw, q, push, (ctx && ctx.settings) || {});
   }
 
   // ---------- 1.5: desktop gadgets + more answers ----------
@@ -1156,6 +1180,26 @@
     if (liq) return 'liquid';
     if (sys) return 'system';
     return enabled !== false ? 'liquid' : 'none';
+  }
+
+  // "guarda perfil trabajo", "perfil trabajo" (or just "trabajo"), "borra perfil trabajo", "perfiles".
+  function profileCommands(raw, q, push, S) {
+    const profiles = Array.isArray(S.profiles) ? S.profiles : [];
+    let pm;
+    if ((pm = raw.match(/^\s*(?:guarda|guardar|crea|crear|nuevo)\s+(?:el\s+|un\s+)?perfil\s+(?:como\s+)?(.+)$/i)) && profileName(pm[1])) {
+      const nm = profileName(pm[1]); const exists = !!findProfile(profiles, nm) && norm(findProfile(profiles, nm).name) === norm(nm);
+      push({ key: `profile:save:${norm(nm)}`, type: 'profileSave', name: nm, icon: 'spark', title: `${exists ? 'Actualizar' : 'Guardar'} el perfil «${nm}»`, sub: 'Perfil · colores, barra, widgets y fondo de ahora', primary: 'Guardar', done: `Perfil «${nm}» guardado` });
+    } else if ((pm = raw.match(/^\s*(?:borra|borrar|elimina|eliminar|quita|quitar)\s+(?:el\s+)?perfil\s+(.+)$/i))) {
+      const p = findProfile(profiles, pm[1]);
+      if (p) push({ key: `profile:del:${norm(p.name)}`, type: 'profileDelete', name: p.name, icon: 'trash', title: `Borrar el perfil «${p.name}»`, sub: 'Perfil · no cambia cómo se ve SurfBar ahora', primary: 'Borrar', done: `Perfil «${p.name}» borrado` });
+    } else if ((pm = raw.match(/^\s*(?:perfil|usa el perfil|usar el perfil|usar perfil|cambia al perfil|modo perfil)\s+(.+)$/i))) {
+      const p = findProfile(profiles, pm[1]);
+      if (p) push({ key: `profile:use:${norm(p.name)}`, type: 'profileApply', name: p.name, icon: 'spark', title: `Usar el perfil «${p.name}»`, sub: 'Perfil · cambia colores, barra, widgets y fondo', primary: 'Usar', done: `Perfil «${p.name}»` });
+      else if (profileName(pm[1])) push({ key: 'profile:new', type: 'profileSave', name: profileName(pm[1]), icon: 'spark', title: `Guardar cómo se ve ahora como «${profileName(pm[1])}»`, sub: 'Perfil · ese perfil aún no existe', primary: 'Guardar', done: 'Perfil guardado' });
+    }
+    if (/^(perfiles|mis perfiles|profiles)$/.test(q)) push({ key: 'panel:profiles', type: 'panel', panel: 'settings', opts: { tab: 'look' }, icon: 'spark', title: 'Ver mis perfiles', sub: profiles.length ? profiles.map((p) => p.name).join(' · ') : 'Aún no tienes perfiles: escribe «guarda perfil trabajo»', primary: 'Abrir' });
+    else if (profiles.length && q.length >= 3) for (const p of profiles) if (norm(p.name) === q) push({ key: `profile:use:${norm(p.name)}`, type: 'profileApply', name: p.name, icon: 'spark', title: `Usar el perfil «${p.name}»`, sub: 'Perfil', primary: 'Usar', done: `Perfil «${p.name}»` });
+  
   }
 
   function moreCommands(raw, q, push, ans, now) {
@@ -1260,6 +1304,6 @@
   return {
     norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    pickPlayer, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
+    pickPlayer, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });

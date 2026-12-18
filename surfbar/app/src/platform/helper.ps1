@@ -1344,6 +1344,9 @@ function Get-RadioStates {
 
 # ---------- command dispatch ----------
 $selfPid = [int]$env:SURFBAR_PID
+# What Windows looked like before SurfBar hid its taskbar ({ state, work }). Set while the taskbar is hidden, so
+# that if SurfBar dies without quitting (crash, Task Manager) the helper can give the taskbar back (see the end).
+$script:guard = $null
 function Invoke-Cmd($cmd, $a) {
   switch ($cmd) {
     'ping' { return 'pong' }
@@ -1521,12 +1524,14 @@ function Invoke-Cmd($cmd, $a) {
     }
     'taskbar.get' { return @{ state = [SurfNative.Win]::GetTaskbarState(); visible = [SurfNative.Win]::TaskbarVisible(); work = [SurfNative.Win]::GetWorkArea() } }
     'taskbar.hide' {
+      if ($a.saved) { $script:guard = $a.saved }
       [SurfNative.Win]::SetTaskbarState(1)
       [SurfNative.Win]::ShowTaskbar($false)
       if ($a.work) { [SurfNative.Win]::SetWorkArea([int]$a.work[0], [int]$a.work[1], [int]$a.work[2], [int]$a.work[3]) }
       return $true
     }
     'taskbar.restore' {
+      $script:guard = $null
       [SurfNative.Win]::ShowTaskbar($true)
       [SurfNative.Win]::SetTaskbarState([int]$a.state)
       if ($a.work) { [SurfNative.Win]::SetWorkArea([int]$a.work[0], [int]$a.work[1], [int]$a.work[2], [int]$a.work[3]) }
@@ -1553,4 +1558,19 @@ while ($true) {
   }
   [Console]::Out.WriteLine($out)
   [Console]::Out.Flush()
+}
+
+# stdin closed. A normal quit gives everything back first and then kills this process, so it never gets here.
+# Reaching this line means SurfBar ended without quitting (crash, Task Manager, killed): undo what it leaves
+# behind, or the user is stuck without a taskbar and with windows slid off the screen.
+try { [SurfNative.Canvas]::CenterNow() } catch { }
+try { if ([SurfNative.Tray]::Running) { [SurfNative.Tray]::Stop() } } catch { }
+if ($script:guard) {
+  try {
+    [SurfNative.Win]::ShowTaskbar($true)
+    $st = 2; if ($null -ne $script:guard.state) { $st = [int]$script:guard.state }
+    [SurfNative.Win]::SetTaskbarState($st)
+    $w = @($script:guard.work)
+    if ($w.Count -eq 4) { [SurfNative.Win]::SetWorkArea([int]$w[0], [int]$w[1], [int]$w[2], [int]$w[3]) }
+  } catch { }
 }

@@ -841,3 +841,11 @@ body:has(.panel.mapp) .toast.mchip { display: none; }
 /* with a panel open, notices step aside instead of covering it (bar on top or on a side) */
 body.pos-top:has(.panel) #toasts, body.vert:has(.panel) #toasts { left: auto; right: 24px; transform: none; align-items: flex-end; }
 body.vert:has(.panel) #toasts { bottom: 24px; }
+
+/* Settings → Fondo y color → Perfiles (1.13) */
+.pfnew { display: flex; gap: 6px; align-items: center; }
+.pfnew .field { width: 150px; }
+.pflist { display: flex; flex-direction: column; gap: 4px; padding: 2px 6px 10px; }
+.pfitem { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; background: var(--faint); border: 1px solid var(--line); }
+.pfitem .pft { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pfdot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px rgba(255,255,255,.12); }
