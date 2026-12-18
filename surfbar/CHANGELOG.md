@@ -11,6 +11,9 @@
 - **Si SurfBar se cerraba de golpe** (un fallo o cerrarlo desde el Administrador de tareas), la barra de Windows se quedaba escondida y las ventanas movidas con el escritorio infinito quedaban fuera de la pantalla. Ahora el ayudante de Windows lo nota y deja todo como estaba: la barra de Windows vuelve, el espacio del escritorio también y las ventanas regresan al centro.
 - 7 pruebas automáticas nuevas.
 
+### Cambiado
+- El instalador ya no pone un acceso directo de SurfBar en el escritorio; sigue en el menú Inicio.
+
 ## 1.12.1
 **Arreglos del escritorio infinito y de la barra.**
 
