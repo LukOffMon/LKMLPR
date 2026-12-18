@@ -1,5 +1,16 @@
 # SurfBar — cambios
 
+## 1.13.0
+**Perfiles, la rueda sobre la barra y una red de seguridad si SurfBar se cierra de golpe.**
+
+### Nuevo
+- **Perfiles.** Guarda cómo se ve SurfBar (colores, barra, widgets y fondo animado) con un nombre, y vuelve a él en un paso. En Ajustes → Fondo y color → Perfiles, o escribiendo «guarda perfil trabajo», «perfil trabajo» (o solo «trabajo») y «borra perfil trabajo». Hasta 8 perfiles.
+- **La rueda sobre la barra sube y baja el volumen**, en cualquier parte que no use la rueda para otra cosa (el reloj, el clima, los huecos). **Con Ctrl, el brillo** de la pantalla. Sobre los iconos de apps no pasa nada, para que un roce de la rueda no cambie el volumen.
+
+### Arreglado
+- **Si SurfBar se cerraba de golpe** (un fallo o cerrarlo desde el Administrador de tareas), la barra de Windows se quedaba escondida y las ventanas movidas con el escritorio infinito quedaban fuera de la pantalla. Ahora el ayudante de Windows lo nota y deja todo como estaba: la barra de Windows vuelve, el espacio del escritorio también y las ventanas regresan al centro.
+- 7 pruebas automáticas nuevas.
+
 ## 1.12.1
 **Arreglos del escritorio infinito y de la barra.**
 

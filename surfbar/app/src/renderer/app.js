@@ -1051,6 +1051,7 @@
   function HelpPanel() {
     const groups = [
       ['Ajustes del dock', ['ponlo rosa', 'radio de esquinas 100', 'dock size 70', 'lupa 2.5x', 'opacidad 60', 'tema claro', 'dock arriba', 'reset']],
+      ['Perfiles (1.13)', ['guarda perfil trabajo', 'perfil trabajo', 'perfiles', 'borra perfil trabajo']],
       ['Sistema', ['brillo 60', 'volumen 30', 'wifi off', 'apaga el bluetooth', 'mute', 'modo oscuro', 'bloquear', 'captura', 'apagar', 'reiniciar', 'suspender', 'bandeja', 'importar barra']],
       ['Configuración de Windows', ['pantalla', 'sonido', 'windows update', 'fondo de pantalla', 'impresoras', 'almacenamiento', 'apps de inicio', 'privacidad']],
       ['Respuestas', ['12*8.5', '15% de 200', '30% de descuento en 500', '100 usd a mxn', '10 km a millas', 'hora en tokio', 'días hasta navidad', 'hoy + 30 dias', 'edad 15/06/1990', 'propina 15% de 480', 'dividir 900 entre 4', 'de 80 a 100', '#ff0080 a rgb']],
@@ -1818,6 +1819,9 @@
   async function runAction(a, q) {
     switch (a.type) {
       case 'setting': await setSettings({ [a.setting]: a.value }); break;
+      case 'profileSave': await setSettings({ profiles: C.saveProfile(S.profiles, a.name, S) }); break;
+      case 'profileApply': { const p = C.findProfile(S.profiles, a.name); if (!p) return false; await setSettings({ ...p.s }); break; }
+      case 'profileDelete': await setSettings({ profiles: (S.profiles || []).filter((p) => p.name !== a.name) }); break;
       case 'volume': T.volume = a.value; T.muted = false; segs.volume && segs.volume.update(); await api.sys.volume(a.value); break;
       case 'toggle': if (!(await setToggle(a.toggle, a.value))) return false; break;
       case 'media': await mediaCmd(a.cmd); break;
@@ -2481,8 +2485,24 @@
           row('Moverte con la rueda', 'La rueda del ratón sobre el escritorio desliza tus ventanas a los lados; con Mayús, arriba y abajo', sw('desktopCanvas', S.desktopCanvas !== false)) +
           row('Mapa del escritorio', 'Mira dónde quedó cada ventana y vuelve al centro', `<button class="btn sm lmap">${I('map')}Abrir</button>`) +
           row('Gadget «Visualizador»', 'Las mismas barras en una tarjeta que puedes mover', `<button class="btn sm lgad">${I('plus')}Agregar</button>`) +
-          row('Más opciones del escritorio', 'Velocidad, batería, iconos y orden', `<button class="btn sm ldesk">${I('desktop')}Abrir</button>`);
+          row('Más opciones del escritorio', 'Velocidad, batería, iconos y orden', `<button class="btn sm ldesk">${I('desktop')}Abrir</button>`) +
+          `<div class="sect">Perfiles</div>` +
+          row('Guardar cómo se ve ahora', 'Colores, barra, widgets y fondo en un perfil. Cámbialo aquí o escribe su nombre en la búsqueda', `<span class="pfnew"><input class="field pfname" maxlength="24" placeholder="Trabajo, Noche…" aria-label="Nombre del perfil"><button class="btn sm pfsave">${I('plus')}Guardar</button></span>`) +
+          ((S.profiles || []).length ? `<div class="pflist">${S.profiles.map((p, i) => `<div class="pfitem" data-i="${i}"><span class="pfdot" style="background:${esc(p.s.accent || S.accent)}"></span><span class="pft">${esc(p.name)}</span><button class="btn sm pfuse">Usar</button><button class="iconbtn pfdel" title="Borrar el perfil" aria-label="Borrar el perfil ${esc(p.name)}">${I('trash')}</button></div>`).join('')}</div>` : '');
         wireWallCards(pane, previews, draw);
+        const pfIn = $('.pfname', pane);
+        const pfSave = async () => {
+          const nm = C.profileName(pfIn.value);
+          if (!nm) { pfIn.focus(); return; }
+          await setSettings({ profiles: C.saveProfile(S.profiles, nm, S) }); toast(`Perfil «${nm}» guardado`); draw();
+        };
+        $('.pfsave', pane).onclick = pfSave;
+        pfIn.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') pfSave(); });
+        $$('.pfitem', pane).forEach((it) => {
+          const p = S.profiles[+it.dataset.i];
+          $('.pfuse', it).onclick = async () => { await setSettings({ ...p.s }); toast(`Perfil «${p.name}»`); draw(); };
+          $('.pfdel', it).onclick = async () => { await setSettings({ profiles: S.profiles.filter((x) => x !== p) }); toast(`Perfil «${p.name}» borrado`, { icon: 'trash' }); draw(); };
+        });
         const wp = (patch) => setSettings({ wallpaper: { ...S.wallpaper, ...patch } }).then(draw);
         $('.lwp', pane).onclick = () => wp({ enabled: !w.enabled });
         $('.lviz', pane).onclick = () => wp(w.viz ? { viz: false } : { viz: true, enabled: true, style: w.enabled ? w.style : 'photo' });
@@ -2826,6 +2846,32 @@
   if (api.onGlass) api.onGlass((g) => { GLASS = g; paintGlass(); });
   window.addEventListener('resize', () => requestAnimationFrame(paintGlass));
   let lastVol = null;
+  // The wheel anywhere on the bar changes the volume; with Ctrl, the screen brightness. Widgets with their own
+  // wheel (volume, music, an app with several windows) keep it: they call preventDefault first. App icons are
+  // left alone so a slip of the wheel over the apps never jumps the volume.
+  // Brightness is slow to read and set (WMI): read it once per burst of notches, set it once the wheel rests.
+  let bri = null, briAt = 0, briRead = null, briTimer = null;
+  const noBri = () => toast('Esta pantalla no permite cambiar el brillo desde Windows', { error: true });
+  async function wheelBrightness(step) {
+    if (bri == null || Date.now() - briAt > 5000) {
+      briRead = briRead || api.sys.brightness().catch(() => null);
+      const cur = await briRead; briRead = null;
+      if (cur == null) { bri = null; noBri(); return; }
+      if (bri == null || Date.now() - briAt > 5000) bri = cur;
+    }
+    bri = clamp(bri + step, 0, 100); briAt = Date.now();
+    showDone(`Brillo ${bri}%`);
+    clearTimeout(briTimer);
+    briTimer = setTimeout(() => api.sys.brightness(bri).catch(() => { bri = null; noBri(); }), 150);
+  }
+  dock.addEventListener('wheel', (ev) => {
+    if (ev.defaultPrevented || ev.target.closest('.app, input, textarea, select')) return;
+    ev.preventDefault();
+    const up = ev.deltaY < 0;
+    if (ev.ctrlKey) { wheelBrightness(up ? 5 : -5); return; }
+    const v = clamp((T.volume ?? 50) + (up ? 2 : -2), 0, 100);
+    T.volume = v; T.muted = false; lastVol = v; segs.volume && segs.volume.update(); api.sys.volume(v); showDone(`Volumen ${v}%`);
+  }, { passive: false });
   api.onTick((t) => {
     if (t.volume != null && lastVol != null && t.volume !== lastVol && segs.volume && !segs.volume.el.classList.contains('drag')) { const v = segs.volume.el; v.classList.remove('flash'); void v.offsetWidth; v.classList.add('flash'); }
     if (t.volume != null) lastVol = t.volume;

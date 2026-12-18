@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { GADGETS } = require('./renderer/core.js');
+const { GADGETS, PROFILE_KEYS, PROFILE_MAX, profileName, norm } = require('./renderer/core.js');
 
 const DEFAULTS = Object.freeze({
   accent: '#3d8bff',
@@ -62,6 +62,7 @@ const DEFAULTS = Object.freeze({
   liquid: true,
   trayMigrated: false,
   settingsMigrated: false,
+  profiles: [],
   desktopCanvas: true,
 });
 
@@ -118,7 +119,28 @@ function sanitize(s) {
   if (!o.city || typeof o.city.lat !== 'number' || typeof o.city.lon !== 'number') o.city = { ...DEFAULTS.city };
   o.hotkey = typeof o.hotkey === 'string' && o.hotkey.length < 40 ? o.hotkey : DEFAULTS.hotkey;
   o.searchEngine = ['google', 'bing', 'duckduckgo'].includes(o.searchEngine) ? o.searchEngine : 'google';
+  o.profiles = sanitizeProfiles(o.profiles);
   return o;
+}
+
+// Profiles: [{ name, s }] where s holds only PROFILE_KEYS, each value checked by the same rules as the live
+// settings (a hand-edited or old profile can never apply a broken value).
+function sanitizeProfiles(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [], seen = new Set();
+  for (const p of list) {
+    if (!p || typeof p !== 'object' || !p.s || typeof p.s !== 'object' || Array.isArray(p.s)) continue;
+    const name = profileName(p.name);
+    if (!name || seen.has(norm(name))) continue;
+    const given = PROFILE_KEYS.filter((k) => p.s[k] !== undefined);
+    const picked = {}; for (const k of given) picked[k] = p.s[k];
+    // migrations already ran for the live settings: a profile's widgets must come back exactly as saved
+    const clean = sanitize({ ...picked, trayMigrated: true, settingsMigrated: true });
+    const s = {}; for (const k of given) s[k] = clean[k];
+    seen.add(norm(name));
+    out.push({ name, s });
+  }
+  return out.slice(-PROFILE_MAX);
 }
 
 // Desktop gadgets: [{ id, type, x, y, size, top, opts }] (positions in DIP, opts is small per-gadget state).

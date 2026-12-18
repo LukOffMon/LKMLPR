@@ -91,7 +91,7 @@ async function applyTaskbar() {
       const phys = screen.dipToScreenRect(null, d.bounds);
       const r = Math.round(reserve * d.scaleFactor);
       const work = layout.workArea(s.position, phys, r);
-      await platform.taskbarHide(work);
+      await platform.taskbarHide(work, store.data.taskbar); // the helper keeps the original to undo a crash
       desiredWork = work;
       taskbarApplied = true;
     } else if (taskbarApplied || store.data.taskbar) {
@@ -1400,7 +1400,7 @@ async function boot() {
       send('canvas', m);
       if (wallWin && !wallWin.isDestroyed()) wallWin.webContents.send('wall:pan', m);
     }
-    else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); applyCanvas(); }
+    else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); applyCanvas(); if (store.settings.hideTaskbar) applyTaskbar(); }
   });
   win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
   win.webContents.once('did-finish-load', () => setTimeout(announceUpdate, 3000));

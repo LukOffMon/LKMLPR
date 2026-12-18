@@ -227,7 +227,7 @@ function createPlatform() {
     async wifiConnect(ssid, password) { if (!helper) throw new Error('Solo en Windows'); return call('wifi.connect', { ssid: String(ssid), password: password ? String(password) : '' }, 45000); },
     async wifiDisconnect() { if (!helper) throw new Error('Solo en Windows'); return call('wifi.disconnect', {}, 10000); },
     async taskbarGet() { return helper ? call('taskbar.get') : null; },
-    async taskbarHide(work) { return helper ? call('taskbar.hide', { work }) : false; },
+    async taskbarHide(work, saved) { return helper ? call('taskbar.hide', { work, saved: saved || null }) : false; },
     async taskbarRestore(state, work) { return helper ? call('taskbar.restore', { state, work }) : false; },
     lastNet,
   };
