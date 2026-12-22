@@ -7,9 +7,10 @@ const C = require('./renderer/core.js');
 
 const IMG = /\.(png|jpe?g|gif|webp|bmp)$/i;
 
-function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store, onChange, isWin }) {
+function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store, onChange, isWin, toBottom }) {
   const wins = new Map(); // id -> BrowserWindow
   let hiddenByFullscreen = false;
+  let hiddenOnce = false; // back from a full-screen app: gadgets return behind the open windows
 
   const list = () => store.data.gadgets;
   const find = (id) => list().find((g) => g.id === id);
@@ -26,6 +27,7 @@ function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store
     const b = bounds(g);
     const w = new BrowserWindow({
       ...b, show: false, frame: false, transparent: true, resizable: false, movable: true, minimizable: false, maximizable: false,
+      ...(isWin ? { type: 'toolbar' } : {}), // a tool window: part of the desktop, never listed in Alt+Tab
       fullscreenable: false, skipTaskbar: true, hasShadow: false, alwaysOnTop: !!g.top, backgroundColor: '#00000000', title: `SurfBar · ${C.GADGETS[g.type].label}`,
       webPreferences: { preload: path.join(__dirname, 'preload-gadget.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: g.type === 'note', backgroundThrottling: true },
     });
@@ -58,14 +60,22 @@ function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store
     applyVisibility();
   }
 
+  // Showing a window lifts it over the others; gadgets live on the desktop, so send them back under the apps.
+  function sink(ws) {
+    if (!toBottom) return;
+    const hwnds = ws.filter((w) => !w.isDestroyed() && !w.isAlwaysOnTop()).map((w) => Number(w.getNativeWindowHandle().readBigUInt64LE(0)));
+    if (hwnds.length) toBottom(hwnds);
+  }
+
   function applyVisibility() {
-    const v = visible();
+    const v = visible(), shown = [];
     for (const w of wins.values()) {
       if (w.isDestroyed()) continue;
       w.setOpacity(store.settings.gadgetOpacity / 100);
-      if (v && !w.isVisible()) w.showInactive();
+      if (v && !w.isVisible()) { w.showInactive(); shown.push(w); }
       if (!v && w.isVisible()) w.hide();
     }
+    if (hiddenOnce) sink(shown);
   }
 
   function add(type, opts) {
@@ -211,7 +221,7 @@ function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store
     record: (id) => find(id) || null,
     broadcast(ch, payload) { for (const w of wins.values()) if (!w.isDestroyed()) w.webContents.send(ch, payload); },
     windowFor: (sender) => { for (const w of wins.values()) if (!w.isDestroyed() && w.webContents === sender) return w; return null; },
-    setFullscreen(v) { if (v === hiddenByFullscreen) return; hiddenByFullscreen = v; applyVisibility(); },
+    setFullscreen(v) { if (v === hiddenByFullscreen) return; hiddenByFullscreen = v; hiddenOnce = !v; applyVisibility(); hiddenOnce = false; },
     count: () => list().length,
     destroyAll() { for (const w of wins.values()) if (!w.isDestroyed()) w.destroy(); wins.clear(); },
     isWin,

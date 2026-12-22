@@ -161,6 +161,7 @@ function createPlatform() {
     },
     async apps() { return helper ? arr(await call('apps', {}, 60000)) : linuxApps(); },
     async icon(p, size = 96, flags = 0) { return helper ? call('icon', { path: p, size, flags }, 8000) : null; },
+    async toBottom(hwnds) { return helper ? call('win.bottom', { hwnds }) : false; },
     async focus(hwnd, toggle) { return helper ? call('focus', { hwnd, toggle }) : 'unsupported'; },
     async closeWindow(hwnd) { return helper ? call('close', { hwnd }) : false; },
     async key(name) { return helper ? call('key', { name }) : false; },

@@ -508,6 +508,10 @@ namespace SurfNative {
     public static void Combo3(byte a, byte b, byte c) { keybd_event(a, 0, 0, UIntPtr.Zero); keybd_event(b, 0, 0, UIntPtr.Zero); keybd_event(c, 0, 0, UIntPtr.Zero); keybd_event(c, 0, 2, UIntPtr.Zero); keybd_event(b, 0, 2, UIntPtr.Zero); keybd_event(a, 0, 2, UIntPtr.Zero); }
     public static void Combo(byte a, byte b) { keybd_event(a, 0, 0, UIntPtr.Zero); keybd_event(b, 0, 0, UIntPtr.Zero); keybd_event(b, 0, 2, UIntPtr.Zero); keybd_event(a, 0, 2, UIntPtr.Zero); }
 
+    [DllImport("user32.dll", EntryPoint = "SetWindowPos")] static extern bool SetPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    // Under every app window, without moving, resizing or activating it (desktop gadgets).
+    public static void ToBottom(long hwnd) { SetPos(new IntPtr(hwnd), new IntPtr(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200); }
+
     // Is the foreground window covering its whole monitor (game, video)?
     public static bool ForegroundFullscreen() {
       IntPtr h = GetForegroundWindow();
@@ -515,6 +519,8 @@ namespace SurfNative {
       var cls = new StringBuilder(256); GetClassName(h, cls, 256);
       string c = cls.ToString();
       if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
+      // Alt+Tab, Win+Tab and snap layouts cover the screen too, but they are Windows, not a full-screen app
+      if (c == "XamlExplorerHostIslandWindow" || c == "MultitaskingViewFrame" || c == "TaskSwitcherWnd" || c == "ForegroundStaging") return false;
       // A maximized window is never "fullscreen": it only reaches past the screen by its invisible resize border,
       // which made SurfBar hide behind every maximized app. The visible frame (DWM) is what counts.
       if (Zoomed(h)) return false;
@@ -1379,6 +1385,7 @@ function Invoke-Cmd($cmd, $a) {
     'mute.set' { [SurfNative.Audio]::SetMute(0, [bool]$a.value); return $true }
     'apps' { return (Get-Apps) }
     'icon' { return [SurfNative.Thumbs]::Png([string]$a.path, [int]$a.size, [int]$a.flags) }
+    'win.bottom' { foreach ($h in @($a.hwnds)) { [SurfNative.Win]::ToBottom([long]$h) }; return $true }
     'focus' { return [SurfNative.Win]::Focus([long]$a.hwnd, [bool]$a.toggle) }
     'close' { [SurfNative.Win]::Close([long]$a.hwnd); return $true }
     'key' {

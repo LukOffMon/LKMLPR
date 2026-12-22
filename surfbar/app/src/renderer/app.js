@@ -86,6 +86,7 @@
 
   // ------------------------------------------------------------------ settings -> CSS
   let lastStructure = '';
+  let lastPlace = '';
   const darkMQ = window.matchMedia('(prefers-color-scheme: dark)');
   darkMQ.addEventListener('change', () => { if (S && S.theme === 'auto') applySettings(S); });
   function applySettings(next) {
@@ -117,6 +118,9 @@
     document.body.classList.toggle('pos-left', S.position === 'left');
     document.body.classList.toggle('pos-right', S.position === 'right');
     document.body.classList.toggle('vert', S.position === 'left' || S.position === 'right');
+    // the bar moved to another side: measure it again there and bring the open panel along
+    const place = [S.position, S.dockStyle, S.dockSize].join();
+    if (place !== lastPlace) { const again = () => { fitDock(true); positionPanel(); }; if (lastPlace) { requestAnimationFrame(again); setTimeout(again, 700); } lastPlace = place; } // and once more when its animation ends
     const structure = JSON.stringify([S.widgets, S.dockToggles, S.pinned.map((p) => p.name), S.showRunning]);
     if (structure !== lastStructure) { lastStructure = structure; buildDock(); }
     else { for (const s of Object.values(segs)) s.update && s.update(); requestAnimationFrame(fitDock); }
@@ -153,8 +157,8 @@
     }
   }
   // Shrink the whole dock if it doesn't fit the screen (small laptops, many widgets).
-  function fitDock() {
-    if (dock.matches(':hover')) return;
+  function fitDock(force) {
+    if (force !== true && dock.matches(':hover')) return;
     dock.style.setProperty('--fit', '1');
     const docked = document.body.classList.contains('docked');
     if (document.body.classList.contains('vert')) {
@@ -810,8 +814,8 @@
     return { el: e, update: upd, destroy: () => stop && stop() };
   };
   const barW = (label, pctFn, ms) => () => {
-    const e = el('div', '', `<div class="stack" style="width:110px;gap:4px"><span class="lbl t"></span><div class="bar"><i></i></div></div>`);
-    const upd = () => { const p = pctFn(); $('.t', e).textContent = `${label} · ${p.toFixed(0)}%`; $('.bar i', e).style.width = p + '%'; };
+    const e = el('div', '', `<span class="pv tabnum"></span><div class="stack" style="width:110px;gap:4px"><span class="lbl t"></span><div class="bar"><i></i></div></div>`);
+    const upd = () => { const p = pctFn(); $('.t', e).textContent = `${label} · ${p.toFixed(0)}%`; $('.bar i', e).style.width = p + '%'; $('.pv', e).textContent = `${p.toFixed(0)}%`; e.title = `${label} · ${p.toFixed(0)}%`; };
     return { el: e, update: upd, destroy: ticker(upd, ms) };
   };
 
@@ -1790,6 +1794,8 @@
 
   // ------------------------------------------------------------------ panels
   let current = null;
+  // panels that fill in after opening grow: place them again so they never run off the screen
+  const panelSize = new ResizeObserver(() => positionPanel());
   function openPanel(name, anchor, opts = {}) {
     if (current && current.name === name && !opts.force) { closePanel(); return; }
     closePanel(true);
@@ -1799,6 +1805,7 @@
     const p = builder(opts);
     p.el.classList.add('panel');
     layer.append(p.el);
+    panelSize.disconnect(); panelSize.observe(p.el);
     current = { name, anchor: anchor || (segs[name] && segs[name].el) || null, ...p };
     positionPanel();
     setIgnore(false);
@@ -1825,8 +1832,10 @@
     const e = current.el;
     const dr = restingRect(dock);
     const ar = current.anchor && current.anchor.isConnected && dock.contains(current.anchor) ? restingRect(current.anchor) : current.anchor && current.anchor.isConnected ? current.anchor.getBoundingClientRect() : dr;
+    const side = S.position === 'left' || S.position === 'right';
+    e.style.maxWidth = side ? `${Math.round(window.innerWidth - dr.width - 27)}px` : '';
     const w = e.offsetWidth;
-    if (S.position === 'left' || S.position === 'right') {
+    if (side) {
       // next to the bar, centred on what opened it, inside the screen
       const h = Math.min(e.offsetHeight || 560, window.innerHeight - 20);
       const cy = ar.top + ar.height / 2;
