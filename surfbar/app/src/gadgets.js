@@ -97,6 +97,30 @@ function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store
 
   function clear() { for (const g of list().slice()) remove(g.id); }
 
+  // Desktop themes (1.14): swap the gadgets for `records` ({ type, size, x, y, opts? }) in one step. Gadgets
+  // that hold something you wrote or chose (notes, photos) stay where they are. Returns what was there, so
+  // the caller can undo by handing that list back.
+  const KEEP = new Set(['note', 'photo']);
+  function replaceAll(records, keepOwn = true) {
+    const before = list().map((g) => ({ ...g, opts: { ...g.opts } }));
+    for (const g of list().slice()) if (!(keepOwn && KEEP.has(g.type))) remove(g.id);
+    for (const r of Array.isArray(records) ? records.slice(0, 40) : []) {
+      if (!r || !C.GADGETS[r.type]) continue;
+      if (keepOwn && KEEP.has(r.type) && list().some((g) => g.id === r.id)) continue;
+      const g = {
+        id: typeof r.id === 'string' && /^[\w-]{1,40}$/.test(r.id) && !list().some((x) => x.id === r.id) ? r.id : crypto.randomUUID().slice(0, 8),
+        type: r.type, size: ['s', 'm', 'l'].includes(r.size) ? r.size : 'm',
+        x: Math.round(+r.x || 0), y: Math.round(+r.y || 0), top: !!r.top,
+        opts: r.opts && typeof r.opts === 'object' && !Array.isArray(r.opts) ? r.opts : {},
+      };
+      list().push(g);
+      open(g);
+    }
+    save();
+    if (!store.settings.gadgetsShown) store.setSettings({ gadgetsShown: true });
+    return before;
+  }
+
   function send(id) {
     const w = wins.get(id), g = find(id);
     if (w && !w.isDestroyed() && g) w.webContents.send('gadget:record', g);
@@ -181,7 +205,7 @@ function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store
 
   let onSettings = () => {};
   return {
-    sync, add, remove, clear, setOpts, resize, setTop, menu, pickFolder, photoAt, folderList, applyVisibility, send,
+    sync, add, remove, clear, replaceAll, setOpts, resize, setTop, menu, pickFolder, photoAt, folderList, applyVisibility, send,
     setSettingsHandler(fn) { onSettings = fn; },
     list: () => list().slice(),
     record: (id) => find(id) || null,

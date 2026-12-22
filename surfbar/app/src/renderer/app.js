@@ -939,6 +939,58 @@
   const W_cleaner = infoW('spark', () => [CLEAN ? fmtBytes(totalClean()) : '—', 'para liberar'], 0, (e) => openPanel('optimize', e, { tab: 'clean' }));
   setInterval(() => { if (S && S.widgets.includes('cleaner')) loadClean(); }, 30 * 60 * 1000);
   const W_usb = btnW('usb', 'Expulsar una memoria USB', (e) => openPanel('usb', e));
+  // 1.14 · Claude Code usage, read from this PC's own logs (idea from Norbanner and Lucent)
+  let CLAUDE = null;
+  const loadClaude = async () => { try { CLAUDE = await api.claude.usage(); } catch { CLAUDE = null; } return CLAUDE; };
+  const W_claude = () => {
+    const w = infoW('spark', () => {
+      const u = CLAUDE;
+      if (!u || !u.available) return ['—', 'Claude Code', null, 'Aún no hay registros de Claude Code en esta PC'];
+      return [C.fmtTokens(u.today), 'Claude hoy', null, `Hoy: ${C.fmtTokens(u.today)} tokens en ${u.todayReplies} respuestas · últimas 5 h: ${C.fmtTokens(u.last5h)} · leído de tu PC, no se envía nada`];
+    }, 0, (e) => openPanel('claude', e))();
+    const stop = ticker(() => { loadClaude().then(w.update); }, 90000);
+    return { ...w, destroy: () => { stop(); w.destroy(); } };
+  };
+  // 1.14 · the app using the most memory right now (idea from Lucent's "Top RAM")
+  let TOPMEM = null;
+  const memTxt = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
+  const W_topmem = () => {
+    const w = infoW('chip', () => {
+      const p = TOPMEM;
+      if (!p) return ['—', 'Más memoria'];
+      return [memTxt(p.memMB), p.name, null, `${p.title || p.name} usa ${memTxt(p.memMB)}${p.count > 1 ? ` en ${p.count} procesos` : ''} · clic para ver los procesos`];
+    }, 0, () => openPanel('optimize', null, { force: true, tab: 'procs' }))();
+    const load = async () => {
+      try { const l = await api.care.procs(); TOPMEM = (Array.isArray(l) ? l : []).filter((x) => x && !x.protected).sort((a, b) => b.memMB - a.memMB)[0] || null; } catch { /* keep the last one */ }
+      w.update();
+    };
+    const stop = ticker(load, 30000);
+    return { ...w, destroy: () => { stop(); w.destroy(); } };
+  };
+  function ClaudePanel() {
+    const e = el('section', 'data claudep', head('Claude Code', 'Tu uso, leído de esta PC · no se envía nada') + '<div class="pbody"><div class="empty">Leyendo tus registros…</div></div>');
+    wireClose(e);
+    const body = $('.pbody', e);
+    loadClaude().then((u) => {
+      if (!u || !u.available) { body.innerHTML = '<div class="empty">No encontré registros de Claude Code en esta PC. Aparecen en cuanto lo usas.</div>'; return; }
+      const max = Math.max(1, ...u.days);
+      const dayName = (i) => { const d = new Date(); d.setDate(d.getDate() - (6 - i)); return i === 6 ? 'Hoy' : new Intl.DateTimeFormat('es-MX', { weekday: 'short' }).format(d).replace('.', ''); };
+      const ago = u.lastAt ? Math.max(0, Math.round((Date.now() - u.lastAt) / 60000)) : null;
+      body.innerHTML = `<div class="cstats"><div><span>Hoy</span><b class="tabnum">${C.fmtTokens(u.today)}</b></div><div><span>Últimas 5 h</span><b class="tabnum">${C.fmtTokens(u.last5h)}</b></div><div><span>Respuestas hoy</span><b class="tabnum">${u.todayReplies}</b></div></div>` +
+        `<div class="sect">Últimos 7 días</div><div class="cbars">${u.days.map((v, i) => `<div class="cb${i === 6 ? ' now' : ''}" title="${esc(C.fmtTokens(v))} tokens"><i style="height:${Math.max(3, Math.round(v / max * 100))}%"></i><span>${esc(dayName(i))}</span></div>`).join('')}</div>` +
+        (u.models.length ? `<div class="sect">Modelos de hoy</div>${u.models.map((m) => `<div class="trow"><div class="tic">${I('spark')}</div><div class="tx"><div class="t">${esc(m.name)}</div></div><b class="tabnum">${C.fmtTokens(m.tokens)}</b></div>`).join('')}` : '') +
+        `<div class="tip-line">${I('spark')} Cuenta entrada, salida y escritura en caché. Además leyó ${C.fmtTokens(u.todayCacheRead)} de caché hoy.${ago != null ? ` Última respuesta hace ${ago < 1 ? 'menos de un minuto' : ago + ' min'}.` : ''}</div>`;
+    });
+    return { el: e };
+  }
+  // 1.14 · desktop themes, with undo (ideas from Norbanner's desktop themes and Serpantinum's widget presets)
+  async function applyDeskTheme(k) {
+    const th = C.DESK_THEMES[k]; if (!th) return false;
+    let before;
+    try { before = await api.gadgets.theme(k); } catch (err) { toast(String((err && err.message) || err), { error: true }); return false; }
+    toast(`Escritorio «${th.label}» · toca aquí para deshacer`, { icon: 'desktop', ms: 8000, onClick: async () => { await api.gadgets.replace(before); toast('Tu escritorio quedó como estaba', { icon: 'undo' }); } });
+    return true;
+  }
   // 1.6: the real notification area. Left click, right click (the app's own menu), double and middle click
   // reach the app exactly as from the Windows tray.
   let TRAY = [];
@@ -1052,6 +1104,7 @@
     const groups = [
       ['Ajustes del dock', ['ponlo rosa', 'radio de esquinas 100', 'dock size 70', 'lupa 2.5x', 'opacidad 60', 'tema claro', 'dock arriba', 'reset']],
       ['Perfiles (1.13)', ['guarda perfil trabajo', 'perfil trabajo', 'perfiles', 'borra perfil trabajo']],
+      ['Escritorio y Claude (1.14)', ['escritorio enfoque', 'tema de escritorio panel', 'temas de escritorio', 'uso de claude']],
       ['Sistema', ['brillo 60', 'volumen 30', 'wifi off', 'apaga el bluetooth', 'mute', 'modo oscuro', 'bloquear', 'captura', 'apagar', 'reiniciar', 'suspender', 'bandeja', 'importar barra']],
       ['Configuración de Windows', ['pantalla', 'sonido', 'windows update', 'fondo de pantalla', 'impresoras', 'almacenamiento', 'apps de inicio', 'privacidad']],
       ['Respuestas', ['12*8.5', '15% de 200', '30% de descuento en 500', '100 usd a mxn', '10 km a millas', 'hora en tokio', 'días hasta navidad', 'hoy + 30 dias', 'edad 15/06/1990', 'propina 15% de 480', 'dividir 900 entre 4', 'de 80 a 100', '#ff0080 a rgb']],
@@ -1729,8 +1782,8 @@
   const relTime = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'Ahora' : m < 60 ? `Hace ${m} min` : m < 1440 ? `Hace ${Math.round(m / 60)} h` : `Hace ${Math.round(m / 1440)} días`; };
 
   const WIDGET_IMPL = { search: W_search, toggles: W_toggles, volume: W_volume, start: W_start, apps: W_apps, clock: W_clock, system: W_system, screentime: W_screentime, weather: W_weather, media: W_media, pomodoro: W_pomodoro, network: W_network, battery: W_battery, date: W_date, worldclock: W_worldclock, disk: W_disk, notes: W_notes, calendar: W_calendar,
-    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, settings: W_settings, map: W_map, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, tray: W_tray, devices: W_devices, notifications: W_notifications, taskview: W_taskview, spacer: W_spacer, separator: W_separator };
-  const WIDGET_ICON = { search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
+    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, settings: W_settings, map: W_map, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, claude: W_claude, topmem: W_topmem, tray: W_tray, devices: W_devices, notifications: W_notifications, taskview: W_taskview, spacer: W_spacer, separator: W_separator };
+  const WIDGET_ICON = { claude: 'spark', topmem: 'chip', search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
     stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', settings: 'gear', map: 'map', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
 
   const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons', zone: 'folder' };
@@ -1819,6 +1872,7 @@
   async function runAction(a, q) {
     switch (a.type) {
       case 'setting': await setSettings({ [a.setting]: a.value }); break;
+      case 'deskTheme': if (!(await applyDeskTheme(a.theme))) return false; if (q) recentAdd(q); return true;
       case 'profileSave': await setSettings({ profiles: C.saveProfile(S.profiles, a.name, S) }); break;
       case 'profileApply': { const p = C.findProfile(S.profiles, a.name); if (!p) return false; await setSettings({ ...p.s }); break; }
       case 'profileDelete': await setSettings({ profiles: (S.profiles || []).filter((p) => p.name !== a.name) }); break;
@@ -2439,17 +2493,52 @@
   const ACCENTS = ['#3d8bff', '#ff3d7f', '#ff3b3b', '#ff8a1f', '#ffcc1f', '#22c55e', '#14b8a6', '#22d3ee', '#8b5cf6', '#e8edf5'];
   function SettingsPanel(opts) {
     let tab = opts.tab || 'home';
-    const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs"></nav><div class="tabpane"></div></div>`);
+    const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabpane"></div></div>`);
     wireClose(e);
     const previews = [];
     const tabs = [['home', 'Inicio', 'star'], ['look', 'Fondo y color', 'image'], ['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
-    const nav = $('.tabs', e), pane = $('.tabpane', e);
+    const nav = $('.tabs', e);
+    let pane = $('.tabpane', e);
     tabs.forEach(([k, l, ic]) => { const b = el('button', k === tab ? 'sel' : '', `${I(ic)}${l}`); b.dataset.k = k; b.onclick = () => { tab = k; $$('button', nav).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; nav.append(b); });
     const row = (t, s, ctl, id) => `<div class="srow"${id ? ` data-id="${id}"` : ''}><div class="tx"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>${ctl}</div>`;
     const sw = (k, v) => `<button class="sw2${v ? ' on' : ''}" data-k="${k}"></button>`;
     const slider = (k, min, max, step, v, fmt) => `<div class="slider"><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${((v - min) / (max - min)) * 100}%"><span class="v">${fmt(v)}</span></div>`;
     const segc = (k, opts2, v) => `<div class="segctl" data-k="${k}">${opts2.map(([val, l]) => `<button data-v="${val}" class="${String(v) === String(val) ? 'sel' : ''}">${l}</button>`).join('')}</div>`;
     const FMT = { radius: (v) => `${v}%`, dockSize: (v) => `${v}%`, magnification: (v) => `${(+v).toFixed(1)}×`, opacity: (v) => `${v}%`, gadgetOpacity: (v) => `${v}%`, textScale: (v) => `${v}%` };
+
+    // Ctrl+K: find a setting in any tab. Each tab is drawn once into a hidden pane to read its rows.
+    let sIndex = null;
+    const buildIndex = () => {
+      const keep = { tab, pane }, out = [];
+      for (const [k, label] of tabs) {
+        const ghost = document.createElement('div');
+        pane = ghost; tab = k;
+        try { draw(); } catch { /* a tab that needs the live window */ }
+        $$('.srow', ghost).forEach((r) => { const t = $('.t', r); if (t) out.push({ tab: k, tabLabel: label, title: t.textContent.trim(), sub: ($('.s', r) || {}).textContent || '' }); });
+        $$('.sect', ghost).forEach((x) => out.push({ tab: k, tabLabel: label, title: x.textContent.trim(), sub: '', sect: true }));
+      }
+      tab = keep.tab; pane = keep.pane;
+      return out;
+    };
+    const sq = $('.ssq', e);
+    const showResults = () => {
+      const q = C.norm(sq.value);
+      if (q.length < 2) { draw(); return; }
+      if (!sIndex) { sIndex = buildIndex(); previews.splice(0).forEach((x) => x.destroy()); } // the ghost tabs' animated previews
+      const hits = sIndex.map((r) => ({ r, s: C.norm(r.title).includes(q) ? 3 : C.norm(r.sub).includes(q) ? 1 : C.norm(r.tabLabel).includes(q) ? 0.5 : 0 })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 30);
+      pane.innerHTML = `<div class="sect">${hits.length ? `Resultados para «${esc(sq.value.trim())}»` : `Nada coincide con «${esc(sq.value.trim())}»`}</div>` +
+        hits.map(({ r }, i) => `<button class="sres" data-i="${i}"><b>${esc(r.title)}</b><span>${esc(r.tabLabel)}${r.sub ? ' · ' + esc(r.sub.slice(0, 90)) : ''}</span></button>`).join('');
+      $$('.sres', pane).forEach((b) => { b.onclick = () => {
+        const r = hits[+b.dataset.i].r;
+        sq.value = ''; tab = r.tab; $$('button', nav).forEach((x) => x.classList.toggle('sel', x.dataset.k === tab)); draw();
+        const row = [...pane.querySelectorAll(r.sect ? '.sect' : '.srow .t')].find((x) => x.textContent.trim() === r.title);
+        const target = row && (r.sect ? row : row.closest('.srow'));
+        if (target) { target.scrollIntoView({ block: 'center' }); target.classList.add('sflash'); setTimeout(() => target.classList.remove('sflash'), 1600); }
+      }; });
+    };
+    sq.addEventListener('input', debounce(showResults, 120));
+    sq.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && sq.value) { ev.stopPropagation(); sq.value = ''; draw(); } if (ev.key === 'Enter') { const b = $('.sres', pane); if (b) b.click(); } });
+    e.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); sq.focus(); sq.select(); } });
 
     function draw() {
       previews.splice(0).forEach((p) => p.destroy());
@@ -2554,6 +2643,8 @@
           row('Bloquear posiciones', 'Evita moverlos sin querer; clic derecho en un gadget para cambiarlo', sw('gadgetLock', S.gadgetLock)) +
           row('Alinear a una cuadrícula', 'Al soltarlos quedan alineados', sw('gadgetSnap', S.gadgetSnap)) +
           row('Opacidad de los gadgets', '', slider('gadgetOpacity', 40, 100, 1, S.gadgetOpacity, FMT.gadgetOpacity)) +
+          `<div class="sect">Temas de escritorio · un clic acomoda varios gadgets</div><div class="dthemes">${Object.entries(C.DESK_THEMES).map(([k, t]) => `<button class="dtheme" data-k="${k}"><b>${esc(t.label)}</b><span>${esc(t.desc)}</span></button>`).join('')}</div>` +
+          `<div class="tip-line">${I('spark')} Un tema cambia tus gadgets por los suyos; tus notas y fotos se quedan. Puedes deshacerlo desde el aviso, o escribir «escritorio enfoque».</div>` +
           `<div class="sect">En tu escritorio</div><div class="wlist gl"><div class="empty">Cargando…</div></div><div class="sect">Galería · clic para ponerlo en el escritorio</div><div class="gallery">${Object.entries(C.GADGETS).map(([k, g]) => `<div class="gcard"><div class="witem" style="background:none;padding:0"><div class="ico">${I(GADGET_ICON[k] || 'widget')}</div></div><div class="tx"><div class="t">${esc(g.label)}</div><div class="s muted" style="font-size:11px">${esc(g.desc)}</div></div><button class="iconbtn add" data-g="${k}" title="Poner en el escritorio" aria-label="Poner ${esc(g.label)} en el escritorio">${I('plus')}</button></div>`).join('')}</div>` +
           `<div class="tip-line">${I('spark')} Arrastra un gadget para moverlo · clic derecho para tamaño, siempre visible o quitarlo · también puedes escribir «gadget reloj» o «post-it llamar a Ana».</div>`;
         const drawList = async () => {
@@ -2570,6 +2661,7 @@
           });
         };
         drawList();
+        $$('.dtheme', pane).forEach((b) => { b.onclick = async () => { if (await applyDeskTheme(b.dataset.k)) setTimeout(drawList, 400); }; });
         $$('.add[data-g]', pane).forEach((b) => { b.onclick = async () => { try { await api.gadgets.add(b.dataset.g); toast(`${C.GADGETS[b.dataset.g].label} en el escritorio`, { icon: 'desktop' }); drawList(); } catch (err) { toast(String(err.message || err), { error: true }); } }; });
       } else if (tab === 'access') {
         pane.innerHTML =
@@ -2825,7 +2917,7 @@
   }
   if (api.onCanvas) api.onCanvas(onCanvasMove);
 
-  const PANELS = { map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
+  const PANELS = { claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));
@@ -2883,6 +2975,14 @@
   });
   api.onMedia((m) => { M = m; segs.media && segs.media.update(); if (current && current.name === 'media') current.refresh(); });
   if (api.onLiquid) api.onLiquid((l) => { L = l; segs.media && segs.media.update(); if (current && current.name === 'media') current.refresh(); });
+  // `SurfBar.exe --run "…"`: the same as typing it in the search and pressing Enter (1.14)
+  if (api.onCliRun) api.onCliRun(async (text) => {
+    const it = C.interpret(String(text || ''), { settings: S, toggles: TOG, volume: T.volume });
+    const a = it.actions[0];
+    if (a) { if (!(await runAction(a, text))) toast(`No se pudo: «${text}»`, { error: true }); return; }
+    if (it.answer) { toast(`${text} = ${it.answer.text}`); return; }
+    toast(`SurfBar no entendió «${text}»`, { error: true });
+  });
   api.onPanel((p) => { const name = typeof p === 'string' ? p : p.name; openPanel(name, segs[name] && segs[name].el, { force: true, ...(p && p.opts ? p.opts : {}) }); });
   if (api.onData) api.onData(({ key, value }) => {
     D[key] = value;

@@ -1,5 +1,16 @@
 # SurfBar — cambios
 
+## 1.14.0
+**Tu uso de Claude Code en la barra, temas de escritorio en un clic, buscar en Ajustes y SurfBar desde la línea de comandos.**
+
+### Nuevo
+- **Widget de Claude Code.** Muestra cuántos tokens llevas hoy. Al pasar el ratón ves también las últimas 5 horas y cuántas respuestas fueron. Con un clic se abre un panel con la semana en barras y los modelos que usaste. Lo lee de los registros que Claude Code ya guarda en tu PC (`~/.claude/projects`): no inicia sesión, no usa tu cuenta y no envía nada. También con «uso de claude».
+- **Widget «Más memoria».** Dice qué app usa más memoria ahora (por ejemplo, «2.1 GB · chrome») y se actualiza cada 30 segundos. Un clic abre Optimizar → Procesos.
+- **Temas de escritorio.** Acomodan varios gadgets de una vez, en las esquinas, sin encimarse y ajustados a tu pantalla: Mínimo, Panel, Estación de música, Monitor del sistema, Reloj de escritorio y Enfoque. En Ajustes → Gadgets o escribiendo «escritorio enfoque». Tus notas y fotos se quedan, y el aviso trae un botón para deshacer.
+- **Buscar en Ajustes (Ctrl+K).** Escribe «opacidad», «perfiles» o «visualizador» y SurfBar te muestra en qué pestaña está. Un clic te lleva al ajuste y lo resalta.
+- **SurfBar desde la línea de comandos.** `SurfBar.exe --run "perfil noche"` hace lo mismo que escribirlo en la búsqueda. Sirve para accesos directos, el Programador de tareas o tus scripts. Si SurfBar ya está abierto, lo hace ahí mismo.
+- 8 pruebas automáticas nuevas.
+
 ## 1.13.0
 **Perfiles, la rueda sobre la barra y una red de seguridad si SurfBar se cierra de golpe.**
 

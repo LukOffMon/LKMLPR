@@ -18,6 +18,8 @@ const { createGadgets } = require('./gadgets');
 const { createLiquid, SITE: LIQUID_SITE } = require('./liquid');
 const { createLiquidPlayer } = require('./liquid-player');
 const { createLiquidAccount } = require('./liquid-account');
+const { createClaudeUsage } = require('./claude-usage');
+const claudeUsage = createClaudeUsage();
 let updating = false;
 
 const REPO = 'LukOffMon/LKMLPR';
@@ -940,6 +942,14 @@ function ipc() {
   h('gadget:add', (type, opts) => gadgets.add(String(type), opts));
   h('gadget:remove', (id) => gadgets.remove(String(id)));
   h('gadget:clear', () => { gadgets.clear(); return true; });
+  // desktop themes (1.14): lay a theme out on the gadgets' screen; returns the gadgets that were there (undo)
+  h('gadgets:theme', (name) => {
+    if (!C.DESK_THEMES[name]) throw new Error('Ese tema de escritorio no existe');
+    return gadgets.replaceAll(C.deskLayout(name, screen.getPrimaryDisplay().workArea));
+  });
+  h('gadgets:replace', (list) => { gadgets.replaceAll(list); return true; });
+  // Claude Code usage (1.14): read from the local logs only, at most once a minute
+  h('claude:usage', () => claudeUsage.get().catch(() => ({ available: false })));
   h('gadget:get', (id) => gadgets.record(String(id)));
   h('gadget:set', (id, patch) => gadgets.setOpts(String(id), patch));
   h('gadget:resize', (id, size) => { if (['s', 'm', 'l'].includes(size)) gadgets.resize(String(id), size); return true; });
@@ -1404,6 +1414,7 @@ async function boot() {
   });
   win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
   win.webContents.once('did-finish-load', () => setTimeout(announceUpdate, 3000));
+  { const t = C.cliRunText(argv); if (t) win.webContents.once('did-finish-load', () => setTimeout(() => send('cli:run', t), 2500)); }
   setInterval(watchWallpaper, 20 * 1000); // picks up wallpaper changes (glass, colors, "Tu fondo")
   setTimeout(() => { wallSeen = wallpaperStamp(); applyWallColors(true); }, 2500);
   platform.start().then(() => { applyTaskbar(); listApps(); applyWallpaper(); applyTrayHost(); applyCanvas(); }).catch((e) => { console.error('helper', e.message); listApps(); });
@@ -1428,7 +1439,8 @@ async function boot() {
 if (!restoreOnly && !selfTestOut && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => openPanel('search'));
+  // `SurfBar.exe --run "perfil noche"` while SurfBar runs: do it; a plain second launch opens the search
+  app.on('second-instance', (_e, args) => { const t = C.cliRunText(args); if (t) send('cli:run', t); else openPanel('search'); });
   app.whenReady().then(boot);
   app.on('window-all-closed', () => { /* the dock lives in the tray */ });
   app.on('before-quit', async (e) => {
