@@ -1,5 +1,14 @@
 # SurfBar — cambios
 
+## 1.14.1
+**Arreglos: Alt+Tab, el borde de abajo y la barra en otras posiciones.**
+
+- **Los gadgets ya no salen en Alt+Tab.** Aparecían como si fueran apps y se escondían al momento, porque SurfBar confundía el selector de Alt+Tab con un juego a pantalla completa. Al salir de un juego o un video, los gadgets vuelven detrás de tus ventanas, no encima.
+- **Sin franja abajo.** Con «Ocultar el dock automáticamente», las ventanas maximizadas llegan hasta el borde de la pantalla; antes quedaba una línea de 2 píxeles.
+- **Barra arriba o a los lados.** Al cambiarla de lado, la barra, su ventana y el panel abierto se mueven a la vez. Los paneles que se llenan después de abrirse (como Claude Code) ya no se salen de la pantalla, y Ajustes cabe aunque la barra sea grande.
+- **Barra a los lados:** la bandeja, la fecha, la batería, la luna y el progreso del día ya no salen como cuadros vacíos, y los iconos quedan centrados.
+- 5 pruebas automáticas nuevas.
+
 ## 1.14.0
 **Tu uso de Claude Code en la barra, temas de escritorio en un clic, buscar en Ajustes y SurfBar desde la línea de comandos.**
 

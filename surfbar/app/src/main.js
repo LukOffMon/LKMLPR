@@ -57,9 +57,10 @@ const send = (ch, payload) => {
 };
 const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
+// A bar that hides itself reserves nothing: the 2 px it used to keep showed as a strip under maximized windows.
 function barMetrics(s) {
   const bar = Math.round(30 + 34 * s.dockSize / 100);
-  return { bar, reserve: s.autoHideDock ? 2 : bar + (s.dockStyle === 'docked' ? 0 : 14) };
+  return { bar, reserve: s.autoHideDock ? 0 : bar + (s.dockStyle === 'docked' ? 0 : 14) };
 }
 
 function targetDisplay() {
@@ -238,6 +239,8 @@ function updateSettings(patch, opts = {}) {
   if ('wallpaper' in patch || ('accent' in patch && s.wallpaper.enabled)) applyWallpaper();
   if ('glass' in patch || 'displayId' in patch) sendGlass();
   if (gadgets && ('gadgetsShown' in patch || 'gadgetOpacity' in patch)) gadgets.applyVisibility();
+  // move SurfBar's window together with the bar; re-reserving the work area can wait
+  if ('position' in patch && before.position !== s.position) layoutWindow();
   if ('displayId' in patch) { layoutWindow(); if (s.hideTaskbar) applyTaskbarSoon(); }
   if ('autoHideDock' in patch || 'dockStyle' in patch) { if (s.hideTaskbar) applyTaskbarSoon(); }
   if ('hideTaskbar' in patch) applyTaskbar();
@@ -1392,7 +1395,7 @@ async function boot() {
 
   ipc();
   createWindow();
-  gadgets = createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store, isWin, onChange: () => rebuildTray() });
+  gadgets = createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store, isWin, onChange: () => rebuildTray(), toBottom: (hwnds) => platform.toBottom(hwnds).catch(() => {}) });
   gadgets.setSettingsHandler((patch) => updateSettings(patch));
   if (selfTestOut) { selfTest(selfTestOut); return; }
 
