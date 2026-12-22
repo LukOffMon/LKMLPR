@@ -28,3 +28,5 @@ npm run dist:win               # instalador + portable (en Windows)
 
 ## Créditos
 Algunas ideas de la 1.4 (dock de vidrio, expulsar USB, ignorar copias de gestores de contraseñas, atajo de rescate) se inspiran en [WinGlass](https://github.com/Ayoub-Yone/WinGlass) de Ayoub-Yone (licencia MIT). SurfBar no incluye código de WinGlass: todo está escrito de nuevo para Electron.
+
+Las ideas de la 1.13 y la 1.14 (perfiles, temas de escritorio, buscar en Ajustes, `--run`, uso de Claude Code, la app con más memoria, la rueda sobre la barra) se inspiran en [Norbanner](https://github.com/NobodyNot543/Norbanner) de NobodyNot543 (MIT), [Lucent](https://github.com/Ayoub-Yone/Lucent) de Ayoub-Yone (MIT), [glass-dock](https://github.com/Nixouuu/glass-dock) de Nixouuu, [Familiar](https://familiardesktop.com) y [Serpantinum](https://github.com/ilyamiro/serpantinum) de ilyamiro (AGPL-3.0). SurfBar no copia código de ninguno: todo se escribió de nuevo.

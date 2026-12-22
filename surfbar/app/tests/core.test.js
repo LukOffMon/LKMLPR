@@ -179,7 +179,7 @@ test('v1.1 commands: settings pages, web, utilities, power, productivity', () =>
   // nothing regressed
   assert.equal(I('12*8.5').answer.text, '102');
   assert.equal(act('make it pink').value, '#ff3d7f');
-  assert.equal(Object.keys(C.WIDGETS).length, 57);
+  assert.equal(Object.keys(C.WIDGETS).length, 59); // 1.14: claude, topmem
 });
 
 test('v1.3: typos, discounts, brightness, tasks with dates', () => {

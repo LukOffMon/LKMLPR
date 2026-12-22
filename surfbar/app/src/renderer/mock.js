@@ -174,9 +174,15 @@
         async remove(id) { list = list.filter((g) => g.id !== id); save(); return true; },
         async clear() { list = []; save(); return true; },
         async resize(id, size) { const g = list.find((x) => x.id === id); if (g) { g.size = size; save(); } return true; },
+        async theme(name) { const before = list.slice(); list = SurfCore.deskLayout(name, { x: 0, y: 0, width: 1600, height: 700 }).map((g, i) => ({ ...g, id: 'd' + i, opts: {} })); save(); return before; },
+        async replace(l) { list = Array.isArray(l) ? l.slice() : []; save(); return true; },
       };
     })(),
     onData: on('data'),
+    // 1.14 (demo data): a day of Claude Code use
+    claude: { async usage() { return { available: true, today: 1843000, todayCacheRead: 21400000, todayReplies: 212, last5h: 612000, last5hReplies: 71, models: [{ name: 'Opus 5.5', tokens: 1510000 }, { name: 'Sonnet 5.5', tokens: 333000 }], days: [420000, 0, 797000, 1210000, 83000, 960000, 1843000], lastAt: Date.now() - 4 * 60000 }; } },
+    onCliRun: on('cli:run'),
+    __emit: emit, // demo only: lets the UI walkthrough fire main-process events (cli:run…)
     // 1.6 (demo data)
     tray: { async list() { return []; }, async click() { return true; } }, onTray() {},
     // demo infinite desktop: three windows that slide with the offset

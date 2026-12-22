@@ -480,6 +480,8 @@
     taskview: { label: 'Vista de tareas', desc: 'Todas las ventanas y los escritorios virtuales', words: ['task view', 'vista de tareas', 'escritorios virtuales', 'virtual desktops'] },
     cleaner: { label: 'Limpieza', desc: 'Cuánto espacio puedes recuperar', words: ['cleaner', 'widget limpieza', 'espacio recuperable'] },
     usb: { label: 'USB', desc: 'Expulsa memorias USB con un clic', words: ['usb', 'memoria usb', 'expulsar', 'pendrive', 'eject'] },
+    claude: { label: 'Claude Code', desc: 'Tokens de hoy y de las últimas 5 horas, leídos de tu PC', words: ['claude', 'claude code', 'uso de claude', 'tokens', 'ia', 'ai usage'] },
+    topmem: { label: 'Más memoria', desc: 'La app que más memoria usa ahora', words: ['memoria', 'ram', 'top ram', 'mas memoria', 'proceso', 'que consume'] },
     spacer: { label: 'Espacio', desc: 'Separa grupos de widgets', words: ['spacer', 'espacio', 'hueco'] },
     separator: { label: 'Separador', desc: 'Una línea fina entre widgets', words: ['separator', 'separador', 'linea'] },
   };
@@ -601,6 +603,71 @@
   }
   const QUOTES = [['La simplicidad es la máxima sofisticación.', 'Leonardo da Vinci'], ['Hecho es mejor que perfecto.', 'Anónimo'], ['No cuentes los días, haz que los días cuenten.', 'Muhammad Ali'], ['El secreto para avanzar es empezar.', 'Mark Twain'], ['La mejor forma de predecir el futuro es crearlo.', 'Peter Drucker'], ['Lo que no se mide no se puede mejorar.', 'Peter Drucker'], ['Un viaje de mil millas comienza con un paso.', 'Lao Tsé'], ['Haz hoy lo que otros no quieren, mañana vivirás como otros no pueden.', 'Jerry Rice'], ['La disciplina es el puente entre metas y logros.', 'Jim Rohn'], ['Si puedes soñarlo, puedes hacerlo.', 'Walt Disney'], ['La creatividad es la inteligencia divirtiéndose.', 'Albert Einstein'], ['Cae siete veces, levántate ocho.', 'Proverbio japonés'], ['El tiempo es lo más valioso que puedes gastar.', 'Theophrastus'], ['La suerte es lo que sucede cuando la preparación se encuentra con la oportunidad.', 'Séneca'], ['Menos, pero mejor.', 'Dieter Rams'], ['Sé el cambio que quieres ver en el mundo.', 'Gandhi'], ['El éxito es la suma de pequeños esfuerzos repetidos día tras día.', 'Robert Collier'], ['Todo parece imposible hasta que se hace.', 'Nelson Mandela'], ['Enfócate en el progreso, no en la perfección.', 'Anónimo'], ['Las olas no se detienen, pero puedes aprender a surfear.', 'Jon Kabat-Zinn'], ['Lo que haces cada día importa más que lo que haces de vez en cuando.', 'Gretchen Rubin'], ['No esperes. El momento nunca será el justo.', 'Napoleon Hill'], ['La calma es un superpoder.', 'Anónimo'], ['Primero haz lo necesario, luego lo posible, y de pronto harás lo imposible.', 'Francisco de Asís'], ['Quien tiene un porqué para vivir puede soportar casi cualquier cómo.', 'Friedrich Nietzsche'], ['La paciencia es amarga, pero su fruto es dulce.', 'Jean-Jacques Rousseau'], ['El mejor momento para plantar un árbol fue hace 20 años; el segundo mejor es ahora.', 'Proverbio chino'], ['Haz una cosa a la vez, y hazla bien.', 'Anónimo'], ['Descansar también es avanzar.', 'Anónimo'], ['La curiosidad es la mecha en la vela del aprendizaje.', 'William Arthur Ward']];
   const GADGET_SCALE = { s: 0.8, m: 1, l: 1.3 };
+
+  // Desktop themes: a whole set of gadgets laid out in one click (ideas from Norbanner's desktop themes and
+  // Serpantinum's widget presets, rebuilt on SurfBar's own gadgets). Each item names a corner or the center;
+  // items in the same spot stack away from the edge in the order given.
+  const DESK_THEMES = {
+    minimal: { label: 'Mínimo', desc: 'Solo un reloj grande en el centro', items: [['bigclock', 'l', 'c']] },
+    dashboard: { label: 'Panel', desc: 'Reloj, clima, calendario, tareas y tu equipo', items: [['bigclock', 'm', 'tl'], ['weather', 'm', 'tl'], ['calendar', 'm', 'tr'], ['todo', 'm', 'tr'], ['system', 'm', 'bl']] },
+    music: { label: 'Estación de música', desc: 'Reproductor y visualizador con la hora', items: [['bigclock', 'm', 'tl'], ['media', 'l', 'bc'], ['visualizer', 'l', 'bc']] },
+    monitor: { label: 'Monitor del sistema', desc: 'CPU, red, discos, batería y tiempo en pantalla', items: [['system', 'm', 'tr'], ['network', 'm', 'tr'], ['disks', 'm', 'tr'], ['screentime', 'm', 'br'], ['battery', 'm', 'br']] },
+    desk: { label: 'Reloj de escritorio', desc: 'Reloj analógico, relojes del mundo, calendario y la luna', items: [['clock', 'l', 'tl'], ['worldclock', 'm', 'tl'], ['calendar', 'm', 'tr'], ['moon', 'm', 'tr']] },
+    focus: { label: 'Enfoque', desc: 'Pomodoro, tareas, hábitos y agua', items: [['pomodoro', 'm', 'tl'], ['todo', 'm', 'tl'], ['habits', 'm', 'tr'], ['water', 'm', 'tr']] },
+  };
+  // [{ type, size, x, y }] inside `area` ({ x, y, width, height }), nothing overlapping or off the screen.
+  function deskLayout(name, area, margin = 32, gap = 18) {
+    const th = DESK_THEMES[name]; if (!th) return [];
+    const stacks = {};
+    const out = [];
+    for (const [type, size, spot] of th.items) {
+      const sz = gadgetSize(type, size); if (!sz) continue;
+      const used = stacks[spot] || 0;
+      const top = spot[0] === 't' || spot === 'c';
+      const left = spot.endsWith('l'), right = spot.endsWith('r');
+      let x = left ? area.x + margin : right ? area.x + area.width - margin - sz.w : area.x + Math.round((area.width - sz.w) / 2);
+      let y = spot === 'c' ? area.y + Math.round((area.height - sz.h) / 2) + used
+        : top ? area.y + margin + used : area.y + area.height - margin - used - sz.h;
+      let r = placeGadget({ x, y, width: sz.w, height: sz.h }, area, 0);
+      stacks[spot] = used + sz.h + gap;
+      // a small screen: the stack ran into another one, so take the first free spot, or leave it out
+      const taken = out.map((g) => { const s = gadgetSize(g.type, g.size); return { x: g.x, y: g.y, width: s.w, height: s.h }; });
+      const hits = (a) => taken.some((t) => a.x < t.x + t.width && a.x + a.width > t.x && a.y < t.y + t.height && a.y + a.height > t.y);
+      if (hits(r)) {
+        const f = freeSpot(sz, taken, area, gap);
+        r = { x: f.x, y: f.y, width: sz.w, height: sz.h };
+        if (hits(r)) continue;
+      }
+      out.push({ type, size, x: Math.round(r.x), y: Math.round(r.y) });
+    }
+    return out;
+  }
+  // Token counts as people read them: "1.2 M", "34 k", "812".
+  function fmtTokens(n) {
+    if (!(n > 0)) return '0';
+    if (n >= 1e9) return `${(n / 1e9).toFixed(1)} B`;
+    if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} M`;
+    if (n >= 1e3) return `${Math.round(n / 1e3)} k`;
+    return String(Math.round(n));
+  }
+  // SurfBar from a terminal, a shortcut or a script (idea from Norbanner's `norbanner shell …`):
+  //   SurfBar.exe --run "perfil noche"     SurfBar.exe --run=volumen 30
+  // Returns the text to run, or '' when the command line asks for nothing.
+  function cliRunText(argv) {
+    const a = Array.isArray(argv) ? argv.map(String) : [];
+    for (let i = 0; i < a.length; i++) {
+      if (a[i].startsWith('--run=')) return a[i].slice(6).trim().slice(0, 300);
+      if (a[i] === '--run') return a.slice(i + 1).filter((x) => !x.startsWith('--')).join(' ').trim().slice(0, 300);
+    }
+    return '';
+  }
+  function matchDeskTheme(text) {
+    const q = norm(text).replace(/^(el |la )/, '');
+    if (!q) return null;
+    for (const [k, t] of Object.entries(DESK_THEMES)) if (norm(t.label) === q || k === q) return k;
+    for (const [k, t] of Object.entries(DESK_THEMES)) if (norm(t.label).startsWith(q) || q.length >= 4 && norm(t.label).includes(q)) return k;
+    return null;
+  }
   function gadgetSize(type, size) {
     const g = GADGETS[type]; if (!g) return null;
     const k = GADGET_SCALE[size] || 1;
@@ -1153,6 +1220,7 @@
     if (/^(ayuda|help|que puedes hacer|comandos|commands|funciones|que sabes hacer|\?)$/.test(q)) push({ key: 'help', type: 'panel', panel: 'help', icon: 'spark', title: 'Todo lo que puedes pedirle a SurfBar', sub: 'Más de 100 comandos con ejemplos', primary: 'Ver' });
     moreCommands(raw, q, push, ans, now);
     profileCommands(raw, q, push, (ctx && ctx.settings) || {});
+    deskCommands(raw, q, push);
   }
 
   // ---------- 1.5: desktop gadgets + more answers ----------
@@ -1180,6 +1248,17 @@
     if (liq) return 'liquid';
     if (sys) return 'system';
     return enabled !== false ? 'liquid' : 'none';
+  }
+
+  // "tema de escritorio panel", "escritorio mínimo", "temas de escritorio"; "uso de claude".
+  function deskCommands(raw, q, push) {
+    let m;
+    if ((m = q.match(/^(?:tema(?: de escritorio)?|escritorio|pon el escritorio|acomoda el escritorio(?: como)?)\s+(.+)$/))) {
+      const k = matchDeskTheme(m[1]);
+      if (k) push({ key: `desk:${k}`, type: 'deskTheme', theme: k, icon: 'desktop', title: `Tema de escritorio «${DESK_THEMES[k].label}»`, sub: `Gadgets · ${DESK_THEMES[k].desc}. Puedes deshacerlo`, primary: 'Aplicar', done: `Escritorio «${DESK_THEMES[k].label}»` });
+    }
+    if (/^(temas de escritorio|temas del escritorio|desktop themes|presets de gadgets)$/.test(q)) push({ key: 'panel:deskthemes', type: 'panel', panel: 'settings', opts: { tab: 'gadgets' }, icon: 'desktop', title: 'Temas de escritorio', sub: Object.values(DESK_THEMES).map((t) => t.label).join(' · '), primary: 'Ver' });
+    if (/^(uso de claude|claude code|tokens de claude|cuanto claude|claude usage|uso de ia)$/.test(q)) push({ key: 'panel:claude', type: 'panel', panel: 'claude', icon: 'spark', title: 'Tu uso de Claude Code', sub: 'Tokens de hoy, últimas 5 horas y la semana · leído de tu PC', primary: 'Ver' });
   }
 
   // "guarda perfil trabajo", "perfil trabajo" (or just "trabajo"), "borra perfil trabajo", "perfiles".
@@ -1304,6 +1383,6 @@
   return {
     norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    pickPlayer, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
+    pickPlayer, DESK_THEMES, deskLayout, matchDeskTheme, cliRunText, fmtTokens, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });
