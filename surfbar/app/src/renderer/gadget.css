@@ -166,5 +166,6 @@ body.playing .media .art { transform: scale(1.04); }
 /* visualizer: bars fill the card, a hint when nothing plays */
 .g-visualizer { padding: calc(12px * var(--k)) calc(12px * var(--k)) calc(10px * var(--k)); }
 .g-visualizer canvas.viz { position: absolute; inset: calc(12px * var(--k)) calc(12px * var(--k)) calc(10px * var(--k)); width: calc(100% - 24px * var(--k)); height: calc(100% - 22px * var(--k)); }
+.g-buddy canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .g-visualizer .viz-hint { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(12px * var(--k)); opacity: 0; transition: opacity .6s; pointer-events: none; }
 .g-visualizer.quiet .viz-hint { opacity: .8; }

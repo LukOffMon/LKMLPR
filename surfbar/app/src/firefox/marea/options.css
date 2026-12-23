@@ -1,0 +1,14 @@
+main { width: min(680px, 100%); margin: 0 auto; padding: 32px 20px 60px; font-size: 14px; }
+header { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+h1 { margin: 0; font-size: 24px; } header p { margin: 0; }
+h2 { margin: 26px 0 8px; font-size: 15px; }
+.box { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.opt { display: flex; align-items: center; gap: 16px; padding: 13px 16px; }
+.opt + .opt { border-top: 1px solid var(--line); }
+.opt > div { flex: 1; min-width: 0; }
+.opt b { display: block; }
+.opt input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.opt .field { width: 210px; }
+textarea.field { width: 100% !important; min-height: 76px; resize: vertical; font: inherit; color: inherit; }
+.opt.tall { display: block; } .opt.tall textarea { margin-top: 8px; }
+#note { position: sticky; bottom: 0; background: var(--bg); }

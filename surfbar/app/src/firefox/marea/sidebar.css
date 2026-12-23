@@ -1,0 +1,17 @@
+body { display: flex; flex-direction: column; height: 100vh; min-width: 200px; }
+header { padding: 10px; display: grid; gap: 9px; }
+main { flex: 1; overflow: auto; padding: 0 6px; }
+footer { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 10px 0; }
+footer .btn { flex: 1 1 auto; font-size: 12px; padding: 6px 9px; }
+.space { display: inline-flex; align-items: center; gap: 7px; }
+.space.on { background: var(--card); color: var(--text); border-color: var(--c); }
+.space.over { outline: 2px dashed var(--c); }
+.row { cursor: pointer; }
+.row.active { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
+.row.asleep { opacity: .55; }
+.row .x { opacity: 0; width: 24px; height: 24px; border-radius: 7px; flex: none; }
+.row:hover .x, .row:focus-within .x { opacity: 1; }
+.row .x:hover { background: var(--hover); color: var(--bad); }
+.edit { display: flex; gap: 6px; flex-wrap: wrap; }
+.edit .field { flex: 1 1 110px; padding: 6px 9px; }
+.edit .btn { padding: 5px 9px; font-size: 12px; }

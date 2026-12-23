@@ -17,6 +17,8 @@
       const r = canvas.getBoundingClientRect();
       W = Math.max(64, Math.round(r.width * o.scale)); H = Math.max(64, Math.round(r.height * o.scale));
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+      if (o.style === 'snow' && !parts.length) for (let i = 0; i < 170; i++) { const z = 0.3 + Math.random() * 0.7; parts.push({ x: Math.random(), y: Math.random(), z, s: Math.random() * 7 }); }
+      if (o.style === 'stars' && !parts.length) for (let i = 0; i < 260; i++) parts.push({ x: Math.random(), y: Math.random() ** 1.3, z: Math.random(), s: Math.random() * 7 });
       if (o.style === 'particles' && parts.length === 0) {
         const n = Math.round(Math.min(110, (W * H) / 9000));
         for (let i = 0; i < n; i++) parts.push({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - 0.5) * 0.35, vy: (Math.random() - 0.5) * 0.35, r: 0.8 + Math.random() * 1.8 });
@@ -76,6 +78,53 @@
       gr.addColorStop(0, rgba(a, 1)); gr.addColorStop(1, rgba(b, 1));
       g.fillStyle = gr; g.fillRect(0, 0, W, H);
     }
+    // 2.0 · a range of hills. `seed` keeps each one the same shape on every frame.
+    function hills(base, amp, seed, shift, color) {
+      g.beginPath(); g.moveTo(0, H);
+      for (let x = 0; x <= W + 6; x += 6) { const u = (x - shift) / W; g.lineTo(x, H * base - H * amp * (0.55 * Math.sin(u * 5.1 + seed) + 0.3 * Math.sin(u * 11.7 + seed * 2.3) + 0.12 * Math.abs(Math.sin(u * 23 + seed * 5)) + 0.03 * Math.sin(u * 71 + seed))); }
+      g.lineTo(W, H); g.closePath(); g.fillStyle = color; g.fill();
+    }
+    const sky = (top, low) => { const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, rgba(top, 1)); bg.addColorStop(1, rgba(low, 1)); g.fillStyle = bg; g.fillRect(0, 0, W, H); };
+    function drawMountains(t) {
+      const acc = hexRgb(o.accent), d = new Date(), hr = d.getHours() + d.getMinutes() / 60;
+      const day = Math.max(0, Math.sin(((hr - 6) / 13) * Math.PI)); // 0 at night, 1 at midday
+      const haze = mix(mix(acc, [255, 170, 120], 0.45), [225, 238, 255], day * 0.6);
+      sky(mix(mix(deep, acc, 0.12), mix(acc, [120, 180, 240], 0.5), day), mix(mix(deep, acc, 0.45), haze, 0.35 + day * 0.65));
+      // the sun by day, the moon by night, where the hour puts it
+      const p = hr >= 6 && hr < 19 ? (hr - 6) / 13 : ((hr + 5) % 24) / 11, mx = W * (0.12 + 0.76 * p) + px() * 0.1, my = H * (0.5 - 0.34 * Math.sin(p * Math.PI)), mr = H * 0.045;
+      const glow = g.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 7); glow.addColorStop(0, 'rgba(255,250,235,.4)'); glow.addColorStop(1, 'rgba(255,250,235,0)');
+      g.fillStyle = glow; g.fillRect(0, 0, W, H); g.beginPath(); g.arc(mx, my, mr, 0, Math.PI * 2); g.fillStyle = 'rgba(255,250,238,.95)'; g.fill();
+      for (let i = 0; i < 5; i++) {
+        const near = i / 4;
+        hills(0.6 + i * 0.09, 0.2 - i * 0.03, 1.3 + i * 2.1, px() * (0.15 + near * 0.5) + Math.sin(t * 0.02 + i) * W * 0.012, rgba(mix(mix(haze, acc, 0.35), deep, 0.28 + near * 0.66), 1));
+        const fog = g.createLinearGradient(0, H * (0.6 + i * 0.095), 0, H * (0.72 + i * 0.095)); fog.addColorStop(0, rgba(haze, 0)); fog.addColorStop(1, rgba(haze, 0.13 * (1 - near) * (0.75 + 0.25 * Math.sin(t * 0.15 + i))));
+        g.fillStyle = fog; g.fillRect(0, H * (0.6 + i * 0.095), W, H);
+      }
+    }
+    function drawSnow(t) {
+      const acc = hexRgb(o.accent);
+      sky(mix(deep, acc, 0.14), mix(mix(deep, acc, 0.5), [200, 220, 245], 0.22));
+      hills(0.8, 0.07, 2.2, px() * 0.2, rgba(mix(mix(deep, acc, 0.45), [210, 225, 245], 0.25), 1));
+      for (const f of parts) {
+        const y = wrap(f.y * H + t * H * 0.045 * (0.4 + f.z) + py() * f.z, H + 10) - 5, x = wrap(f.x * W + Math.sin(t * 0.5 + f.s) * W * 0.012 * f.z + t * W * 0.004 * f.z + px() * f.z, W + 10) - 5;
+        g.beginPath(); g.arc(x, y, Math.max(0.7, H * 0.0042 * f.z), 0, Math.PI * 2); g.fillStyle = `rgba(255,255,255,${0.25 + f.z * 0.6})`; g.fill();
+      }
+      hills(0.93, 0.04, 5.4, px() * 0.6, rgba(mix([232, 240, 252], acc, 0.18), 1));
+    }
+    function drawStars(t) {
+      const acc = hexRgb(o.accent);
+      sky(mix(deep, [0, 0, 0], 0.35), mix(deep, acc, 0.4));
+      const milky = g.createLinearGradient(0, H * 0.75, W, H * 0.05); milky.addColorStop(0.25, rgba(acc, 0)); milky.addColorStop(0.5, rgba(mix(acc, [255, 255, 255], 0.35), 0.16)); milky.addColorStop(0.75, rgba(acc, 0));
+      g.fillStyle = milky; g.fillRect(0, 0, W, H);
+      for (const s of parts) {
+        const x = wrap(s.x * W + t * W * 0.0012 + px() * (0.2 + s.z * 0.4), W), y = s.y * H + py() * 0.1;
+        g.fillStyle = `rgba(255,255,255,${0.25 + s.z * 0.45 + 0.25 * Math.sin(t * (0.6 + s.z) + s.s)})`; g.beginPath(); g.arc(x, y, 0.5 + s.z * s.z * H * 0.0022, 0, Math.PI * 2); g.fill();
+      }
+      // a shooting star every 14 s
+      const c = t % 14, turn = Math.floor(t / 14);
+      if (c < 0.9) { const u = c / 0.9, sx = W * (0.15 + ((turn * 0.37) % 0.6)) + u * W * 0.22, sy = H * (0.08 + ((turn * 0.23) % 0.25)) + u * H * 0.16; const tail = g.createLinearGradient(sx, sy, sx - W * 0.09, sy - H * 0.065); tail.addColorStop(0, `rgba(255,255,255,${0.9 * (1 - u)})`); tail.addColorStop(1, 'rgba(255,255,255,0)'); g.strokeStyle = tail; g.lineWidth = Math.max(1, H * 0.003); g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx - W * 0.09, sy - H * 0.065); g.stroke(); }
+      hills(0.95, 0.05, 3.7, px() * 0.6, rgba(mix(deep, [0, 0, 0], 0.45), 1));
+    }
     function drawClock() {
       const d = new Date();
       const time = d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
@@ -96,7 +145,7 @@
       last = now;
       size();
       const t = ((now - t0) / 1000) * o.speed;
-      ({ waves: drawWaves, aurora: drawAurora, particles: drawParticles, gradient: drawGradient }[o.style] || drawWaves)(t);
+      ({ waves: drawWaves, aurora: drawAurora, particles: drawParticles, gradient: drawGradient, snow: drawSnow, mountains: drawMountains, stars: drawStars }[o.style] || drawWaves)(t);
       if (o.clock) drawClock();
     }
     const api = {
@@ -107,5 +156,5 @@
     raf = requestAnimationFrame(frame);
     return api;
   }
-  window.SurfWall = { create, STYLES: [['photo', 'Tu fondo'], ['waves', 'Olas'], ['aurora', 'Aurora'], ['particles', 'Partículas'], ['gradient', 'Degradado']] };
+  window.SurfWall = { create, STYLES: [['photo', 'Tu fondo'], ['waves', 'Olas'], ['aurora', 'Aurora'], ['particles', 'Partículas'], ['gradient', 'Degradado'], ['mountains', 'Montañas'], ['snow', 'Nieve'], ['stars', 'Estrellas']] };
 })();

@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('surf', {
   care: { tweaks: inv('tweaks:get'), setTweak: inv('tweaks:set'), flushDns: inv('fix:dns'), restartExplorer: inv('fix:explorer'), scan: inv('clean:scan'), clean: inv('clean:run'), startup: inv('startup:list'), setStartup: inv('startup:set'), procs: inv('procs:top'), closeProc: inv('procs:close'), plans: inv('power:plans'), setPlan: inv('power:set'), disks: inv('disks:list'), usb: inv('usb:list'), eject: inv('usb:eject') },
   gadgets: { list: inv('gadgets:list'), add: inv('gadget:add'), remove: inv('gadget:remove'), clear: inv('gadget:clear'), resize: inv('gadget:resize'), theme: inv('gadgets:theme'), replace: inv('gadgets:replace') }, onData: on('data'),
   claude: { usage: inv('claude:usage') }, onCliRun: on('cli:run'),
+  firefox: { state: inv('firefox:state'), cmd: inv('firefox:cmd'), setup: inv('firefox:setup'), install: inv('firefox:install') }, onFirefox: on('firefox'),
   desk: { plan: inv('desk:plan'), organize: inv('desk:organize'), undo: inv('desk:undo'), canUndo: inv('desk:canUndo'), view: inv('desk:view'), setView: inv('desk:setView'), resetView: inv('desk:resetView') },
   canvas: { list: inv('canvas:list'), center: inv('canvas:center'), go: inv('canvas:go') }, onCanvas: on('canvas'),
   usageBump: inv('usage:bump'), usageGet: inv('usage:get'), snippetsSet: inv('snippets:set'), onPinnedActivate: on('pinned:activate'),

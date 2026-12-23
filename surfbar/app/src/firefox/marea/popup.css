@@ -1,0 +1,8 @@
+body { width: 460px; }
+.top { padding: 12px 12px 6px; }
+#q { padding: 12px 14px; font-size: 14.5px; }
+#list { max-height: 330px; overflow: auto; padding: 0 8px; }
+#tools { padding: 10px 12px 4px; border-top: 1px solid var(--line); margin-top: 8px; }
+#tools .chips + .chips { margin-top: 7px; }
+.site { display: flex; justify-content: space-between; margin-bottom: 8px; font-weight: 600; }
+.ic { width: 18px; text-align: center; flex: none; color: var(--accent); font-weight: 700; }

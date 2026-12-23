@@ -93,6 +93,7 @@ Section "Uninstall"
   Delete "$DESKTOP\${APP}.lnk"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.lkmr.surfbar"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SurfBar"
+  DeleteRegKey HKCU "Software\Mozilla\NativeMessagingHosts\com.lkmr.surfbar"
   DeleteRegKey HKCU "${UNINST_KEY}"
   RMDir /r "$INSTDIR"
 SectionEnd

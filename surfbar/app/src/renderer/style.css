@@ -878,3 +878,13 @@ body.vert:has(.panel) #toasts { bottom: 24px; }
 .cbars .cb i { width: 100%; max-width: 26px; border-radius: 6px 6px 3px 3px; background: rgba(var(--accent-rgb), .45); }
 .cbars .cb.now i { background: var(--accent); }
 .cbars .cb span { font-size: 11px; color: var(--muted); text-transform: capitalize; }
+
+/* 2.0 · Firefox */
+.fxp .fxl { max-height: 340px; overflow: auto; margin-top: 8px; }
+.fxp .fxs { margin-top: 8px; }
+.fxp .chip-btn.sel { background: var(--accent); color: #fff; border-color: transparent; }
+.fxp .fxo { text-align: left; }
+.fxp .fxo .t, .fxp .fxo .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fxp .fxz { opacity: .6; }
+.fxp .fxx { flex: none; }
+.fxp .fxa { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }

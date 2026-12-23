@@ -472,3 +472,12 @@ Pendientes, con su origen:
 16. ⬢ Animación al minimizar ventanas hacia su icono (Lucent).
 17. ⬢ Bloqueo por inactividad con reloj grande (Serpantinum).
 18. ⚡ Publicar la huella SHA-256 de cada instalador junto a la descarga (Lucent).
+
+## Marea y Firefox (después de la 2.0)
+
+- [ ] Firmar Marea en Mozilla para que quede instalada para siempre.
+- [ ] Páginas de Marea en inglés.
+- [ ] Guardar y restaurar un espacio completo como sesión con nombre.
+- [ ] Vista dividida de dos pestañas, si Firefox lo permite a las extensiones.
+- [ ] Gestos del ratón para atrás, adelante y cerrar.
+- [ ] Actualización automática de Marea desde SurfBar una vez firmada.

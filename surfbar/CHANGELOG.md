@@ -1,5 +1,27 @@
 # SurfBar — cambios
 
+## 2.0.0
+**SurfBar y Firefox trabajan juntos: tus pestañas en la barra y Marea, una extensión propia para Firefox.**
+
+### SurfBar
+- **Firefox es el navegador de SurfBar.** Las búsquedas y enlaces que abres desde la barra van a Firefox. Si no está instalado, usa el navegador de Windows. Se cambia en Ajustes → Navegador.
+- **Tus pestañas en la búsqueda y en la barra.** Con Marea conectada, escribe parte del título y salta a esa pestaña. El widget y el panel «Firefox» muestran cuáles suenan o duermen y te dejan silenciarlas o cerrarlas.
+- **Órdenes nuevas:** «pestañas», «cierra pestañas repetidas», «dormir pestañas», «silencia pestañas», «reabrir pestaña», «enfoque web 25» y «navegador».
+- **Ola, un gadget con vida.** Mira tu ratón, baila cuando suena música, suda si la PC trabaja mucho y duerme de noche. También hay un tema de escritorio nuevo, «Con compañía».
+- **Tres fondos animados:** Montañas (el sol y la luna siguen la hora), Nieve y Estrellas.
+- **Tres estilos de visualizador:** Marea, Luces y Anillo.
+
+### Marea, la extensión para Firefox
+- **Espacios** para separar trabajo y lo personal: al cambiar, las demás pestañas se esconden sin cerrarse.
+- **Buscador (Alt+K)** de pestañas, favoritos, historial y acciones.
+- **Pestañas que duermen** para liberar memoria. Nunca las fijas, las que suenan ni las que tienen texto sin enviar.
+- **Menos rastreo:** quita las marcas de los enlaces, detiene una lista corta de rastreadores y pulsa «rechazar» en los avisos de cookies.
+- **Herramientas de página:** modo oscuro por sitio, velocidad de los videos, vista de lectura, captura completa y enlace limpio.
+- **Enfoque:** pausa los sitios que te distraen por un rato.
+- **Pestaña nueva** con un mar en movimiento, tu agenda y tus tareas de SurfBar.
+- La conexión con SurfBar es opcional, la activas tú y no sale de tu PC.
+- **Por ahora se carga como complemento temporal:** Firefox la quita al cerrarse hasta que Mozilla la firme.
+
 ## 1.14.1
 **Arreglos: Alt+Tab, el borde de abajo y la barra en otras posiciones.**
 

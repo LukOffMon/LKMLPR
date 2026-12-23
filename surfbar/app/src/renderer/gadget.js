@@ -153,6 +153,57 @@
     update() { if (!T) return; $('.rx').textContent = fmtBytes(T.rx) + '/s'; $('.tx').textContent = fmtBytes(T.tx) + '/s'; $('.sp2').innerHTML = spark(T.history && T.history.rx, T.history && T.history.tx); },
   });
 
+  // 2.0 · Ola: a small wave with a face. It looks at the mouse, dances while music plays, sweats when the PC works
+  // hard and sleeps at night. A click makes it jump.
+  GD.buddy = () => {
+    let cv, g, raf = 0, last = 0, look = [0, 0], want = [0, 0], jump = 0, mood = '', drawn = false;
+    const MOODS = { happy: 'La Ola está contenta', dance: 'La Ola baila con tu música', hot: 'La Ola suda: tu PC trabaja mucho', sleep: 'La Ola duerme' };
+    const feel = () => { const h = new Date().getHours(); const music = (M && M.playing) || (L && L.playing); return T && T.cpu >= 85 ? 'hot' : music ? 'dance' : h >= 23 || h < 6 ? 'sleep' : 'happy'; };
+    const paint = (now) => {
+      const k = window.devicePixelRatio || 1, r = cv.getBoundingClientRect(), W = Math.round(r.width * k), H = Math.round(r.height * k); if (!W || !H) return;
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      const t = now / 1000, s = Math.min(W, H) / 200, beat = mood === 'dance' ? Math.abs(Math.sin(t * 5.6)) : 0, up = Math.max(0, 1 - (now - jump) / 600), hop = jump ? Math.sin(up * Math.PI) * 26 : 0;
+      look = look.map((v, i) => v + (want[i] - v) * 0.15);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+      g.translate(W / 2, H / 2 + (18 - hop - beat * 7) * s); g.scale(s, s); g.rotate(mood === 'dance' ? Math.sin(t * 2.8) * 0.12 : Math.sin(t * 0.8) * 0.025);
+      const sq = 1 + beat * 0.05 + (mood === 'sleep' ? Math.sin(t * 1.4) * 0.025 : 0); g.scale(1 / sq, sq);
+      const [cr, cg, cb] = hexRgb(S.accent).split(',').map(Number), tint = (n) => `rgb(${[cr, cg, cb].map((v) => Math.round(v + (n > 0 ? 255 - v : v) * n)).join(',')})`;
+      // body: a drop that curls into a crest on top
+      const body = g.createLinearGradient(0, -80, 0, 62); body.addColorStop(0, tint(0.45)); body.addColorStop(1, tint(-0.12));
+      const c = Math.sin(t * 1.7) * 3;
+      g.beginPath(); g.moveTo(-64, 58); g.bezierCurveTo(-78, 0, -52, -62, 6, -74 + c); g.bezierCurveTo(40, -80 + c, 62, -62, 58, -42 + c); g.bezierCurveTo(48, -54, 34, -50, 36, -34); g.bezierCurveTo(60, -14, 74, 22, 64, 58);
+      for (let i = 0; i <= 8; i++) g.lineTo(64 - i * 16, 58 + Math.sin(t * 3 + i * 1.4) * 4);
+      g.closePath(); g.fillStyle = body; g.fill();
+      g.beginPath(); g.ellipse(-30, -26, 9, 20, 0.6, 0, Math.PI * 2); g.fillStyle = 'rgba(255,255,255,.28)'; g.fill();
+      // face
+      g.strokeStyle = g.fillStyle = '#0b1530'; g.lineWidth = 5; g.lineCap = 'round';
+      const blink = mood !== 'sleep' && t % 4.3 < 0.13;
+      for (const x of [-22, 22]) {
+        if (mood === 'sleep') { g.beginPath(); g.arc(x, 0, 8, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); }
+        else if (mood === 'dance') { g.beginPath(); g.arc(x, 6, 8, 1.15 * Math.PI, 1.85 * Math.PI); g.stroke(); }
+        else { g.beginPath(); g.ellipse(x + look[0] * 6, 2 + look[1] * 5, 7.5, blink ? 1 : 10, 0, 0, Math.PI * 2); g.fill(); if (!blink) { g.beginPath(); g.arc(x + look[0] * 6 + 2.5, -2 + look[1] * 5, 2.6, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); g.fillStyle = '#0b1530'; } }
+      }
+      g.beginPath(); if (mood === 'hot') g.ellipse(0, 26, 6, 5, 0, 0, Math.PI * 2); else if (mood === 'sleep') g.arc(0, 24, 4, 0, Math.PI * 2); else g.arc(0, 17, mood === 'dance' ? 12 : 9, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+      if (mood === 'hot') { const d = (t * 0.7) % 1; g.beginPath(); g.ellipse(54, -18 + d * 34, 4, 7, 0, 0, Math.PI * 2); g.fillStyle = `rgba(255,255,255,${0.9 - d * 0.8})`; g.fill(); }
+      if (mood === 'sleep') { g.font = '700 17px "Segoe UI", sans-serif'; for (let i = 0; i < 2; i++) { const d = (t * 0.35 + i * 0.5) % 1; g.fillStyle = `rgba(${cr},${cg},${cb},${1 - d})`; g.fillText('z', 58 + d * 16, -42 - d * 30); } }
+      drawn = true;
+    };
+    const calm = () => S.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const loop = (now) => { raf = 0; if (document.hidden) return; raf = requestAnimationFrame(loop); if (now - last < 33 || (calm() && drawn)) return; last = now; paint(now); };
+    const run = () => { if (!raf && !document.hidden) raf = requestAnimationFrame(loop); };
+    return {
+      tick: true, media: true,
+      mount(r) {
+        r.innerHTML = '<canvas class="buddy" role="img"></canvas>'; cv = $('canvas', r); g = cv.getContext('2d');
+        r.addEventListener('mousemove', (e) => { const b = cv.getBoundingClientRect(); want = [clamp((e.clientX - b.left) / b.width * 2 - 1, -1, 1), clamp((e.clientY - b.top) / b.height * 2 - 1, -1, 1)]; });
+        r.addEventListener('mouseleave', () => { want = [0, 0]; });
+        r.addEventListener('click', () => { jump = performance.now(); });
+        document.addEventListener('visibilitychange', run); mood = feel(); run();
+      },
+      update() { const m = feel(); if (m !== mood || !cv.getAttribute('aria-label')) { mood = m; drawn = false; cv.setAttribute('aria-label', MOODS[m]); cv.title = MOODS[m]; } },
+    };
+  };
+
   // Audio bars that dance with whatever plays on the PC (Liquid, Spotify, YouTube…)
   GD.visualizer = () => {
     let cv, g, unsub = null, quietSince = 0;

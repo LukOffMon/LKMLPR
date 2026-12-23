@@ -481,6 +481,7 @@
     cleaner: { label: 'Limpieza', desc: 'Cuánto espacio puedes recuperar', words: ['cleaner', 'widget limpieza', 'espacio recuperable'] },
     usb: { label: 'USB', desc: 'Expulsa memorias USB con un clic', words: ['usb', 'memoria usb', 'expulsar', 'pendrive', 'eject'] },
     claude: { label: 'Claude Code', desc: 'Tokens de hoy y de las últimas 5 horas, leídos de tu PC', words: ['claude', 'claude code', 'uso de claude', 'tokens', 'ia', 'ai usage'] },
+    firefox: { label: 'Firefox', desc: 'Tus pestañas abiertas, a un clic (con Marea)', words: ['firefox', 'pestanas', 'tabs', 'navegador', 'marea'] },
     topmem: { label: 'Más memoria', desc: 'La app que más memoria usa ahora', words: ['memoria', 'ram', 'top ram', 'mas memoria', 'proceso', 'que consume'] },
     spacer: { label: 'Espacio', desc: 'Separa grupos de widgets', words: ['spacer', 'espacio', 'hueco'] },
     separator: { label: 'Separador', desc: 'Una línea fina entre widgets', words: ['separator', 'separador', 'linea'] },
@@ -514,6 +515,7 @@
     water: { label: 'Agua', desc: 'Vasos de agua de hoy', w: 240, h: 150, words: ['agua', 'water', 'hidratacion', 'vasos'] },
     launcher: { label: 'Accesos', desc: 'Tus apps ancladas en una cuadrícula', w: 280, h: 200, words: ['accesos', 'lanzador', 'launcher', 'apps', 'atajos'] },
     zone: { label: 'Zona', desc: 'Una carpeta en el escritorio: sus archivos y accesos, a un clic', w: 320, h: 240, multi: true, words: ['zona', 'zonas', 'fences', 'carpeta en el escritorio', 'grupo', 'agrupar iconos', 'cajon'] },
+    buddy: { label: 'Ola', desc: 'Una ola que te acompaña: baila con tu música y duerme de noche', w: 220, h: 220, words: ['ola', 'mascota', 'companera', 'compania', 'buddy', 'carita'] },
     visualizer: { label: 'Visualizador', desc: 'Barras que bailan con lo que suena en tu PC', w: 380, h: 150, words: ['visualizador', 'visualizer', 'ecualizador', 'barras de audio', 'espectro', 'cava'] },
   };
 
@@ -608,6 +610,7 @@
   // Serpantinum's widget presets, rebuilt on SurfBar's own gadgets). Each item names a corner or the center;
   // items in the same spot stack away from the edge in the order given.
   const DESK_THEMES = {
+    company: { label: 'Con compañía', desc: 'La Ola, tu música y la hora', items: [['bigclock', 'm', 'tl'], ['buddy', 'l', 'br'], ['media', 'm', 'bl']] },
     minimal: { label: 'Mínimo', desc: 'Solo un reloj grande en el centro', items: [['bigclock', 'l', 'c']] },
     dashboard: { label: 'Panel', desc: 'Reloj, clima, calendario, tareas y tu equipo', items: [['bigclock', 'm', 'tl'], ['weather', 'm', 'tl'], ['calendar', 'm', 'tr'], ['todo', 'm', 'tr'], ['system', 'm', 'bl']] },
     music: { label: 'Estación de música', desc: 'Reproductor y visualizador con la hora', items: [['bigclock', 'm', 'tl'], ['media', 'l', 'bc'], ['visualizer', 'l', 'bc']] },
@@ -1072,6 +1075,16 @@
     const ans = (text, sub, icon, copy) => { if (!out.answer) out.answer = { type: 'util', text: String(text), sub, icon: icon || 'spark', copy: copy == null ? String(text) : String(copy) }; };
     const url = (u, title, sub) => push({ key: 'url:' + u, type: 'url', url: u, icon: u.startsWith('ms-settings') ? 'gear' : 'globe', title, sub, primary: 'Abrir', done: title });
     let m;
+    // 2.0: Firefox tabs through Marea
+    const fx = (key, cmd, args, title, sub, icon) => push({ key: 'fx:' + key, type: 'firefox', cmd, args, icon: icon || 'globe', title, sub: sub || 'Firefox · con Marea', primary: 'Hacer', direct: true });
+    if (/^(firefox|pestanas|mis pestanas|pestanas abiertas|tabs|open tabs|marea)$/.test(q)) push({ key: 'panel:firefox', type: 'panel', panel: 'firefox', icon: 'globe', title: 'Tus pestañas de Firefox', sub: 'Búscalas, ciérralas o duérmelas desde aquí', primary: 'Abrir', direct: true });
+    if (/^(cierra|cerrar|quita|quitar) (las )?pestanas (repetidas|duplicadas)$/.test(q)) fx('dedupe', 'dedupe', {}, 'Cerrar pestañas repetidas');
+    if (/^(duerme|dormir|suspender|suspende) (las )?pestanas$/.test(q)) fx('sleep', 'sleepNow', {}, 'Dormir las pestañas que no usas', 'Firefox · libera memoria, no las cierra');
+    if (/^(silencia|silenciar|callar|calla|mutear) (las )?(pestanas|firefox)$/.test(q)) fx('mute', 'muteAll', {}, 'Silenciar las pestañas');
+    if (/^(reabrir|reabre|recuperar|recupera) (la )?(ultima )?pestana$/.test(q)) fx('undo', 'undo', {}, 'Reabrir la última pestaña');
+    if ((m = q.match(/^(?:enfoque web|bloquea distracciones|bloquear distracciones|sin distracciones)(?: (\d{1,3}))?(?: min(?:utos)?)?$/))) { const n = Math.min(240, Math.max(1, +(m[1] || 25))); fx('focus', 'focus', { minutes: n }, `Pausar sitios que distraen por ${n} min`, 'Firefox · tu lista está en los ajustes de Marea', 'target'); }
+    if (/^(terminar|termina|quitar|quita) (el )?enfoque web$/.test(q)) fx('unfocus', 'focus', { minutes: 0 }, 'Terminar el enfoque web');
+    if (/^(navegador|navegador predeterminado|usar firefox|firefox predeterminado|default browser)$/.test(q)) push({ key: 'settings:browser', type: 'openSettings', section: 'browser', icon: 'globe', title: 'Navegador de SurfBar', sub: 'Firefox o el de Windows, y la extensión Marea', primary: 'Abrir', direct: true });
     // Windows settings pages
     for (const [re, u, label] of SETTINGS_PAGES) if (re.test(q)) url(u, `Configuración: ${label}`, 'Windows · abre la página de configuración');
     // web shortcuts
@@ -1175,7 +1188,7 @@
     if (/^(mapa|mapa del escritorio|escritorio infinito|donde estan mis ventanas|dónde están mis ventanas|desktop map)$/.test(q)) push({ key: 'panel:map', type: 'panel', panel: 'map', icon: 'map', title: 'Mapa del escritorio', sub: 'Mira dónde quedó cada ventana · clic para traerla', primary: 'Abrir' });
     if (/^(deshacer orden|deshacer ordenar|deshacer ordenar escritorio|undo desktop)$/.test(q)) push({ key: 'deskundo', type: 'deskundo', icon: 'undo', title: 'Deshacer el orden del escritorio', sub: 'Devuelve los archivos a su lugar', primary: 'Deshacer' });
     if (/^(fondo animado|fondos animados|fondo de surfbar|wallpaper|live wallpaper|escritorio|personalizar escritorio|iconos del escritorio|iconos|tamano de iconos|iconos grandes|iconos pequenos|iconos medianos|cuadricula|organizar iconos|zonas|zona)$/.test(q)) push({ key: 'panel:desktop', type: 'panel', panel: 'desktop', icon: 'desktop', title: 'Escritorio: iconos, orden y fondo animado', sub: 'Tamaño de iconos, cuadrícula, ordenar, zonas y fondo animado', primary: 'Abrir' });
-    if ((m = q.match(/^(?:fondo|wallpaper)\s+(olas|waves|aurora|particulas|particles|degradado|gradient)$/))) { const st = { olas: 'waves', waves: 'waves', aurora: 'aurora', particulas: 'particles', particles: 'particles', degradado: 'gradient', gradient: 'gradient' }[m[1]]; push({ key: 'wp:' + st, type: 'wallpaper', style: st, enabled: true, icon: 'desktop', title: `Fondo animado: ${m[1]}`, sub: 'Detrás de los iconos del escritorio', primary: 'Aplicar', done: 'Fondo animado activado' }); }
+    if ((m = q.match(/^(?:fondo|wallpaper)\s+(olas|waves|aurora|particulas|particles|degradado|gradient|nieve|snow|montanas|mountains|estrellas|stars)$/))) { const st = { nieve: 'snow', snow: 'snow', montanas: 'mountains', mountains: 'mountains', estrellas: 'stars', stars: 'stars', olas: 'waves', waves: 'waves', aurora: 'aurora', particulas: 'particles', particles: 'particles', degradado: 'gradient', gradient: 'gradient' }[m[1]]; push({ key: 'wp:' + st, type: 'wallpaper', style: st, enabled: true, icon: 'desktop', title: `Fondo animado: ${m[1]}`, sub: 'Detrás de los iconos del escritorio', primary: 'Aplicar', done: 'Fondo animado activado' }); }
     if (/^(quitar fondo animado|desactivar fondo animado|fondo normal|sin fondo animado)$/.test(q)) push({ key: 'wp:off', type: 'wallpaper', enabled: false, icon: 'desktop', title: 'Quitar el fondo animado', sub: 'Vuelve tu fondo de pantalla normal', primary: 'Quitar', done: 'Fondo animado desactivado' });
     if (/^(limpiar|limpieza|limpiar pc|limpia la pc|optimizar|optimiza|acelerar|acelerar pc|acelera la pc|mantenimiento|optimizar pc|liberar espacio|archivos temporales|borrar temporales)$/.test(q)) push({ key: 'panel:optimize', type: 'panel', panel: 'optimize', opts: { tab: 'clean' }, icon: 'spark', title: 'Optimizar: limpieza y rendimiento', sub: 'Temporales, apps al iniciar, procesos, energía', primary: 'Abrir' });
     if (/^(procesos|procesos pesados|que consume memoria|que esta lento|que consume|administrador de procesos)$/.test(q)) push({ key: 'panel:optimize:procs', type: 'panel', panel: 'optimize', opts: { tab: 'procs' }, icon: 'chip', title: 'Procesos que más memoria usan', sub: 'Cierra lo que no necesites', primary: 'Abrir' });
