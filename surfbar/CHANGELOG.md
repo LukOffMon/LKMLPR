@@ -1,5 +1,14 @@
 # SurfBar — cambios
 
+## 2.2.0
+
+Una galería de fondos para tu escritorio, con 35 hechos para SurfBar y lugar para los tuyos.
+
+- **Galería de fondos.** 35 fondos minimalistas propios (dunas, montañas, papel, seda, planetas, lagos y relieves), dibujados a la medida de tu pantalla, y un botón para agregar tus imágenes. En Ajustes → Fondo y color, o escribiendo «galería», «otro fondo» o «fondo eclipse».
+- **Tus imágenes, en tu PC.** SurfBar guarda su propia copia (4K como máximo); quitarla de la galería no toca tu archivo.
+- **Todo combina.** El vidrio de la barra y «Colores de tu fondo» usan el fondo que elijas. Tu fondo de Windows no cambia.
+- **Arreglos.** «Tu fondo» ya no se queda vacío al apagar y volver a encender el fondo animado, y Ajustes ya no salta al inicio al elegir una opción.
+
 ## 2.1.0
 
 Liquid se conecta mejor y no se rinde cuando falla la red, la barra gasta mucho menos mientras suena música y Marea controla lo que escuchas.

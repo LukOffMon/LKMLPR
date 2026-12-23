@@ -2,6 +2,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { PIC } = require('./gallery-store');
 const { GADGETS, PROFILE_KEYS, PROFILE_MAX, profileName, norm } = require('./renderer/core.js');
 
 const DEFAULTS = Object.freeze({
@@ -49,7 +50,7 @@ const DEFAULTS = Object.freeze({
   compact: false,
   accentFromWindows: false,
   shortcuts: true,
-  wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' },
+  wallpaper: { enabled: false, style: 'waves', pic: '', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' },
   wallColors: false,
   wallPalette: null,
   glass: true,
@@ -82,7 +83,7 @@ function sanitize(s) {
   o.theme = ['dark', 'light', 'auto'].includes(o.theme) ? o.theme : 'dark';
   o.dockStyle = o.dockStyle === 'docked' ? 'docked' : 'floating';
   const wp = o.wallpaper && typeof o.wallpaper === 'object' ? o.wallpaper : {};
-  o.wallpaper = { enabled: !!wp.enabled, style: ['photo', 'waves', 'aurora', 'particles', 'gradient', 'snow', 'mountains', 'stars'].includes(wp.style) ? wp.style : 'waves', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false, viz: !!wp.viz, vizStyle: ['bars', 'mirror', 'wave', 'tide', 'dots', 'ring'].includes(wp.vizStyle) ? wp.vizStyle : 'bars' };
+  o.wallpaper = { enabled: !!wp.enabled, style: ['photo', 'gallery', 'waves', 'aurora', 'particles', 'gradient', 'snow', 'mountains', 'stars'].includes(wp.style) && (wp.style !== 'gallery' || PIC.test(wp.pic || '')) ? wp.style : 'waves', pic: PIC.test(wp.pic || '') ? wp.pic : '', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false, viz: !!wp.viz, vizStyle: ['bars', 'mirror', 'wave', 'tide', 'dots', 'ring'].includes(wp.vizStyle) ? wp.vizStyle : 'bars' };
   // colors taken from the Windows wallpaper: accent + tinted dock and panels
   o.wallColors = !!o.wallColors;
   const pal = o.wallPalette, trip = (c) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255);

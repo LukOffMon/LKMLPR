@@ -139,7 +139,7 @@
     }
     function frame(now) {
       raf = 0;
-      if (paused || o.style === 'photo') return; // «Tu fondo» is a picture: nothing to animate here
+      if (paused || o.style === 'photo' || o.style === 'gallery') return; // «Tu fondo» is a picture: nothing to animate here
       raf = requestAnimationFrame(frame);
       if (now - last < 1000 / 30) return; // 30 fps is plenty for a background
       last = now;

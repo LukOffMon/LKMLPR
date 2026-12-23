@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('surf', {
   openUrl: inv('open:url'), copy: inv('clip:write'), clipHistory: inv('clip:history'), clipClear: inv('clip:clear'), notify: inv('notify'), importCalendar: inv('calendar:import'),
   menuApp: inv('menu:app'), menuDock: inv('menu:dock'), menuWidget: inv('menu:widget'), hide: inv('app:hide'),
   onGlass: on('glass'),
+  gallery: { mine: inv('gallery:mine'), add: inv('gallery:add'), art: inv('gallery:art'), remove: inv('gallery:remove') }, onGalleryNeed: on('gallery:need'),
   care: { tweaks: inv('tweaks:get'), setTweak: inv('tweaks:set'), flushDns: inv('fix:dns'), restartExplorer: inv('fix:explorer'), scan: inv('clean:scan'), clean: inv('clean:run'), startup: inv('startup:list'), setStartup: inv('startup:set'), procs: inv('procs:top'), closeProc: inv('procs:close'), plans: inv('power:plans'), setPlan: inv('power:set'), disks: inv('disks:list'), usb: inv('usb:list'), eject: inv('usb:eject') },
   gadgets: { list: inv('gadgets:list'), add: inv('gadget:add'), remove: inv('gadget:remove'), clear: inv('gadget:clear'), resize: inv('gadget:resize'), theme: inv('gadgets:theme'), replace: inv('gadgets:replace') }, onData: on('data'),
   claude: { usage: inv('claude:usage') }, onCliRun: on('cli:run'),

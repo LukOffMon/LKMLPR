@@ -609,6 +609,15 @@ function ipc() {
     const p = r.filePaths[0], ext = path.extname(p);
     return { name: path.basename(p, ext), appId: '', lnk: /\.lnk$/i.test(p) ? p : '', target: /\.lnk$/i.test(p) ? '' : p };
   });
+  // wallpaper gallery: pictures arrive already decoded and re-encoded as JPEG by SurfBar's own window
+  h('gallery:mine', () => gallery.mine().map((x) => { const img = nativeImage.createFromPath(x.file); return { id: x.id, thumb: img.isEmpty() ? '' : 'data:image/jpeg;base64,' + img.resize({ width: 320, quality: 'good' }).toJPEG(80).toString('base64') }; }));
+  h('gallery:add', (bytes) => gallery.addMine(bytes));
+  h('gallery:art', (id, w, h2, bytes) => { gallery.saveArt(id, w, h2, bytes); applyWallpaper(); return true; });
+  h('gallery:remove', (pic) => {
+    const w = store.settings.wallpaper;
+    if (w.pic === pic) updateSettings({ wallpaper: { ...w, pic: '', style: w.style === 'gallery' ? 'photo' : w.style } });
+    return gallery.removeMine(pic);
+  });
   h('files:search', (q) => files.search(q, 7));
   h('files:thumb', async (p, size) => {
     if (platform.isWin) { try { const b = await platform.icon(p, size || 320, 0); if (b) return 'data:image/png;base64,' + b; } catch { /* fallthrough */ } }
@@ -1024,7 +1033,14 @@ function ipc() {
 let rendererReady = false;
 
 // ---------------------------------------------------------------- animated wallpaper (window behind the desktop icons)
-let wallWin = null, wallPaused = false;
+let wallWin = null, wallPaused = false, gallery = null;
+const wallSize = () => { const d = targetDisplay(), k = Math.min(1, 3840 / (d.bounds.width * d.scaleFactor)); return { w: Math.round(d.bounds.width * d.scaleFactor * k), h: Math.round(d.bounds.height * d.scaleFactor * k) }; };
+// the picture picked in the gallery, or null when the desktop shows something else
+function galleryPath() {
+  const w = store.settings.wallpaper;
+  if (!isWin || !gallery || !w.enabled || w.style !== 'gallery') return null;
+  const z = wallSize(); return gallery.fileOf(w.pic, z.w, z.h);
+}
 const onBattery = () => { try { return powerMonitor.isOnBatteryPower(); } catch { return false; } };
 function setWallPaused(v) {
   if (!wallWin || wallWin.isDestroyed() || v === wallPaused) return;
@@ -1045,6 +1061,7 @@ async function applyWallpaper() {
       wallWin.destroy(); wallWin = null;
       try { await platform.desktopDetach(hwnd); } catch { /* repaint best effort */ }
     }
+    watchWallpaper(); // glass and colors go back to the Windows wallpaper
     if (w.enabled && !isWin) send('toast', { text: 'El fondo animado solo funciona en Windows', error: true });
     return;
   }
@@ -1062,17 +1079,24 @@ async function applyWallpaper() {
     try { ok = await platform.desktopAttach({ hwnd, ...wallRect() }); } catch (e) { console.error('wallpaper attach', e.message); }
     if (!ok) { wallWin.destroy(); wallWin = null; send('toast', { text: 'Windows no permitió poner el fondo animado detrás de los iconos', error: true }); updateSettings({ wallpaper: { ...w, enabled: false } }); return; }
     wallWin.showInactive();
+    wallImageStamp = ''; // a new window has no picture yet
   }
-  wallWin.webContents.send('wall:settings', { ...w, accent: store.settings.accent });
-  if (w.style === 'photo') sendWallImage();
+  const now = store.settings.wallpaper; // it may have changed while the window was opening
+  if (now.style === 'gallery' && !galleryPath()) {
+    if (now.pic.startsWith('art:')) send('gallery:need', { id: now.pic.slice(4), ...wallSize() }); // drawn once per screen size, then kept
+    else { send('toast', { text: 'Esa imagen ya no está en tu galería', error: true }); updateSettings({ wallpaper: { ...now, style: 'photo', pic: '' } }); return; }
+  }
+  wallWin.webContents.send('wall:settings', { ...now, accent: store.settings.accent });
+  if (now.style === 'photo' || now.style === 'gallery') sendWallImage();
+  watchWallpaper();
 }
 
 // "Tu fondo": the Windows wallpaper itself, drawn by the animated wallpaper (so the visualizer can go on top)
-let wallImageStamp = 0;
+let wallImageStamp = '';
 function sendWallImage(force) {
   if (!wallWin || wallWin.isDestroyed()) return;
   const p = wallpaperPath(); if (!p) { wallWin.webContents.send('wall:image', null); return; }
-  const stamp = wallpaperStamp();
+  const stamp = p + '|' + wallpaperStamp();
   if (!force && stamp === wallImageStamp) return;
   wallImageStamp = stamp;
   try {
@@ -1109,7 +1133,7 @@ function watchWallpaper() {
   wallSeen = st;
   sendGlass();
   applyWallColors();
-  if (store.settings.wallpaper.enabled && store.settings.wallpaper.style === 'photo') sendWallImage();
+  if (store.settings.wallpaper.enabled && ['photo', 'gallery'].includes(store.settings.wallpaper.style)) sendWallImage();
 }
 
 // ---------------------------------------------------------------- Liquid: music from lukoffmon.github.io/LiquidBrush
@@ -1209,7 +1233,8 @@ function setupLiquid() {
 }
 
 // ---------------------------------------------------------------- glass: the wallpaper, blurred, behind the dock
-function wallpaperPath() {
+const wallpaperPath = () => galleryPath() || windowsWallpaper();
+function windowsWallpaper() {
   if (!isWin) return null;
   try {
     const p = path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper');
@@ -1226,8 +1251,10 @@ function sendGlass() {
   try {
     if (p) { const img = nativeImage.createFromPath(p); if (!img.isEmpty()) url = img.resize({ width: 480 }).toDataURL(); }
   } catch { url = null; }
+  let own = url; // the card «Tu fondo» always shows the Windows wallpaper
+  if (galleryPath()) { try { const q = windowsWallpaper(), img = q && nativeImage.createFromPath(q); own = img && !img.isEmpty() ? img.resize({ width: 240 }).toDataURL() : null; } catch { own = null; } }
   const d = targetDisplay(), b = win.getBounds();
-  send('glass', { url, screenW: d.bounds.width, screenH: d.bounds.height, offsetX: b.x - d.bounds.x, offsetY: b.y - d.bounds.y });
+  send('glass', { url, own, screenW: d.bounds.width, screenH: d.bounds.height, offsetX: b.x - d.bounds.x, offsetY: b.y - d.bounds.y });
 }
 
 // ---------------------------------------------------------------- power plans (powercfg)
@@ -1468,6 +1495,7 @@ function setupFirefox() {
 
 async function boot() {
   store = createStore(app.getPath('userData'));
+  gallery = require('./gallery-store').createGallery(path.join(app.getPath('userData'), 'gallery'));
   setupLog();
   if (!selfTestOut && !restoreOnly) checkVersionChange();
   iconDir = path.join(app.getPath('userData'), 'icons-256');
