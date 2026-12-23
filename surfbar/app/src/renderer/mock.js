@@ -23,7 +23,7 @@
     dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
     city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
     autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,
-    liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, desktopCanvas: true, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
+    browser: 'firefox', marea: true, liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, desktopCanvas: true, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
   };
   try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
   if (params.has('reset')) store.settings = { ...defaults };
@@ -182,6 +182,15 @@
     // 1.14 (demo data): a day of Claude Code use
     claude: { async usage() { return { available: true, today: 1843000, todayCacheRead: 21400000, todayReplies: 212, last5h: 612000, last5hReplies: 71, models: [{ name: 'Opus 5.5', tokens: 1510000 }, { name: 'Sonnet 5.5', tokens: 333000 }], days: [420000, 0, 797000, 1210000, 83000, 960000, 1843000], lastAt: Date.now() - 4 * 60000 }; } },
     onCliRun: on('cli:run'),
+    // 2.0 (demo data): Firefox through Marea
+    firefox: (() => {
+      const st = { installed: true, connected: true, signed: false, focusUntil: 0, spaces: [{ id: 'main', name: 'Principal', color: '#3d8bff' }, { id: 's1', name: 'Trabajo', color: '#22c55e' }], tabs: [
+        { id: 1, title: 'SurfBar', url: 'https://lukoffmon.github.io/LKMLPR/surfbar/', active: true, space: 'main' }, { id: 2, title: 'Música para concentrarse', url: 'https://www.youtube.com/watch?v=demo', audible: true, space: 'main' },
+        { id: 3, title: 'Documentación de extensiones', url: 'https://developer.mozilla.org/es/docs/Mozilla/Add-ons/WebExtensions', space: 's1' }, { id: 4, title: 'Clima en Ciudad de México', url: 'https://example.com/clima', discarded: true, space: 'main' }] };
+      return { async state() { return JSON.parse(JSON.stringify(st)); }, async setup() { return st; }, async install() { return { signed: false }; },
+        async cmd(c, a) { if (c === 'close') st.tabs = st.tabs.filter((t) => t.id !== a.id); if (c === 'mute') { const t = st.tabs.find((x) => x.id === a.id); if (t) t.muted = !t.muted; } emit('firefox', JSON.parse(JSON.stringify(st))); return c === 'dedupe' ? 'No hay pestañas repetidas' : true; } };
+    })(),
+    onFirefox: on('firefox'),
     __emit: emit, // demo only: lets the UI walkthrough fire main-process events (cli:run…)
     // 1.6 (demo data)
     tray: { async list() { return []; }, async click() { return true; } }, onTray() {},

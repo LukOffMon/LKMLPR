@@ -85,12 +85,51 @@
       return src[a] + (src[b] - src[a]) * (f - a);
     });
   }
+  // 2.0 · scenes that fill the whole box
+  const SCENES = {
+    // three ribbons of water, thicker where the sound is
+    tide(g, v, { x, y, w, h }, c, k, t) {
+      const n = 60, raw = resample(v, n), val = raw.map((_, i) => { let s = 0, m = 0; for (let j = -4; j <= 4; j++) { const q = raw[i + j]; if (q != null) { const e = 5 - Math.abs(j); s += q * e; m += e; } } return s / m; });
+      for (let r = 0; r < 3; r++) {
+        const top = [], low = [];
+        for (let i = 0; i < n; i++) {
+          const u = i / (n - 1), px = x + u * w, edge = Math.sin(u * Math.PI);
+          const mid = y + h / 2 + Math.sin(u * (5 + r * 2) + t * (0.9 + r * 0.35) + r * 2) * h * 0.13 * edge;
+          const th = k + val[Math.round(Math.abs(u - 0.5) * 2 * (n - 1) * (1 - r * 0.25))] * h * (0.34 - r * 0.07) * edge;
+          top.push([px, mid - th]); low.unshift([px, mid + th]);
+        }
+        g.beginPath(); [...top, ...low].forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath();
+        g.fillStyle = c(0.32 + r * 0.16, r * 45); g.fill();
+      }
+    },
+    // a board of small lights that fills from the bottom
+    dots(g, v, { x, y, w, h }, c, k) {
+      const step = Math.max(6 * k, Math.min(13 * k, h / 9)), cols = Math.max(4, Math.floor(w / step)), rows = Math.max(3, Math.floor(h / step)), val = resample(v, cols);
+      const ox = x + (w - cols * step) / 2, oy = y + (h - rows * step) / 2;
+      for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+        const lit = val[i] * rows - (rows - 1 - j), a = Math.max(0, Math.min(1, lit));
+        g.beginPath(); g.arc(ox + (i + 0.5) * step, oy + (j + 0.5) * step, step * (0.16 + a * 0.2), 0, Math.PI * 2);
+        g.fillStyle = c(0.14 + a * 0.8, a * (1 - j / rows) * 90); g.fill();
+      }
+    },
+    // rays around a core that swells with the bass
+    ring(g, v, { x, y, w, h }, c, k, t) {
+      const R = Math.min(w, h) / 2, n = 72, val = resample(v, n / 2), bass = (v[0] + v[1] + v[2] + v[3]) / 4, cx = x + w / 2, cy = y + h / 2, r0 = R * (0.4 + bass * 0.12);
+      g.lineCap = 'round'; g.lineWidth = Math.max(1.5 * k, R * 0.035);
+      for (let i = 0; i < n; i++) {
+        const q = val[i < n / 2 ? i : n - 1 - i], a = (i / n) * Math.PI * 2 + t * 0.12 + Math.PI / 2, r1 = Math.min(R - g.lineWidth / 2, r0 + R * 0.05 + q * R * 0.6);
+        g.strokeStyle = c(0.45 + q * 0.5, q * 90); g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
+      }
+      g.beginPath(); g.arc(cx, cy, r0 * (0.5 + bass * 0.3), 0, Math.PI * 2); g.fillStyle = c(0.85, 40); g.fill();
+    },
+  };
   // g: 2D context. box: { x, y, w, h } in canvas px. style: bars | mirror | wave. scale: device px per CSS px.
   function draw(g, data, box, opts = {}) {
     const { x, y, w, h } = box;
     const style = opts.style || 'bars', k = opts.scale || 1;
     const [r, gg, b] = hexRgb(opts.color);
     const alpha = opts.alpha == null ? 0.9 : opts.alpha;
+    if (SCENES[style]) { SCENES[style](g, data, box, (a, lift) => `rgba(${[r, gg, b].map((q) => Math.round(Math.min(255, q + (lift || 0)))).join(',')},${a * alpha})`, k, opts.time == null ? performance.now() / 1000 : opts.time); return; }
     const barW = Math.max(2 * k, (opts.barWidth || 7) * k), gap = Math.max(1 * k, (opts.gap || 3) * k);
     const count = Math.max(4, Math.floor((w + gap) / (barW + gap)));
     const vals = resample(data, count);
@@ -118,5 +157,5 @@
     });
   }
 
-  window.SurfViz = { subscribe, draw, get status() { return status; }, get bands() { return bands; }, N, STYLES: [['bars', 'Barras'], ['mirror', 'Espejo'], ['wave', 'Onda']] };
+  window.SurfViz = { subscribe, draw, get status() { return status; }, get bands() { return bands; }, N, STYLES: [['bars', 'Barras'], ['mirror', 'Espejo'], ['wave', 'Onda'], ['tide', 'Marea'], ['dots', 'Luces'], ['ring', 'Anillo']] };
 })();

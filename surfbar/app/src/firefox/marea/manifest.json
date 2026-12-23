@@ -1,0 +1,29 @@
+{
+  "manifest_version": 2,
+  "name": "Marea · SurfBar para Firefox",
+  "short_name": "Marea",
+  "version": "1.0.0",
+  "description": "Espacios de trabajo, buscador de todo, pestañas que duermen, menos rastreadores y herramientas de página. Se conecta con SurfBar si quieres.",
+  "homepage_url": "https://lukoffmon.github.io/LKMLPR/surfbar/",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "marea@surfbar.lkmr",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": { "required": ["none"], "optional": ["browsingActivity"] }
+    }
+  },
+  "icons": { "48": "icon.svg", "96": "icon.svg" },
+  "permissions": ["<all_urls>", "tabs", "tabHide", "sessions", "storage", "alarms", "bookmarks", "history", "topSites", "search", "menus", "downloads", "webRequest", "webRequestBlocking", "privacy", "clipboardWrite", "nativeMessaging"],
+  "background": { "scripts": ["lib.js", "background.js"] },
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["consent.js"], "run_at": "document_idle" }],
+  "browser_action": { "default_title": "Marea", "default_popup": "popup.html", "default_icon": "icon.svg" },
+  "sidebar_action": { "default_title": "Marea", "default_panel": "sidebar.html", "default_icon": "icon.svg", "open_at_install": false },
+  "chrome_url_overrides": { "newtab": "newtab.html" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "commands": {
+    "_execute_browser_action": { "suggested_key": { "default": "Alt+K" }, "description": "Abrir el buscador de Marea" },
+    "_execute_sidebar_action": { "suggested_key": { "default": "Alt+Shift+M" }, "description": "Mostrar los espacios en la barra lateral" },
+    "next-space": { "suggested_key": { "default": "Alt+Shift+Right" }, "description": "Ir al espacio siguiente" },
+    "prev-space": { "suggested_key": { "default": "Alt+Shift+Left" }, "description": "Ir al espacio anterior" }
+  }
+}

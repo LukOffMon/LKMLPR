@@ -20,6 +20,7 @@ const { createLiquidPlayer } = require('./liquid-player');
 const { createLiquidAccount } = require('./liquid-account');
 const { createClaudeUsage } = require('./claude-usage');
 const claudeUsage = createClaudeUsage();
+const { createFirefox } = require('./firefox');
 let updating = false;
 
 const REPO = 'LukOffMon/LKMLPR';
@@ -33,6 +34,7 @@ let prevVersion = ''; // the version that ran before this one (for the "what's n
 app.setAppUserModelId('com.lkmr.surfbar');
 if (!isWin) app.commandLine.appendSwitch('enable-transparent-visuals');
 
+let firefox = null;
 let store, platform, win, tray, files, web, gadgets, liquid, player, account, liquidWin = null;
 let quitting = false;
 let awakeId = null;
@@ -186,7 +188,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => { win.showInactive(); });
   win.on('blur', () => send('win:blur'));
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) openWeb(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('render-process-gone', () => { if (!quitting) setTimeout(() => win && !win.isDestroyed() && win.reload(), 800); });
 }
@@ -230,6 +232,7 @@ function updateSettings(patch, opts = {}) {
   if (patch.wallColors === true) setTimeout(() => applyWallColors(true, true), 0);
   const s = store.setSettings(patch);
   if ('hotkey' in patch) registerHotkey();
+  if ('accent' in patch && firefox) firefox.push();
   if ('launchAtLogin' in patch) applyLoginItem();
   if (patch.liquid === false && player) player.cmd('pause').catch(() => {});
   if ('winKey' in patch || 'winNumbers' in patch) applyWinKey();
@@ -578,6 +581,7 @@ function ipc() {
     const payload = { key, value: store.data[key] };
     if (win && !win.isDestroyed() && e.sender !== win.webContents) win.webContents.send('data', payload);
     if (gadgets) gadgets.broadcast('data', payload);
+    if (key === 'todos' || key === 'events') firefox.push();
     return true;
   });
   ipcMain.on('mouse:ignore', (_e, ignore) => { if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(!!ignore, { forward: true }); });
@@ -649,7 +653,7 @@ function ipc() {
     await player.playIds(found.map((t) => t.id), 0);
     return found[0];
   });
-  h('liquid:open', () => shell.openExternal(LIQUID_SITE));
+  h('liquid:open', () => openWeb(LIQUID_SITE));
   h('sys:toggles', async () => {
     let t = {};
     try { t = (await platform.toggles()) || {}; } catch { t = {}; }
@@ -895,7 +899,12 @@ function ipc() {
     for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) return a.address;
     return null;
   });
-  h('open:url', (url) => { if (typeof url === 'string' && /^(https?:|ms-settings:|ms-settings-[a-z-]+:|ms-availablenetworks:|ms-windows-store:)/.test(url)) return shell.openExternal(url); return false; });
+  h('open:url', (url) => { if (typeof url === 'string' && /^(https?:|ms-settings:|ms-settings-[a-z-]+:|ms-availablenetworks:|ms-windows-store:)/.test(url)) return openWeb(url); return false; });
+  // 2.0: Firefox and Marea
+  h('firefox:state', () => firefox.state());
+  h('firefox:cmd', (cmd, args) => firefox.command(String(cmd), args));
+  h('firefox:setup', async () => { const st = await firefox.setup(); updateSettings({ marea: true }); return st; });
+  h('firefox:install', () => { const r = firefox.install(); if (r.manifest) shell.showItemInFolder(r.manifest); return r; });
   h('clip:write', (text) => { clipboard.writeText(String(text)); return true; });
   h('notify', (title, body) => { if (Notification.isSupported()) new Notification({ title, body, icon: path.join(ASSETS, 'icon.png'), silent: false }).show(); return true; });
   h('calendar:import', async () => {
@@ -1370,6 +1379,33 @@ function announceUpdate() {
   n.show();
 }
 
+// 2.0: web links open in Firefox when it is chosen and installed; otherwise in the system's default browser
+function openWeb(url) {
+  if (/^https?:/i.test(url) && store.settings.browser === 'firefox' && firefox && firefox.open(url)) return true;
+  return shell.openExternal(url);
+}
+function setupFirefox() {
+  firefox = createFirefox({
+    isWin, userData: app.getPath('userData'), exePath: process.execPath,
+    onChange: (st) => send('firefox', st),
+    onTask: (text, url) => {
+      store.data.todos.unshift({ id: crypto.randomUUID(), text: url ? `${text} · ${url}` : text, done: false, at: Date.now() });
+      store.data.todos.length = Math.min(store.data.todos.length, 500);
+      store.saveData();
+      const payload = { key: 'todos', value: store.data.todos };
+      send('data', payload); if (gadgets) gadgets.broadcast('data', payload);
+      firefox.push();
+    },
+    // what Marea's new tab shows: today's events and open tasks
+    getState: () => ({
+      accent: store.settings.accent,
+      events: store.data.events.filter((e) => e && e.date === todayKey()).sort((a, b) => (a.time || '').localeCompare(b.time || '')).slice(0, 6).map((e) => `${e.time ? e.time + ' · ' : ''}${String(e.title || '').slice(0, 120)}`),
+      todos: store.data.todos.filter((t) => t && !t.done).slice(0, 6).map((t) => String(t.text || '').slice(0, 160)),
+    }),
+  });
+  if (store.settings.marea && !selfTestOut) firefox.resume().catch((e) => console.error('marea', e.message));
+}
+
 async function boot() {
   store = createStore(app.getPath('userData'));
   setupLog();
@@ -1387,6 +1423,7 @@ async function boot() {
   }
 
   setupLiquid();
+  setupFirefox();
 
   if (isWin && app.isPackaged) {
     const left = updater.cleanupStaged(process.resourcesPath);
@@ -1455,6 +1492,7 @@ if (!restoreOnly && !selfTestOut && !app.requestSingleInstanceLock()) {
     try { if (trayOn) await Promise.race([platform.trayStop(), new Promise((r) => setTimeout(r, 2500))]); } catch { /* ignore */ }
     // never leave windows slid off the screen
     try { if (canvasMoved) await Promise.race([platform.canvasCenter(true), new Promise((r) => setTimeout(r, 2500))]); } catch { /* ignore */ }
+    try { if (firefox) firefox.stop(); } catch { /* ignore */ }
     try { if (player) player.destroy(); } catch { /* ignore */ }
     if (store) store.flush();
     if (platform) platform.stop();

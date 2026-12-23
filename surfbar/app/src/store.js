@@ -27,6 +27,8 @@ const DEFAULTS = Object.freeze({
   autoHideFullscreen: true,
   showRunning: true,
   searchEngine: 'google',
+  browser: 'firefox',
+  marea: false,
   recent: [],
   firstRun: true,
   winKey: true,
@@ -80,7 +82,7 @@ function sanitize(s) {
   o.theme = ['dark', 'light', 'auto'].includes(o.theme) ? o.theme : 'dark';
   o.dockStyle = o.dockStyle === 'docked' ? 'docked' : 'floating';
   const wp = o.wallpaper && typeof o.wallpaper === 'object' ? o.wallpaper : {};
-  o.wallpaper = { enabled: !!wp.enabled, style: ['photo', 'waves', 'aurora', 'particles', 'gradient'].includes(wp.style) ? wp.style : 'waves', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false, viz: !!wp.viz, vizStyle: ['bars', 'mirror', 'wave'].includes(wp.vizStyle) ? wp.vizStyle : 'bars' };
+  o.wallpaper = { enabled: !!wp.enabled, style: ['photo', 'waves', 'aurora', 'particles', 'gradient', 'snow', 'mountains', 'stars'].includes(wp.style) ? wp.style : 'waves', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false, viz: !!wp.viz, vizStyle: ['bars', 'mirror', 'wave', 'tide', 'dots', 'ring'].includes(wp.vizStyle) ? wp.vizStyle : 'bars' };
   // colors taken from the Windows wallpaper: accent + tinted dock and panels
   o.wallColors = !!o.wallColors;
   const pal = o.wallPalette, trip = (c) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255);
@@ -119,6 +121,8 @@ function sanitize(s) {
   if (!o.city || typeof o.city.lat !== 'number' || typeof o.city.lon !== 'number') o.city = { ...DEFAULTS.city };
   o.hotkey = typeof o.hotkey === 'string' && o.hotkey.length < 40 ? o.hotkey : DEFAULTS.hotkey;
   o.searchEngine = ['google', 'bing', 'duckduckgo'].includes(o.searchEngine) ? o.searchEngine : 'google';
+  o.browser = o.browser === 'system' ? 'system' : 'firefox';
+  o.marea = !!o.marea;
   o.profiles = sanitizeProfiles(o.profiles);
   return o;
 }
