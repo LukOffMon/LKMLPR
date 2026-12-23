@@ -79,5 +79,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); pick(sel + 1, true); } else if (e.key === 'ArrowUp') { e.preventDefault(); pick(sel - 1, true); } else if (e.key === 'Enter' && document.activeElement === q && rows[sel]) { e.preventDefault(); rows[sel].go(); }
   });
-  tools(); await draw(); hint(); q.focus();
+  const music = () => { const c = musicCard(st), box = $('#music'); box.hidden = !c; box.replaceChildren(...(c ? [c] : [])); };
+  onTell(['surf'], async () => { st = await ask('state'); music(); });
+  music(); tools(); await draw(); hint(); q.focus();
 })();

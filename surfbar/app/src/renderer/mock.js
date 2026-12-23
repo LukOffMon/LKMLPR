@@ -79,11 +79,13 @@
     const acc = { connected: false, name: '', lastSync: 0, syncing: false, error: '', favorites: 0, playlists: 0 };
     const st = { track: null, playing: false, time: 0, duration: 0, volume: 80, shuffle: false, repeat: 'off', hasPrev: false, hasNext: true, error: '', loading: false, ready: true };
     let queue = T.map((t) => t.id), qi = 0;
-    const push = () => emit('liquid', { ...st, account: { ...acc } });
+    const favs = new Set(['demo:0']); let rev = 0;
+    const full = () => ({ ...st, q: `${rev}:${qi}`, fav: !!(st.track && acc.connected && favs.has(st.track.id)), account: { ...acc } });
+    const push = () => emit('liquid', full());
     const go = (i) => { qi = (i + queue.length) % queue.length; const t = T.find((x) => x.id === queue[qi]); Object.assign(st, { track: t, time: 0, duration: t.d, playing: true }); if (media.playing) { media.playing = false; emit('media', media); } push(); };
     setInterval(() => { if (st.playing && st.track) { st.time += 1; if (st.time >= st.duration) go(qi + 1); else push(); } }, 1000);
     return {
-      state: () => ({ ...st, account: { ...acc } }),
+      state: full,
       api: {
         state: async () => ({ ...st, account: { ...acc } }),
         async connect() { await sleep(900); Object.assign(acc, { connected: true, name: 'Invitado', lastSync: Math.floor(Date.now() / 1000), favorites: T.length, playlists: 2 }); push(); return { ...acc }; },
@@ -99,9 +101,13 @@
           else if (c === 'mix') { queue = T.map((t) => t.id).sort(() => Math.random() - 0.5); go(0); }
           return true;
         },
-        home: async () => ({ ready: true, account: { ...acc }, mine: acc.connected ? [{ id: 'acc:fav', name: 'Tus favoritas', emoji: '♥', cover: T[0].c, count: T.length }, { id: 'acc:1', name: 'Para correr', emoji: '🏃', cover: T[2].c, count: 4 }] : [], playlists: PL, recent: st.track ? [st.track] : [] }),
+        home: async () => ({ ready: true, account: { ...acc }, mine: acc.connected ? [{ id: 'acc:fav', name: 'Tus favoritas', emoji: '♥', cover: T[0].c, count: T.length }, { id: 'acc:1', name: 'Para correr', emoji: 'ic:bolt', cover: T[2].c, count: 4 }] : [], playlists: PL, recent: st.track ? [st.track] : [] }),
         playlist: async (id) => { const p = PL.find((x) => x.id === id) || (String(id).startsWith('acc:') && { id, name: id === 'acc:fav' ? 'Tus favoritas' : 'Para correr', desc: '' }); return p ? { ...p, tracks: T } : null; },
         search: async (q) => { const w = String(q).toLowerCase(); return T.filter((t) => (t.t + ' ' + t.a).toLowerCase().includes(w)); },
+        async jump(id) { const i = queue.indexOf(id, qi + 1); if (i < 0) return false; go(i); return true; },
+        async playNext(id) { const cur = queue[qi]; if (!st.track) { go(queue.indexOf(id)); return true; } if (id !== cur) { queue = queue.filter((x) => x !== id); qi = queue.indexOf(cur); queue.splice(qi + 1, 0, id); } rev++; push(); return true; },
+        async unqueue(id) { const i = queue.indexOf(id, qi + 1); if (i >= 0) queue.splice(i, 1); rev++; push(); return true; },
+        async favorite(id, on) { if (on) favs.add(id); else favs.delete(id); push(); return on; },
         queue: async () => queue.slice(qi + 1).map((id) => T.find((t) => t.id === id)),
         async playTrack(id, ctx) { queue = (ctx && ctx.length ? ctx : [id]).filter((x) => T.some((t) => t.id === x)); go(Math.max(0, queue.indexOf(id))); return true; },
         async playPlaylist(_id, shuffle) { queue = T.map((t) => t.id); if (shuffle) queue.sort(() => Math.random() - 0.5); go(0); return true; },

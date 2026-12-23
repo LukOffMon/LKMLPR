@@ -6,3 +6,4 @@ body { width: 460px; }
 #tools .chips + .chips { margin-top: 7px; }
 .site { display: flex; justify-content: space-between; margin-bottom: 8px; font-weight: 600; }
 .ic { width: 18px; text-align: center; flex: none; color: var(--accent); font-weight: 700; }
+#music { padding: 8px 14px; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }

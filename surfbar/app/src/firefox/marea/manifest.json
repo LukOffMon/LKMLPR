@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Marea · SurfBar para Firefox",
   "short_name": "Marea",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Espacios de trabajo, buscador de todo, pestañas que duermen, menos rastreadores y herramientas de página. Se conecta con SurfBar si quieres.",
   "homepage_url": "https://lukoffmon.github.io/LKMLPR/surfbar/",
   "browser_specific_settings": {
