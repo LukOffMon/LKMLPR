@@ -36,7 +36,7 @@ function fakeElectron(snaps) {
 test('Liquid account: silent sync takes the data once Liquid finished syncing', { timeout: 15000 }, async () => {
   const E = fakeElectron([{ signed: true, lastSync: 10, favorites: [] }, { signed: true, lastSync: 20, name: 'Luka', favorites: ['pepper:1'], playlists: [] }]);
   const data = { signed: true, name: 'Luka', lastSync: 10 }; let saved = 0, synced = null; const changes = [];
-  const acc = createLiquidAccount({ ...E, site: 'https://liquid.test/', data, save: () => saved++, onChange: (s) => changes.push(s), onSynced: (d) => { synced = d; } });
+  const acc = createLiquidAccount({ ...E, wait: async () => {}, site: 'https://liquid.test/', data, save: () => saved++, onChange: (s) => changes.push(s), onSynced: (d) => { synced = d; } });
   const s = await acc.sync();
   assert.equal(E.made[0].o.show, false, 'sync runs in a hidden window');
   assert.equal(E.made[0].o.webPreferences.partition, 'persist:liquid-web');
@@ -67,4 +67,29 @@ test('Liquid account: connect opens the sign-in screen and finishes when signed 
   assert.equal(E.made[0].url, 'https://liquid.test/?cuenta=entrar');
   assert.equal(E.made[0].o.show, true);
   assert.equal(s.connected, true); assert.equal(s.name, 'Luka'); assert.deepEqual(data.favorites, ['a:1']);
+});
+
+test('Liquid account: when Liquid says it failed, SurfBar asks again and keeps the old data', async () => {
+  const warn = console.warn; console.warn = () => {};
+  const mk = (snaps, data, extra) => { const E = fakeElectron(snaps); return createLiquidAccount({ ...E, wait: async () => {}, site: 'https://liquid.test/', data, save() {}, onChange() {}, sendAfter: 1e6, ...extra }); };
+  try {
+    const bad = { signed: true, lastSync: 10, estado: 'error', favorites: ['a:1'] };
+    const d1 = { signed: true, lastSync: 10, favorites: ['a:1'] };
+    const r = await mk([bad], d1).sync();
+    assert.match(r.error, /reintenta/); assert.deepEqual(d1.favorites, ['a:1']); assert.equal(r.connected, true);
+    const s2 = await mk([bad, null, { signed: true, lastSync: 11, estado: 'al-dia', favorites: ['a:1', 'a:2'] }], { signed: true, lastSync: 10 }).sync();
+    assert.equal(s2.error, ''); assert.equal(s2.favorites, 2);
+    const off = await mk([bad], { signed: true }, { online: () => false }).sync(); assert.match(off.error, /Sin internet/);
+  } finally { console.warn = warn; }
+});
+
+test('Liquid account: hearts show at once and wait until Liquid uploads them', async () => {
+  const E = fakeElectron([{ signed: true, lastSync: 10, estado: 'sincronizando', favorites: ['a:1'] }, { signed: true, lastSync: 11, estado: 'al-dia', favorites: ['a:2'] }]);
+  const data = { signed: true, lastSync: 10, favorites: ['a:1'] }; let marks;
+  const acc = createLiquidAccount({ ...E, wait: async () => {}, preload: 'p.js', site: 'https://liquid.test/', data, save() {}, onChange() {}, sendAfter: 1e6, onHidden: (_w, m) => { marks = m; } });
+  acc.favorite(['a:2'], true); acc.favorite(['a:1'], false);
+  assert.deepEqual(data.favorites, ['a:2']); assert.equal(acc.summary().pending, 2);
+  await acc.sync();
+  assert.deepEqual(marks, { 'a:2': true, 'a:1': false }); assert.deepEqual(data.pending, {}); assert.deepEqual(data.favorites, ['a:2']);
+  assert.equal(E.made[0].o.webPreferences.partition, 'persist:liquid-web'); assert.equal(E.made[0].o.webPreferences.preload, 'p.js');
 });

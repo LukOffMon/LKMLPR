@@ -1,5 +1,20 @@
 # SurfBar — cambios
 
+## 2.1.0
+
+Liquid se conecta mejor y no se rinde cuando falla la red, la barra gasta mucho menos mientras suena música y Marea controla lo que escuchas.
+
+- **Liquid sincroniza en segundos.** SurfBar mira el estado real de tu cuenta, reintenta si Liquid falla y te lo dice. Antes esperaba 40 segundos y daba por buenos datos viejos.
+- **Favoritas en los dos sentidos.** El corazón del reproductor guarda la canción en tu cuenta de Liquid. También escribiendo «me gusta».
+- **La música vuelve sola.** Si se corta, reintenta la misma canción en el mismo segundo; sin internet espera a que vuelva, y si el reproductor se cierra, lo abre otra vez.
+- **Sin pausa entre canciones.** La siguiente se prepara antes de que acabe la actual.
+- **Cola de verdad.** Pon una canción para que suene después, quita las que no quieras o salta a cualquiera sin perder el resto. Al apagar el aleatorio vuelve el orden original.
+- **Biblioteca más firme.** Si una de las listas de Liquid no responde, sus canciones se quedan. Las fuentes nuevas y las playlists de la comunidad aparecen solas.
+- **Sigue en la página de Liquid.** El botón de abrir lleva la canción en el segundo en que iba.
+- **Menos consumo.** El icono de música ya no se anima sin parar, y los gadgets reciben solo los datos que muestran.
+- **Marea 1.1.** Lo que suena, con sus botones, en el buscador y en la pestaña nueva. La velocidad de video vale también para los que aparecen después, y tus excepciones cuentan desde la primera página.
+- **Arreglos.** Las playlists de tu cuenta muestran su icono en vez de «ic:heart», respetan las que ocultaste en Liquid, y si Windows se apaga a medias ya no se pierde cómo estaba tu barra de tareas.
+
 ## 2.0.0
 **SurfBar y Firefox trabajan juntos: tus pestañas en la barra y Marea, una extensión propia para Firefox.**
 

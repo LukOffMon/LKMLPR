@@ -94,6 +94,7 @@ function createFirefox(deps) {
       const w = waiting.get(m.id); waiting.delete(m.id);
       if (m.result && m.result.error) w.reject(new Error(str(m.result.error, 200))); else w.resolve(typeof m.result === 'string' ? str(m.result, 200) : true);
     }
+    if (m.type === 'music' && ['toggle', 'next', 'prev'].includes(m.cmd) && deps.onMusic) deps.onMusic(m.cmd);
     if (m.type === 'task' && str(m.text, 200).trim()) deps.onTask(str(m.text, 200).trim(), /^https?:/i.test(m.url || '') ? str(m.url, 500) : '');
   }
   function command(cmd, args) {

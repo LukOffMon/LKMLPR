@@ -7,10 +7,12 @@ const blocked = new Map(); // tabId -> trackers stopped on that page
 const pages = new Map(); // tabId -> page address, for third-party checks
 let surf = { connected: false, state: null };
 
+let loaded = false;
 const ready = (async () => {
   const s = await browser.storage.local.get(['cfg', 'spaces']);
   cfg = M.config(s.cfg);
   if (Array.isArray(s.spaces) && s.spaces.length) spaces = s.spaces;
+  loaded = true;
   for (const t of await browser.tabs.query({})) pages.set(t.id, t.url);
   for (const w of await browser.windows.getAll()) current.set(w.id, await windowSpace(w.id));
   if (cfg.bridge) connect();
@@ -89,7 +91,8 @@ browser.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
 });
 
 // ------------------------------------------------------------------ pages: clean links, trackers, focus
-browser.webRequest.onBeforeRequest.addListener((d) => {
+// The first pages of a Firefox start wait for your settings, so your exceptions count from the first one.
+function onRequest(d) {
   if (d.type === 'main_frame') {
     pages.set(d.tabId, d.url); blocked.delete(d.tabId); badge(d.tabId);
     const host = M.hostOf(d.url);
@@ -105,7 +108,8 @@ browser.webRequest.onBeforeRequest.addListener((d) => {
   if (!cfg.trackers || M.inList(M.hostOf(page), cfg.allow) || !M.isTracker(d.url, page)) return {};
   if (d.tabId >= 0) { blocked.set(d.tabId, (blocked.get(d.tabId) || 0) + 1); badge(d.tabId); }
   return { cancel: true };
-}, { urls: ['http://*/*', 'https://*/*'] }, ['blocking']);
+}
+browser.webRequest.onBeforeRequest.addListener((d) => (loaded ? onRequest(d) : ready.then(() => onRequest(d), () => ({}))), { urls: ['http://*/*', 'https://*/*'] }, ['blocking']);
 function badge(tabId) {
   if (tabId < 0) return;
   const n = blocked.get(tabId) || 0;
@@ -145,7 +149,8 @@ browser.alarms.onAlarm.addListener(async (a) => {
 });
 
 // ------------------------------------------------------------------ page tools
-const setSpeed = (id, v) => browser.tabs.executeScript(id, { allFrames: true, code: `(()=>{const v=${Number(v)};document.querySelectorAll('video,audio').forEach((m)=>{m.playbackRate=v;m.defaultPlaybackRate=v});})()` });
+// Videos that appear later (the next one of a list, an endless page) get the speed when they start playing.
+const setSpeed = (id, v) => browser.tabs.executeScript(id, { allFrames: true, code: `(()=>{const set=(m)=>{m.defaultPlaybackRate=window.mareaSpeed;m.playbackRate=window.mareaSpeed;};const first=!window.mareaSpeed;window.mareaSpeed=${Number(v)};document.querySelectorAll('video,audio').forEach(set);if(first)for(const n of ['loadeddata','playing'])document.addEventListener(n,(e)=>{if(e.target instanceof HTMLMediaElement&&e.target.playbackRate!==window.mareaSpeed&&(n==='loadeddata'||e.target.playbackRate===1))set(e.target)},true);})()` });
 async function capture() {
   const t = await activeTab();
   const [d] = await browser.tabs.executeScript(t.id, { code: '({w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight})' });
@@ -195,6 +200,7 @@ const DO = {
   async moveTab({ id, space }) { await moveTab(id, space); return true; },
   async set({ patch }) { return setCfg(patch); },
   async task({ text, url }) { return post({ type: 'task', text: String(text || '').slice(0, 200), url: M.isWeb(url) ? url : '' }) ? 'Guardado en las tareas de SurfBar' : 'SurfBar no está conectado'; },
+  async music({ cmd }) { return ['toggle', 'next', 'prev'].includes(cmd) && post({ type: 'music', cmd }); },
   async state() {
     await ready;
     const w = await browser.windows.getLastFocused().catch(() => null), t = await activeTab();
@@ -233,7 +239,7 @@ function connect() {
   port = browser.runtime.connectNative('com.lkmr.surfbar');
   port.onMessage.addListener(async (m) => {
     if (!m || typeof m !== 'object') return;
-    if (m.type === 'online') { retry = 0; surf.connected = true; post({ type: 'hello', version: browser.runtime.getManifest().version }); pushTabs(); tell({ type: 'surf', surf }); }
+    if (m.type === 'online') { retry = 0; pushed = ''; surf.connected = true; post({ type: 'hello', version: browser.runtime.getManifest().version }); pushTabs(); tell({ type: 'surf', surf }); }
     if (m.type === 'offline') { surf = { connected: false, state: null }; tell({ type: 'surf', surf }); }
     if (m.type === 'state') { surf.state = m.state; if (m.state && m.state.accent && m.state.accent !== cfg.accent) await setCfg({ accent: m.state.accent }); tell({ type: 'surf', surf }); }
     if (m.type === 'cmd' && ['activate', 'close', 'mute', 'muteAll', 'open', 'search', 'dedupe', 'sleepNow', 'undo', 'focus', 'space', 'capture'].includes(m.cmd)) {
@@ -247,9 +253,10 @@ function connect() {
   });
 }
 function disconnect() { clearTimeout(retryTimer); if (port) { port.disconnect(); port = null; } surf = { connected: false, state: null }; tell({ type: 'surf', surf }); }
-let pushTimer = 0;
+let pushTimer = 0, pushed = '';
 function changed() { tell({ type: 'tabs' }); if (surf.connected && !pushTimer) pushTimer = setTimeout(() => { pushTimer = 0; pushTabs(); }, 400); }
 async function pushTabs() {
   const tabs = (await DO.tabs()).filter((t) => M.isWeb(t.url)).sort((a, b) => b.last - a.last).slice(0, 300);
-  post({ type: 'tabs', tabs: tabs.map(({ id, title, url, active, audible, muted, discarded, space }) => ({ id, title: title.slice(0, 200), url: url.slice(0, 1000), active, audible, muted, discarded, space })), spaces, focusUntil: cfg.focusUntil });
+  const m = { type: 'tabs', tabs: tabs.map(({ id, title, url, active, audible, muted, discarded, space }) => ({ id, title: title.slice(0, 200), url: url.slice(0, 1000), active, audible, muted, discarded, space })), spaces, focusUntil: cfg.focusUntil }, now = JSON.stringify(m);
+  if (now !== pushed && post(m)) pushed = now; // nothing new for SurfBar: nothing sent
 }

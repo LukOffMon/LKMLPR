@@ -17,7 +17,7 @@ const updater = require('./update');
 const { createGadgets } = require('./gadgets');
 const { createLiquid, SITE: LIQUID_SITE } = require('./liquid');
 const { createLiquidPlayer } = require('./liquid-player');
-const { createLiquidAccount } = require('./liquid-account');
+const { createLiquidAccount, PARTITION: LIQUID_PARTITION } = require('./liquid-account');
 const { createClaudeUsage } = require('./claude-usage');
 const claudeUsage = createClaudeUsage();
 const { createFirefox } = require('./firefox');
@@ -167,7 +167,9 @@ function refreshTray() {
 async function restoreTaskbar() {
   if (!isWin) return;
   const saved = store.data.taskbar;
-  try { await platform.taskbarRestore(saved ? saved.state : 2, saved ? saved.work : null); } catch (e) { console.error('restore taskbar', e.message); }
+  // When Windows is closing it may stop our helper first. The original state is then kept, so the next start does
+  // not take the hidden bar for the original one.
+  try { await platform.taskbarRestore(saved ? saved.state : 2, saved ? saved.work : null); } catch (e) { console.error('restore taskbar', e.message); if (quitting && saved) return; }
   store.data.taskbar = null; store.saveData(true);
   taskbarApplied = false;
   desiredWork = null;
@@ -353,10 +355,14 @@ async function tickOnce() {
 }
 let manualHidden = false;
 
+let mediaSig = '';
 async function mediaTick() {
-  if (screenLocked || suspended || !store.settings.widgets.includes('media')) return;
+  const wanted = store.settings.widgets.includes('media') || (gadgets && gadgets.list().some((g) => g.type === 'media' || g.type === 'buddy')) || (firefox && firefox.state().connected);
+  if (screenLocked || suspended || !wanted) return;
   try { lastMedia = await platform.media(); } catch { lastMedia = null; }
-  send('media', lastMedia);
+  // the same answer as last time (nothing playing, or paused) is not sent again
+  const sig = JSON.stringify(lastMedia); if (sig === mediaSig) return;
+  mediaSig = sig; send('media', lastMedia); pushMusic();
 }
 
 // screen time: count active (non-idle, unlocked) seconds per day and per hour
@@ -615,7 +621,7 @@ function ipc() {
   h('sys:volume', (v) => platform.setVolume(Math.max(0, Math.min(100, Math.round(v)))));
   h('sys:mute', (m) => platform.setMute(!!m));
   // returns a plain value: handing back the timer made Electron fail with «An object could not be cloned»
-  h('sys:media', async (cmd) => { const r = await platform.mediaCmd(cmd); setTimeout(mediaTick, 350); return r !== false; });
+  h('sys:media', async (cmd) => { mediaSig = ''; const r = await platform.mediaCmd(cmd); setTimeout(mediaTick, 350); return r !== false; });
   // Liquid: SurfBar's own music player
   const LCMD = ['play', 'pause', 'toggle', 'next', 'prev', 'seek', 'volume', 'shuffle', 'repeat', 'mix'];
   h('liquid:state', () => liquidState());
@@ -623,18 +629,25 @@ function ipc() {
   h('liquid:home', async () => {
     await liquid.ready().catch(() => null);
     const acc = account.connected ? account.data() : null;
+    // playlists you hid in Liquid ("sys:id", "com:id", or "x:" in front when removed) stay hidden here
+    const hidden = new Set(((acc && acc.hidden) || []).map((k) => k.replace(/^x:/, '').replace(/^sys:/, '')));
     const recentIds = acc ? liquid.resolve([...(acc.recent || []), ...(store.data.liquid.recent || [])]) : store.data.liquid.recent || [];
     return {
       ready: liquid.loaded,
       account: account.summary(),
       mine: acc ? accountPlaylists().map((p) => ({ id: p.id, name: p.name, emoji: p.emoji, color: p.color, cover: p.cover, count: p.ids.length })) : [],
-      playlists: liquid.playlists().map((p) => ({ id: p.id, name: p.name, desc: p.desc, cover: p.cover, count: p.ids.length })),
+      outside: accountOutside(),
+      playlists: liquid.playlists().filter((p) => !hidden.has(p.id)).map((p) => ({ id: p.id, name: p.name, desc: p.desc, cover: p.cover, count: p.ids.length })),
       recent: liquid.tracks(recentIds.slice(0, 12)).map((t) => ({ id: t.id, t: t.t, a: t.a, d: t.d, c: t.c })),
     };
   });
-  h('liquid:playlist', async (id) => { await liquid.ready().catch(() => null); const p = findPlaylist(String(id)); return p ? { id: p.id, name: p.name, desc: p.desc || '', cover: p.cover, tracks: liquid.tracks(p.ids.slice(0, 600)) } : null; });
+  h('liquid:playlist', async (id) => { await liquid.ready().catch(() => null); const p = findPlaylist(String(id)); return p ? { id: p.id, name: p.name, desc: p.desc || '', cover: p.cover, tracks: liquid.tracks(p.ids.slice(0, 2000)) } : null; });
   h('liquid:search', async (q) => { await liquid.ready().catch(() => null); return liquid.search(String(q || '').slice(0, 80), 60); });
   h('liquid:queue', () => player.queue());
+  h('liquid:jump', (id) => player.jump(String(id)));
+  h('liquid:playNext', (id) => player.playNext(String(id)));
+  h('liquid:unqueue', (id) => player.unqueue(String(id)));
+  h('liquid:favorite', (id, on) => { id = String(id || (player.state().track || {}).id || ''); if (!liquid.track(id)) throw new Error('Esa canción no está en Liquid'); return setFavorite(id, on == null ? !isFavorite(id) : !!on); });
   h('liquid:playTrack', (id, context) => player.playTrack(String(id), Array.isArray(context) ? context.map(String).slice(0, 1000) : null));
   h('liquid:playPlaylist', async (id, shuffle) => {
     await liquid.ready().catch(() => null);
@@ -653,7 +666,13 @@ function ipc() {
     await player.playIds(found.map((t) => t.id), 0);
     return found[0];
   });
-  h('liquid:open', () => openWeb(LIQUID_SITE));
+  // Liquid's page; with `here`, at the song and second playing in SurfBar (which pauses)
+  h('liquid:open', (here) => {
+    const s = player.state();
+    if (!here || !s.track) return openWeb(LIQUID_SITE);
+    player.cmd('pause').catch(() => {});
+    return openWeb(`${LIQUID_SITE}?t=${encodeURIComponent(s.track.id)}#at=${Math.floor(s.time)}`);
+  });
   h('sys:toggles', async () => {
     let t = {};
     try { t = (await platform.toggles()) || {}; } catch { t = {}; }
@@ -1108,7 +1127,7 @@ function createLiquidWindow(onEvt) {
     if (v && v.type === 'ready') { ready = true; for (const c of pending) wc.send('liquid:audio', c); pending = []; }
     onEvt(v);
   });
-  wc.on('render-process-gone', () => { liquidWin = null; onEvt({ type: 'error', message: 'el reproductor se cerró' }); });
+  wc.on('render-process-gone', (_e, d) => { if (d && d.reason === 'clean-exit') return; onEvt({ type: 'gone' }); }); // the player opens a new one and goes on
   liquidWin.loadFile(path.join(__dirname, 'renderer', 'liquid.html'));
   return {
     send: (c) => { if (!liquidWin || liquidWin.isDestroyed()) return; if (ready) wc.send('liquid:audio', c); else pending.push(c); },
@@ -1117,7 +1136,25 @@ function createLiquidWindow(onEvt) {
 }
 
 // Liquid state for the dock and gadgets: the player plus who is signed in (never any token)
-const liquidState = () => ({ ...player.state(), account: account ? account.summary() : null });
+const liquidState = () => { const s = player.state(); return { ...s, fav: !!(s.track && isFavorite(s.track.id)), account: account ? account.summary() : null }; };
+// The account may keep a song under an older id: every id that means this song counts as the same one.
+let favCache = { list: null, lib: null, set: new Set() };
+function isFavorite(id) {
+  const list = account && account.connected ? account.data().favorites || [] : [];
+  if (favCache.list !== list || favCache.lib !== liquid.stamp()) favCache = { list, lib: liquid.stamp(), set: new Set([...list, ...liquid.resolve(list)]) };
+  return favCache.set.has(id);
+}
+function setFavorite(id, on) {
+  const same = on ? [id] : [id, ...(account.data().favorites || []).filter((x) => liquid.resolve([x])[0] === id)];
+  return account.favorite([...new Set(same)], on);
+}
+// Songs of your account that are not in Liquid's public library (your laptop's, or found outside Liquid)
+function accountOutside() {
+  if (!account.connected || !liquid.loaded) return 0;
+  const acc = account.data(), ids = new Set([...(acc.favorites || []), ...(acc.playlists || []).flatMap((p) => p.ids || [])]);
+  let n = 0; for (const id of ids) if (!liquid.resolve([id]).length) n++;
+  return n;
+}
 
 // Your account's playlists ("Favoritas" first), with ids resolved against the current library
 function accountPlaylists() {
@@ -1139,14 +1176,21 @@ function setupLiquid() {
     liquid,
     data: store.data.liquid,
     save: (now) => store.saveData(now),
-    broadcast: () => send('liquid', liquidState()),
+    broadcast: () => { send('liquid', liquidState()); pushMusic(); },
+    online: () => net.isOnline(),
+    log: (t) => console.warn('Liquid player:', t),
     createWindow: createLiquidWindow,
     // Liquid takes over: pause whatever else was playing (never SurfBar's own session)
     onPlayStart: () => { if (lastMedia && lastMedia.playing && !/surfbar/i.test(String(lastMedia.app || ''))) platform.mediaCmd('pause').catch(() => {}); },
   });
   if (!store.data.liquidAccount || typeof store.data.liquidAccount !== 'object') store.data.liquidAccount = {};
+  // the hidden sync window: gives the preload the hearts to add, and skips pictures and audio it will not show
+  let syncWc = 0, syncMarks = {};
+  ipcMain.on('liquid:pending', (e) => { e.returnValue = e.sender.id === syncWc ? syncMarks : {}; });
+  session.fromPartition(LIQUID_PARTITION).webRequest.onBeforeRequest((d, cb) => cb({ cancel: d.webContentsId === syncWc && ['image', 'media', 'font'].includes(d.resourceType) }));
   account = createLiquidAccount({
-    BrowserWindow, session, shell, site: LIQUID_SITE,
+    BrowserWindow, session, shell, site: LIQUID_SITE, online: () => net.isOnline(), preload: path.join(__dirname, 'preload-liquid-web.js'),
+    onHidden: (w, marks) => { syncWc = w.webContents.id; syncMarks = marks; },
     data: store.data.liquidAccount,
     save: () => store.saveData(),
     onChange: () => send('liquid', liquidState()),
@@ -1159,9 +1203,9 @@ function setupLiquid() {
     },
   });
   setTimeout(() => account.autoSync(), 20000);
-  setInterval(() => { if (store.settings.liquid) account.autoSync(); }, 10 * 60 * 1000);
+  setInterval(() => { if (store.settings.liquid) account.autoSync(); }, 2 * 60 * 1000); // it decides by itself whether it is time
   // library warm-up in the background, so the first search or play is instant
-  setTimeout(() => { if (store.settings.liquid) liquid.ready().then(() => send('liquid', player.state())).catch((e) => console.warn('Liquid library', e.message)); }, 5000);
+  setTimeout(() => { if (store.settings.liquid) liquid.ready().then(() => send('liquid', liquidState())).catch((e) => console.warn('Liquid library', e.message)); }, 5000);
 }
 
 // ---------------------------------------------------------------- glass: the wallpaper, blurred, behind the dock
@@ -1384,6 +1428,20 @@ function openWeb(url) {
   if (/^https?:/i.test(url) && store.settings.browser === 'firefox' && firefox && firefox.open(url)) return true;
   return shell.openExternal(url);
 }
+// The song for Marea's popup and new tab: Liquid, or whatever Windows is playing (same rule as the dock).
+function musicNow() {
+  const l = player ? player.state() : null, m = lastMedia && lastMedia.title && !/surfbar/i.test(String(lastMedia.app || '')) ? lastMedia : null;
+  const who = C.pickPlayer(l, m, store.settings.liquid);
+  if (who === 'liquid') return l && l.track ? { title: l.track.t.slice(0, 160), artist: l.track.a.slice(0, 160), playing: l.playing || l.loading, from: 'Liquid' } : { title: '', artist: '', playing: false, from: 'Liquid' };
+  return m && who === 'system' ? { title: String(m.title).slice(0, 160), artist: String(m.artist || '').slice(0, 160), playing: !!m.playing, from: '' } : null;
+}
+function musicCmd(cmd) {
+  if (musicNow() && musicNow().from === 'Liquid') return player.cmd(cmd).catch(() => {});
+  return platform.mediaCmd(cmd).then(() => setTimeout(mediaTick, 350)).catch(() => {});
+}
+let musicSig = '';
+function pushMusic() { if (!firefox || !store.settings.marea) return; const s = JSON.stringify(musicNow()); if (s !== musicSig) { musicSig = s; firefox.push(); } }
+
 function setupFirefox() {
   firefox = createFirefox({
     isWin, userData: app.getPath('userData'), exePath: process.execPath,
@@ -1396,10 +1454,12 @@ function setupFirefox() {
       send('data', payload); if (gadgets) gadgets.broadcast('data', payload);
       firefox.push();
     },
-    // what Marea's new tab shows: today's events and open tasks
+    onMusic: (cmd) => musicCmd(cmd),
+    // what Marea shows: today's events, open tasks and the song that is playing
     getState: () => ({
       accent: store.settings.accent,
       events: store.data.events.filter((e) => e && e.date === todayKey()).sort((a, b) => (a.time || '').localeCompare(b.time || '')).slice(0, 6).map((e) => `${e.time ? e.time + ' · ' : ''}${String(e.title || '').slice(0, 120)}`),
+      music: musicNow(),
       todos: store.data.todos.filter((t) => t && !t.done).slice(0, 6).map((t) => String(t.text || '').slice(0, 160)),
     }),
   });

@@ -175,7 +175,9 @@ body.pos-top .app .tip { bottom: auto; top: calc(100% + 12px); }
 .seg.media { width: calc(var(--bar) * 4.3); background: linear-gradient(120deg, hsla(var(--mh, 350), 70%, 45%, .65), hsla(calc(var(--mh, 350) + 30), 70%, 35%, .35)); gap: 9px; padding: 0 8px 0 10px; }
 .seg.media .art { width: calc(var(--bar) - 20px); height: calc(var(--bar) - 20px); border-radius: 9px; flex: none; display: grid; place-items: center; background: rgba(255, 255, 255, .14); }
 .seg.media .art .ic { width: 55%; height: 55%; }
-.seg.media .art.playing .ic { animation: pulse 1.6s ease-in-out infinite; }
+/* a few beats when a song starts, then still: an endless one repainted the whole window all the time */
+.seg.media .art.playing .ic { animation: pulse 1.6s ease-in-out 3; }
+#dock.tucked * { animation-play-state: paused !important; }
 @keyframes pulse { 50% { transform: scale(.86); opacity: .75; } }
 .seg.media .stack { flex: 1; overflow: hidden; }
 .seg.media .ttl, .seg.media .art2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -699,6 +701,12 @@ body.contrast :focus-visible { outline: 3px solid var(--accent) !important; outl
 .liquidp .lpk { font-size: 10.5px; margin-top: -3px; }
 .liquidp .llist { display: grid; gap: 2px; }
 .liquidp .lrow { display: grid; grid-template-columns: 38px 1fr auto; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 10px; text-align: left; width: 100%; }
+.liquidp .lrw { display: flex; align-items: center; }
+.liquidp .lrw .lrow { flex: 1; min-width: 0; }
+.liquidp .lact { opacity: 0; flex: none; }
+.liquidp .lrw:hover .lact, .liquidp .lact:focus-visible { opacity: 1; }
+.liquidp .lctl .lfv.on .ic { fill: currentColor; }
+.liquidp .lem.ico .ic { width: 18px; height: 18px; color: #fff; display: block; }
 .liquidp .lrow:hover { background: var(--faint); }
 .liquidp .lrow.cur { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .liquidp .lrow.cur .lt { color: var(--accent); }

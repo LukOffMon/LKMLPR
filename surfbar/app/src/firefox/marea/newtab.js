@@ -14,6 +14,7 @@
     const s = st.surf.connected && st.surf.state;
     const card = (title, lines) => box.append(h('div', { cls: 'card' }, h('h2', {}, title), lines.map((x) => h('p', {}, x))));
     if (M.focusOn(st.cfg, Date.now())) card('Enfoque activado', [`Termina a las ${new Date(st.cfg.focusUntil).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}`]);
+    const m = musicCard(st); if (m) box.append(h('div', { cls: 'card' }, h('h2', {}, 'Suena ahora'), m));
     if (s && Array.isArray(s.events) && s.events.length) card('Hoy en tu agenda', s.events.slice(0, 4).map(String));
     if (s && Array.isArray(s.todos) && s.todos.length) card('Tus tareas', s.todos.slice(0, 4).map(String));
   }
