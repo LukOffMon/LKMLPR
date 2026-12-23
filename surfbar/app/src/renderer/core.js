@@ -558,6 +558,11 @@
     return next.map((v, i) => { const p = prev[i]; return p + (v - p) * (v > p ? rise : fall); });
   }
 
+  // a random picture of the gallery, never the one already on the desktop
+  function randomPic(list, current) {
+    const l = list.filter((x) => 'art:' + x.id !== current);
+    return l.length ? 'art:' + l[Math.floor(Math.random() * l.length)].id : '';
+  }
   // ---------- colors taken from the wallpaper ----------
   const rgbToHsl = (r, g, b) => {
     r /= 255; g /= 255; b /= 255;
@@ -1189,6 +1194,11 @@
     if (/^(deshacer orden|deshacer ordenar|deshacer ordenar escritorio|undo desktop)$/.test(q)) push({ key: 'deskundo', type: 'deskundo', icon: 'undo', title: 'Deshacer el orden del escritorio', sub: 'Devuelve los archivos a su lugar', primary: 'Deshacer' });
     if (/^(fondo animado|fondos animados|fondo de surfbar|wallpaper|live wallpaper|escritorio|personalizar escritorio|iconos del escritorio|iconos|tamano de iconos|iconos grandes|iconos pequenos|iconos medianos|cuadricula|organizar iconos|zonas|zona)$/.test(q)) push({ key: 'panel:desktop', type: 'panel', panel: 'desktop', icon: 'desktop', title: 'Escritorio: iconos, orden y fondo animado', sub: 'Tamaño de iconos, cuadrícula, ordenar, zonas y fondo animado', primary: 'Abrir' });
     if ((m = q.match(/^(?:fondo|wallpaper)\s+(olas|waves|aurora|particulas|particles|degradado|gradient|nieve|snow|montanas|mountains|estrellas|stars)$/))) { const st = { nieve: 'snow', snow: 'snow', montanas: 'mountains', mountains: 'mountains', estrellas: 'stars', stars: 'stars', olas: 'waves', waves: 'waves', aurora: 'aurora', particulas: 'particles', particles: 'particles', degradado: 'gradient', gradient: 'gradient' }[m[1]]; push({ key: 'wp:' + st, type: 'wallpaper', style: st, enabled: true, icon: 'desktop', title: `Fondo animado: ${m[1]}`, sub: 'Detrás de los iconos del escritorio', primary: 'Aplicar', done: 'Fondo animado activado' }); }
+    // gallery: «galería», «otro fondo», «fondo dunas de noche»
+    const gal = typeof SurfGallery === 'object' && SurfGallery ? SurfGallery.LIST : [];
+    if (/^(galeria|galeria de fondos|fondos|mis fondos|fondos minimalistas)$/.test(q)) push({ key: 'gallery', type: 'openSettings', section: 'look', focus: 'gallery', icon: 'image', title: 'Galería de fondos', sub: '35 fondos minimalistas y tus propias imágenes', primary: 'Abrir' });
+    if (gal.length && /^(otro fondo|cambia el fondo|cambiar fondo|fondo aleatorio|fondo al azar|sorprendeme con un fondo)$/.test(q)) push({ key: 'gallery:rand', type: 'wallpaper', style: 'gallery', pic: randomPic(gal), enabled: true, icon: 'image', title: 'Poner otro fondo de la galería', sub: 'Uno al azar · tu fondo de Windows no cambia', primary: 'Poner', done: 'Fondo nuevo' });
+    if ((m = q.match(/^fondo\s+(.{3,})$/))) gal.filter((x) => norm(x.name).startsWith(m[1])).slice(0, 4).forEach((x) => push({ key: 'gallery:' + x.id, type: 'wallpaper', style: 'gallery', pic: 'art:' + x.id, enabled: true, icon: 'image', title: `Fondo «${x.name}»`, sub: 'Galería de SurfBar', primary: 'Poner', done: `Fondo «${x.name}»` }));
     if (/^(quitar fondo animado|desactivar fondo animado|fondo normal|sin fondo animado)$/.test(q)) push({ key: 'wp:off', type: 'wallpaper', enabled: false, icon: 'desktop', title: 'Quitar el fondo animado', sub: 'Vuelve tu fondo de pantalla normal', primary: 'Quitar', done: 'Fondo animado desactivado' });
     if (/^(limpiar|limpieza|limpiar pc|limpia la pc|optimizar|optimiza|acelerar|acelerar pc|acelera la pc|mantenimiento|optimizar pc|liberar espacio|archivos temporales|borrar temporales)$/.test(q)) push({ key: 'panel:optimize', type: 'panel', panel: 'optimize', opts: { tab: 'clean' }, icon: 'spark', title: 'Optimizar: limpieza y rendimiento', sub: 'Temporales, apps al iniciar, procesos, energía', primary: 'Abrir' });
     if (/^(procesos|procesos pesados|que consume memoria|que esta lento|que consume|administrador de procesos)$/.test(q)) push({ key: 'panel:optimize:procs', type: 'panel', panel: 'optimize', opts: { tab: 'procs' }, icon: 'chip', title: 'Procesos que más memoria usan', sub: 'Cierra lo que no necesites', primary: 'Abrir' });
@@ -1399,6 +1409,6 @@
   return {
     norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    pickPlayer, DESK_THEMES, deskLayout, matchDeskTheme, cliRunText, fmtTokens, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
+    pickPlayer, randomPic, DESK_THEMES, deskLayout, matchDeskTheme, cliRunText, fmtTokens, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });

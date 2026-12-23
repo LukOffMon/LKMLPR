@@ -34,7 +34,7 @@
   }
   function apply(s) {
     cur = { ...cur, ...s };
-    const isPhoto = cur.style === 'photo';
+    const isPhoto = cur.style === 'photo' || cur.style === 'gallery';
     w.set({ style: cur.style, clock: cur.clock, speed: cur.speed, accent: cur.accent });
     photo.classList.toggle('on', isPhoto);
     canvas.classList.toggle('off', isPhoto);

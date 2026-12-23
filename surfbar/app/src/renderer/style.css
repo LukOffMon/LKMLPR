@@ -809,6 +809,20 @@ body.theme-light .panel { background: linear-gradient(180deg, rgba(var(--accent-
 .panel.settings { width: min(780px, calc(100vw - 24px)); height: min(640px, calc(100vh - var(--bar) - 40px)); }
 .settings .body { grid-template-columns: 176px 1fr; }
 .wgrid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+/* wallpaper gallery */
+.ggrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; padding: 6px 0 12px; }
+.gitem { position: relative; border-radius: 13px; background: var(--faint); border: 1.5px solid transparent; transition: transform .25s var(--spring), border-color .2s; }
+.gitem:hover { transform: translateY(-2px); }
+.gitem.sel { border-color: var(--accent); }
+.gpick { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 5px; font-size: 12px; font-weight: 600; border-radius: 12px; }
+.gpick img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 9px; display: block; background: var(--faint); }
+.gpick img:not([src]) { visibility: hidden; }
+.gpick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gadd { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 96px; border-radius: 13px; border: 1.5px dashed rgba(var(--accent-rgb), .5); font-size: 12px; font-weight: 600; }
+.gadd:hover { background: rgba(var(--accent-rgb), .12); }
+.gadd svg { width: 20px; height: 20px; }
+.gdel { position: absolute; top: 9px; right: 9px; background: rgba(0, 0, 0, .6); color: #fff; opacity: 0; }
+.gitem:hover .gdel, .gdel:focus-visible { opacity: 1; }
 .wcard2 canvas.nophoto { background: linear-gradient(135deg, rgba(var(--accent-rgb), .35), rgba(var(--surface), 1)); }
 .hero { position: relative; overflow: hidden; margin: 10px 0 12px; padding: 20px 22px; border-radius: 18px; min-height: 120px;
   background: radial-gradient(120% 140% at 100% 0%, rgba(var(--accent-rgb), .42), transparent 60%), linear-gradient(135deg, rgba(var(--accent-rgb), .16), rgba(255, 255, 255, .03));

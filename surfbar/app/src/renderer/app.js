@@ -1201,11 +1201,65 @@
   function wireWallCards(box, previews, redraw) {
     $$('.wcard2', box).forEach((b) => {
       const cv = $('canvas', b);
-      if (b.dataset.s === 'photo') { if (GLASS && GLASS.url) cv.style.background = `center/cover no-repeat url("${GLASS.url}")`; else cv.classList.add('nophoto'); }
+      if (b.dataset.s === 'photo') { const own = GLASS && (GLASS.own || (S.wallpaper.style !== 'gallery' && GLASS.url)); if (own) cv.style.background = `center/cover no-repeat url("${own}")`; else cv.classList.add('nophoto'); }
       else previews.push(SurfWall.create(cv, { style: b.dataset.s, accent: S.accent, scale: 1, clock: false }));
       b.onclick = () => setSettings({ wallpaper: { ...S.wallpaper, style: b.dataset.s, enabled: true } }).then(redraw);
     });
   }
+
+  // ---------- Galería: 35 drawn wallpapers + your own pictures
+  const galThumbs = new Map(); // id -> data URL, drawn once per session
+  let galMine = [];
+  const setPic = (pic) => setSettings({ wallpaper: { ...S.wallpaper, enabled: true, style: 'gallery', pic } });
+  const toJpeg = async (cv) => new Uint8Array(await (await new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('No se pudo guardar la imagen'))), 'image/jpeg', 0.93))).arrayBuffer());
+  const galCard = (id, name, sel, mine) => `<div class="gitem${sel ? ' sel' : ''}" data-pic="${id}"><button class="gpick" title="${esc(name)}" aria-label="${esc(name)}" aria-pressed="${sel}"><img alt="" draggable="false"><span>${esc(name)}</span></button>${mine ? `<button class="iconbtn gdel" title="Quitar de la galería" aria-label="Quitar ${esc(name)} de la galería">${I('trash')}</button>` : ''}</div>`;
+  const galleryHtml = (w) => {
+    const on = (id) => w.enabled && w.style === 'gallery' && w.pic === id;
+    return `<div class="ggrid"><button class="gadd">${I('plus')}<span>Agregar imágenes</span></button><input type="file" class="gfile" accept="image/*" multiple hidden>` +
+      galMine.map((x, i) => galCard(x.id, `Tu imagen ${i + 1}`, on(x.id), true)).join('') +
+      SurfGallery.LIST.map((x) => galCard('art:' + x.id, x.name, on('art:' + x.id))).join('') + '</div>';
+  };
+  async function addPictures(list) { // big pictures are scaled to 4K at most; the originals are not touched
+    let last = null, bad = 0;
+    for (const file of list) {
+      try {
+        const bmp = await createImageBitmap(file), k = Math.min(1, 3840 / bmp.width, 3840 / bmp.height), cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
+        const g = cv.getContext('2d', { alpha: false }); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close();
+        last = await api.gallery.add(await toJpeg(cv));
+      } catch (e) { console.warn('gallery', e.message); bad++; }
+    }
+    if (bad) toast(bad === 1 ? 'Una imagen no se pudo agregar' : `${bad} imágenes no se pudieron agregar`, { error: true });
+    return last;
+  }
+  function wireGallery(box, redraw) {
+    const items = $$('.gitem', box), img = (it) => $('img', it);
+    items.forEach((it) => {
+      const id = it.dataset.pic, m = galMine.find((x) => x.id === id);
+      if (m) img(it).src = m.thumb; else if (galThumbs.has(id)) img(it).src = galThumbs.get(id);
+      $('.gpick', it).onclick = () => setPic(id).then(redraw);
+      const del = $('.gdel', it);
+      if (del) del.onclick = async () => { await api.gallery.remove(id); galMine = galMine.filter((x) => x.id !== id); toast('Imagen quitada de la galería', { icon: 'trash' }); redraw(); };
+    });
+    const todo = items.filter((it) => !img(it).getAttribute('src')), cv = document.createElement('canvas');
+    const step = () => { // a few per frame, so Ajustes opens at once
+      if (!box.isConnected) return;
+      todo.splice(0, 3).forEach((it) => { const id = it.dataset.pic; if (SurfGallery.draw(cv, id.slice(4), 320, 200)) { galThumbs.set(id, cv.toDataURL('image/jpeg', 0.86)); img(it).src = galThumbs.get(id); } });
+      if (todo.length) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    const inp = $('.gfile', box);
+    let held = false;
+    const free = () => { if (held) { held = false; setTimeout(() => holdBlur--, 400); } };
+    $('.gadd', box).onclick = () => { if (!held) { held = true; holdBlur++; } inp.click(); }; // the file window must not close Ajustes
+    inp.addEventListener('cancel', free);
+    inp.onchange = async () => { const files = [...inp.files]; free(); const last = await addPictures(files); if (last) { await loadMine(); await setPic(last); redraw(); } };
+  }
+  async function loadMine() { try { galMine = await api.gallery.mine(); } catch (e) { console.warn('gallery', e.message); } return galMine.length; }
+  // the desktop asks for a drawn wallpaper at its real size
+  if (api.onGalleryNeed) api.onGalleryNeed(async ({ id, w, h }) => {
+    try { const cv = document.createElement('canvas'); if (SurfGallery.draw(cv, id, w, h)) await api.gallery.art(id, w, h, await toJpeg(cv)); } catch (e) { api.reportError('gallery ' + e.message); }
+  });
 
   // ---------- Escritorio: animated wallpaper + tidy desktop
   function DesktopPanel(opts) {
@@ -1219,6 +1273,7 @@
       body.innerHTML = `<div class="sect">Fondo animado</div>
         <div class="srow"><div class="tx"><div class="t">Activar el fondo animado</div><div class="s">${P.isWin ? 'No cambia tu fondo de pantalla: se dibuja detrás de los iconos y se pausa cuando una ventana lo tapa' : 'Solo en Windows'}</div></div><button class="sw2 wpon${w.enabled ? ' on' : ''}"></button></div>
         ${wallCardsHtml(w)}
+        <div class="srow"><div class="tx"><div class="t">Galería de fondos</div><div class="s">35 fondos minimalistas y tus propias imágenes</div></div><button class="btn sm dgal">${I('image')}Abrir</button></div>
         <div class="srow"><div class="tx"><div class="t">Visualizador de audio</div><div class="s">Barras abajo de la pantalla que bailan con lo que suena</div></div><button class="sw2 wpviz${w.viz ? ' on' : ''}"></button></div>
         <div class="srow"><div class="tx"><div class="t">Reloj grande en el escritorio</div></div><button class="sw2 wpclock${w.clock ? ' on' : ''}"></button></div>
         <div class="srow"><div class="tx"><div class="t">Pausar con batería</div><div class="s">Ahorra energía en portátiles</div></div><button class="sw2 wpbat${w.battery ? ' on' : ''}"></button></div>
@@ -1230,6 +1285,7 @@
         <div class="srow"><div class="tx"><div class="t">Mostrar los iconos</div><div class="s">Oculta todos para un escritorio limpio; tus archivos no se mueven</div></div><button class="sw2 dicons${TOG.desktopIcons !== false ? ' on' : ''}"></button></div>
         <div class="dview"><div class="empty" style="padding:10px">Leyendo el escritorio…</div></div>`;
       wireWallCards(body, previews, draw);
+      $('.dgal', body).onclick = () => openPanel('settings', null, { tab: 'look', focus: 'gallery', force: true });
       const tog = (cls, key) => { $(cls, body).onclick = () => setSettings({ wallpaper: { ...S.wallpaper, [key]: !S.wallpaper[key] } }).then(draw); };
       tog('.wpon', 'enabled'); tog('.wpclock', 'clock'); tog('.wpbat', 'battery');
       $('.wpviz', body).onclick = () => setSettings({ wallpaper: { ...S.wallpaper, viz: !S.wallpaper.viz, ...(S.wallpaper.viz ? {} : { enabled: true, style: S.wallpaper.enabled ? S.wallpaper.style : 'photo' }) } }).then(draw);
@@ -1959,7 +2015,7 @@
       case 'todo': D.todos.unshift({ id: crypto.randomUUID(), text: a.text, due: a.due || null, done: false, at: Date.now() }); await api.setData('todos', D.todos); segs.todo && segs.todo.update(); if (!S.widgets.includes('todo')) setSettings({ widgets: [...S.widgets, 'todo'] }); break;
       case 'stopwatch': stopwatch.start(); if (!S.widgets.includes('stopwatch')) setSettings({ widgets: [...S.widgets, 'stopwatch'] }); break;
       case 'water': addWater(1); break;
-      case 'wallpaper': await setSettings({ wallpaper: { ...S.wallpaper, enabled: a.enabled !== false, ...(a.style ? { style: a.style } : {}) } }); break;
+      case 'wallpaper': await setSettings({ wallpaper: { ...S.wallpaper, enabled: a.enabled !== false, ...(a.style ? { style: a.style } : {}), ...(a.pic ? { pic: a.pic } : {}) } }); break;
       case 'canvascenter': await api.canvas.center(); toast('Ventanas de vuelta al centro', { icon: 'target' }); break;
       case 'deskundo': { const n = await api.desk.undo(); toast(n ? `${n} archivos regresaron a su lugar` : 'No hay nada que deshacer', { icon: 'undo' }); break; }
       case 'powerplan': { const ok = await api.care.setPlan(a.plan); if (!ok) { toast('Ese plan de energía no está disponible en este equipo', { error: true }); return false; } break; }
@@ -2579,7 +2635,7 @@
   // ---------- settings
   const ACCENTS = ['#3d8bff', '#ff3d7f', '#ff3b3b', '#ff8a1f', '#ffcc1f', '#22c55e', '#14b8a6', '#22d3ee', '#8b5cf6', '#e8edf5'];
   function SettingsPanel(opts) {
-    let tab = opts.tab || 'home';
+    let tab = opts.tab || 'home', mineAsked = false;
     const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabpane"></div></div>`);
     wireClose(e);
     const previews = [];
@@ -2627,7 +2683,13 @@
     sq.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && sq.value) { ev.stopPropagation(); sq.value = ''; draw(); } if (ev.key === 'Enter') { const b = $('.sres', pane); if (b) b.click(); } });
     e.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); sq.focus(); sq.select(); } });
 
-    function draw() {
+    let drawn = '';
+    function draw() { // choosing something redraws the tab: stay where you were
+      const at = drawn === tab ? pane.scrollTop : 0, p = pane; drawn = tab;
+      drawTab();
+      p.scrollTop = at;
+    }
+    function drawTab() {
       previews.splice(0).forEach((p) => p.destroy());
       pane.innerHTML = '';
       pane.style.animation = 'none'; void pane.offsetWidth; pane.style.animation = '';
@@ -2654,6 +2716,8 @@
           `<div class="sect">Fondo del escritorio</div>` +
           row('Fondo animado', P.isWin ? 'Se dibuja detrás de los iconos y se pausa cuando una ventana lo tapa' : 'Solo en Windows', `<button class="sw2 lwp${w.enabled ? ' on' : ''}"></button>`) +
           wallCardsHtml(w) +
+          row('Galería', 'Fondos minimalistas hechos para SurfBar y tus propias imágenes. Tu fondo de Windows no cambia', `<button class="btn sm grand">${I('spark')}Sorpréndeme</button>`, 'gallery') +
+          galleryHtml(w) +
           row('Visualizador de audio', 'Barras abajo de la pantalla que bailan con lo que suena', `<button class="sw2 lviz${w.viz ? ' on' : ''}"></button>`, 'viz') +
           row('Estilo de las barras', '', `<div class="segctl lvs">${SurfViz.STYLES.map(([k, l]) => `<button data-v="${k}" class="${w.vizStyle === k ? 'sel' : ''}">${l}</button>`).join('')}</div>`) +
           row('Reloj grande en el escritorio', '', `<button class="sw2 lclk${w.clock ? ' on' : ''}"></button>`) +
@@ -2666,6 +2730,9 @@
           row('Guardar cómo se ve ahora', 'Colores, barra, widgets y fondo en un perfil. Cámbialo aquí o escribe su nombre en la búsqueda', `<span class="pfnew"><input class="field pfname" maxlength="24" placeholder="Trabajo, Noche…" aria-label="Nombre del perfil"><button class="btn sm pfsave">${I('plus')}Guardar</button></span>`) +
           ((S.profiles || []).length ? `<div class="pflist">${S.profiles.map((p, i) => `<div class="pfitem" data-i="${i}"><span class="pfdot" style="background:${esc(p.s.accent || S.accent)}"></span><span class="pft">${esc(p.name)}</span><button class="btn sm pfuse">Usar</button><button class="iconbtn pfdel" title="Borrar el perfil" aria-label="Borrar el perfil ${esc(p.name)}">${I('trash')}</button></div>`).join('')}</div>` : '');
         wireWallCards(pane, previews, draw);
+        wireGallery(pane, draw);
+        if (!mineAsked) { mineAsked = true; loadMine().then((n) => { if (n && tab === 'look' && pane.isConnected) draw(); }); }
+        $('.grand', pane).onclick = () => setPic(C.randomPic(SurfGallery.LIST, S.wallpaper.pic)).then(draw);
         const pfIn = $('.pfname', pane);
         const pfSave = async () => {
           const nm = C.profileName(pfIn.value);
@@ -3029,7 +3096,7 @@
     document.body.classList.toggle('glass', !!on);
     if (!on) return;
     const a = hexRgb(S.accent);
-    const img = S.wallpaper && S.wallpaper.enabled ? `radial-gradient(60% 120% at 30% 0%, rgba(${a}, .9), transparent 70%), linear-gradient(120deg, #0b1440, rgba(${a}, .6), #120a3a)` : GLASS.url ? `url("${GLASS.url}")` : `linear-gradient(120deg, #0b1440, rgba(${a}, .5), #120a3a)`;
+    const img = S.wallpaper && S.wallpaper.enabled && !['photo', 'gallery'].includes(S.wallpaper.style) ? `radial-gradient(60% 120% at 30% 0%, rgba(${a}, .9), transparent 70%), linear-gradient(120deg, #0b1440, rgba(${a}, .6), #120a3a)` : GLASS.url ? `url("${GLASS.url}")` : `linear-gradient(120deg, #0b1440, rgba(${a}, .5), #120a3a)`;
     root.setProperty('--wall', img);
     const r = dock.getBoundingClientRect();
     root.setProperty('--wall-w', GLASS.screenW + 'px'); root.setProperty('--wall-h', GLASS.screenH + 'px');
