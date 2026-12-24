@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pelusa en tu bolsillo</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="El bolsillo donde vive tu pelusa.">
+<meta name="theme-color" content="#1c3263">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Pelusa">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../assets/img/icono-192.png"><link rel="apple-touch-icon" href="../assets/img/icono-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Caprasimo&display=swap">
+<link rel="stylesheet" href="../assets/css/base.css"><link rel="stylesheet" href="../assets/css/app.css">
+</head>
+<body>
+<main id="app" data-parte="tarde">
+  <div class="forro" id="forro" data-tela="rayado"></div><div class="sombra"></div>
+  <header class="boca" id="boca">
+    <div class="cielo"><span id="cielo-izq"></span><span class="der" id="cielo-der"></span></div>
+    <div class="dobladillo tela-mezclilla">
+      <button class="nombre" id="b-nombre"><b id="nombre"></b><span id="etapa"></span></button>
+      <button class="carrete" id="b-hilo"><span id="i-carrete"></span><span id="hilo"></span></button>
+    </div>
+  </header>
+  <section class="escena" aria-label="Tu pelusa">
+    <div class="lluvia" id="lluvia"></div>
+    <canvas id="lienzo" role="img" aria-label="Tu pelusa. Arrastra el dedo para acariciarla."></canvas>
+    <button class="globo" id="globo" aria-live="polite"><b id="g-voz"></b><span id="g-nota"></span></button>
+    <div class="lados i"><button class="redondo" id="b-luz" aria-label="Apagar la luz"></button><button class="redondo" id="b-te" aria-label="Darle té" hidden></button></div>
+    <div class="lados d"><button class="redondo" id="b-abrazo" aria-label="Abrazar: mantén presionado"></button><button class="redondo" id="b-regalo" aria-label="Encontró algo" hidden></button></div>
+    <svg class="anillo" id="anillo" viewBox="0 0 84 84"><circle cx="42" cy="42" r="38"/></svg>
+  </section>
+  <footer class="panel">
+    <ul class="nec" id="nec"></ul>
+    <nav class="acc" id="acc" aria-label="Cuidados"></nav>
+  </footer>
+  <div class="sinpel" id="sinpel" hidden></div>
+</main>
+<div id="dialogos"></div>
+<div class="tostada" id="tostada" role="status" popover="manual"></div>
+<noscript>Pelusa necesita JavaScript para vivir.</noscript>
+<script src="../assets/vendor/qrcode-generator.js"></script>
+<script type="module" src="../assets/js/app.js"></script>
+</body>
+</html>

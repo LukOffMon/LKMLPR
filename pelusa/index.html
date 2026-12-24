@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<title>Pelusa: la mascota que vive en tu celular</title>
+<meta name="description" content="Adopta una pelusa: una mascota virtual que se peina con el dedo, habla su propio idioma y siente tu clima, tu hora y tu batería. Vive de un mes a un año. Gratis y sin cuenta.">
+<link rel="canonical" href="https://lukoffmon.github.io/LKMLPR/pelusa/"><meta property="og:url" content="https://lukoffmon.github.io/LKMLPR/pelusa/">
+<meta property="og:title" content="Hay una pelusa en tu bolsillo"><meta property="og:description" content="Una mascota virtual que se peina con el dedo y vive de un mes a un año. Cuánto, depende de ti.">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#2b4a8b">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="assets/img/icono-192.png"><link rel="apple-touch-icon" href="assets/img/icono-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Caprasimo&display=swap">
+<link rel="stylesheet" href="assets/css/base.css"><link rel="stylesheet" href="assets/css/sitio.css">
+<meta property="og:site_name" content="Pelusa"><meta property="og:locale" content="es_MX"><meta property="og:type" content="website"><meta property="og:image" content="https://lukoffmon.github.io/LKMLPR/pelusa/assets/img/portada.png"><meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Pelusa","url":"https://lukoffmon.github.io/LKMLPR/pelusa/","applicationCategory":"GameApplication","operatingSystem":"Android, iOS, Web","inLanguage":"es-MX","offers":{"@type":"Offer","price":"0","priceCurrency":"MXN"},"publisher":{"@type":"Organization","name":"LKM'r Company"}}</script>
+</head>
+<body>
+<a class="saltar" href="#contenido">Ir al contenido</a>
+<header class="portada tela-mezclilla">
+  <div class="ancho">
+    <nav class="nav" aria-label="Principal"><a class="logo" href="index.html">Pelusa</a><a href="#hilo" class="op">Cuánto vive</a><a href="guia.html">Guía</a><a href="app/" id="abrir">Mi bolsillo</a></nav>
+    <div class="ancho2">
+      <div class="txt">
+        <h1>Hay una pelusa en tu bolsillo</h1>
+        <p>Es chiquita, peluda y vive en tu celular. Come, se enreda, te extraña y habla un idioma que solo tú vas a entender. Vive entre un mes y un año: cuánto, depende de ti.</p>
+        <div class="acciones"><a class="btn" href="adoptar.html" id="cta">Adoptar una pelusa</a><a class="lig" href="guia.html">Cómo se cuida</a></div>
+      </div>
+      <div class="bolsillo">
+        <div class="dentro"></div>
+        <canvas id="heroe" role="img" aria-label="Una pelusa asomada de un bolsillo de mezclilla. Pásale el dedo o el cursor para despeinarla."></canvas>
+        <div class="tela"><svg viewBox="0 0 500 300" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="sarga" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-27)"><rect width="6" height="6" fill="#35589f"/><path d="M0 0v6M3 0v6" stroke="#fff" stroke-opacity=".12"/><path d="M1.500 0v6" stroke="#08103a" stroke-opacity=".2"/></pattern></defs><path d="M0 16Q250 44 500 16V320H0z" fill="url(#sarga)" stroke="#16224a" stroke-width="3"/><g fill="none" stroke="#f2a32c" stroke-width="4" stroke-dasharray="13 8" stroke-linecap="round"><path d="M8 30Q250 58 492 30"/><path d="M8 48Q250 76 492 48"/><path d="M14 66V320M486 66V320"/></g></svg></div>
+        <p class="pista">Pásale el dedo. Se deja.</p><button class="etq" id="otra">Ver otra</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="contenido">
+<section class="s" id="hilo"><div class="ancho">
+  <h2>Su vida es un carrete de hilo</h2>
+  <p class="guia">Nace con 30 días. Cada día gasta uno, y si la cuidas bien lo repone casi completo. Por eso no hay muertes repentinas: siempre ves cuánto le queda. Nadie pasa del año.</p>
+  <div class="hiloc">
+    <fieldset class="visitas" id="visitas"><legend>¿Cuánto la visitarías?</legend>
+      <label><input type="radio" name="v" value="0.14">Una vez a la semana</label><label><input type="radio" name="v" value="0.5">Cada dos días</label><label><input type="radio" name="v" value="1">Una vez al día</label><label><input type="radio" name="v" value="2" checked>Dos veces al día</label><label><input type="radio" name="v" value="3">Tres veces al día</label>
+    </fieldset>
+    <div aria-live="polite"><p class="vive" id="vive">…</p><p id="vive-t">Calculado aquí mismo con el motor de la app. Cada visita toma como un minuto.</p><div class="costura" id="costura" aria-hidden="true"></div></div>
+  </div>
+</div></section>
+
+<section class="s idioma"><div class="ancho dic">
+  <canvas id="hablante" role="img" aria-label="Una pelusa hablando"></canvas>
+  <div><h2>No habla español. Tú vas a aprender pelusa</h2><p class="guia">Cada una nace con su voz y sus propias 16 palabras. Al principio no le entiendes. Luego notas qué repite cuando tiene hambre, y un día ya no necesitas traducción. Tócalas para oírlas.</p><ul class="frases" id="frases"></ul></div>
+</div></section>
+
+<section class="s"><div class="ancho">
+  <h2>Se da cuenta de lo que pasa afuera</h2>
+  <p class="guia">Vive en tu celular, así que siente lo mismo que él. Tú decides qué le prestas y lo apagas cuando quieras.</p>
+  <ul class="sent" id="sent"></ul>
+</div></section>
+
+<section class="s cajon tela-mezclilla"><div class="ancho">
+  <h2>No hay dos iguales</h2>
+  <p class="guia"><span id="combi"></span> combinaciones de pelaje, forma, orejas y ojos, sin contar su carácter, su voz ni lo que le dan cosquillas.</p>
+  <div class="rejilla" id="rejilla"></div>
+  <button class="btn claro" id="ocho">Sacar otras ocho</button>
+</div></section>
+
+<section class="s adios-s"><div class="ancho dos">
+  <div><h2>Un día se le acaba el hilo</h2><p>Le salen canas, te avisa con una semana y se deshila. Te deja una carta con lo que vivieron: la palabra que le enseñaste, lo que le contaste una noche, su comida favorita.</p><p>También deja una hebra. Cuando pidas otra pelusa puedes tejérsela: nace con un mechón de su color y sabiendo decir hola.</p><svg class="hebrad" viewBox="0 0 500 70" fill="none" aria-hidden="true"><path d="M2 40c40-60 60 40 100 0s20-50 0-30 30 60 80 20 60-10 90 10 50-40 30-45-30 50 30 45 80-40 166-6" stroke="#f283b0" stroke-width="5" stroke-linecap="round"/></svg></div>
+  <div class="cartita" aria-label="Ejemplo de carta de despedida"><p>Caro:</p><p>Se me acabó el hilo. Fueron 214 días en tu bolsillo.</p><p>Gracias por darte cuenta de que lo mío era la zanahoria.</p><p>Me llevo la palabra que me enseñaste: «mandarina».</p><p>Todavía me acuerdo de cuando me contaste: «hoy manejé sola por primera vez».</p><p>Te dejo una hebra. Si un día llega otra, téjesela.</p><p>Bopla.</p></div>
+</div></section>
+
+<section class="s cierre"><div class="ancho caja">
+  <div><h2>Gratis, sin cuenta y sin nube</h2><ul><li>No hay registro, anuncios ni compras. Los botones con los que se viste se ganan jugando.</li><li>Todo se guarda en tu navegador. Si cambias de celular, te la llevas en un archivo.</li><li>Se instala desde el navegador y vive sin internet.</li><li>Como no hay servidor, no puede mandarte avisos con la app cerrada. Para eso agrega sus horarios a tu calendario.</li></ul><a class="btn" href="adoptar.html">Adoptar una pelusa</a></div>
+  <div class="qrc"><div class="qr" id="qr" role="img" aria-label="Código QR para abrir la adopción en tu celular"></div><p>Escanéalo para adoptarla en tu celular</p></div>
+</div></section>
+</main>
+<footer class="pie tela-mezclilla"><div class="ancho"><a class="logo" href="index.html">Pelusa</a><a href="adoptar.html">Adoptar</a><a href="guia.html">Guía de cuidados</a><a href="guia.html#privacidad">Privacidad</a><a href="../index.html">Hecho por LKM’r Company</a></div></footer>
+<script src="assets/vendor/qrcode-generator.js"></script>
+<script type="module" src="assets/js/sitio.js"></script>
+</body></html>

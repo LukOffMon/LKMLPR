@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "surfbar-demo", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "5178", "-d", "surfbar/app/src/renderer"], "port": 5178 }
+    { "name": "surfbar-demo", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "5178", "-d", "surfbar/app/src/renderer"], "port": 5178 },
+    { "name": "pelusa", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "5179"], "port": 5179 }
   ]
 }
