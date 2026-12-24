@@ -7,5 +7,5 @@
     { "src": "assets/img/icono-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "assets/img/icono-mascara.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
-  "shortcuts": [{ "name": "Guía de cuidados", "url": "./guia.html" }]
+  "shortcuts": [{ "name": "Guía de cuidados", "url": "./guia.html" }, { "name": "Pelusario", "url": "./pelusario.html" }]
 }

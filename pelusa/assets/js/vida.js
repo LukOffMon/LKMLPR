@@ -19,7 +19,7 @@ export function nueva({ codigo, nombre, humano = '', dormir = 23, despertar = 7,
     sac: 62, hig: 88, ani: 70, ene: 85, sal: 100, nudos: 0,
     carino: 0, carinoHoy: 0, temple: { ...g.temple }, luz: null, abuela: null, abuelaUsada: -999,
     comidas: [], dulcesHoy: 0, teT: 0, visita: ahora, hallazgoT: ahora,
-    oidas: {}, sabe: {}, ensenadas: [], recuerdos: [], diario: [], accesorio: null, hebra, fin: null,
+    oidas: {}, sabe: {}, ensenadas: [], recuerdos: [], diario: [], ropa: {}, peinado: null, lugar: 'bolsillo', trucos: {}, antojos: null, banoT: 0, suenoDia: 0, hebra, fin: null,
   };
   if (esNoche(s, ahora)) s.luz = { on: true, hasta: ahora + HORA }; // recién llegada: se queda despierta un rato
   if (hebra) {
@@ -105,7 +105,7 @@ function paso(s, dt, ev) {
   } else {
     s.sac = lim(s.sac - (100 / 22) * h * (zz ? 0.35 : 1));
     s.hig = lim(s.hig - (100 / 84) * h);
-    s.ani = lim(s.ani - (100 / 30) * h * (zz ? 0.1 : 1) * (s.sac < 25 || s.hig < 25 ? 1.5 : 1));
+    s.ani = lim(s.ani - (100 / 30) * h * (s.lugar === genes(s.codigo).raza.lugar ? 0.88 : 1) * (zz ? 0.1 : 1) * (s.sac < 25 || s.hig < 25 ? 1.5 : 1));
     s.ene = lim(s.ene + (zz ? 100 / 7 : -100 / 19) * h);
     if (s.hig < 45 && s.nudos < 5) {
       const k = Math.floor(s.t / HORA);
@@ -145,7 +145,7 @@ function hitos(s, ev) {
 
 // ---------- Lo que haces con ella ----------
 
-function querer(s, pts) {
+export function querer(s, pts) {
   const antes = nivel(s).i, p = Math.min(pts, Math.max(0, 22 - s.carinoHoy));
   s.carino += p; s.carinoHoy += p;
   const n = nivel(s);
@@ -318,7 +318,7 @@ export function ancestro(s) {
   const w = s.ensenadas.filter((e) => e.n >= 3).at(-1);
   return { codigo: s.codigo, nombre: s.nombre, humano: s.humano, nacio: s.nacio, fin: s.fin, dias: Math.round(s.hilo),
     vinculo: nivel(s).nombre, palabra: w ? w.p : null, carta: carta(s), recuerdos: s.recuerdos, diario: s.diario.slice(-60),
-    accesorio: s.accesorio, hebra: s.hebra };
+    ropa: s.ropa, peinado: s.peinado, hebra: s.hebra };
 }
 
 /** Vida estimada con cierto número de visitas al día. Usa este mismo motor, sin atajos. */

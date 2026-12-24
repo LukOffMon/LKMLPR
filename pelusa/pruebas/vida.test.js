@@ -75,7 +75,33 @@ test('guardado: sobrevive ida y vuelta, y limpia datos hostiles', () => {
   const s = cria(); V.avanzar(s, t0 + 12 * V.DIA);
   assert.deepEqual(limpiar(JSON.parse(JSON.stringify({ viva: s }))).viva, JSON.parse(JSON.stringify(s)));
   const m = limpiar({ viva: { codigo: 'ABCD-2345', hilo: 9e9, sac: 'x', accesorio: 'nope' }, amigas: 'no', botones: NaN });
-  assert.equal(m.viva.hilo, 365); assert.equal(m.viva.accesorio, null); assert.deepEqual(m.amigas, []);
+  assert.equal(m.viva.hilo, 365); assert.deepEqual(m.viva.ropa, {}); assert.deepEqual(limpiar({ viva: { codigo: 'ABCD-2345', accesorio: 'bufanda' } }).viva.ropa, { cuello: 'bufanda' }); assert.deepEqual(m.amigas, []);
   assert.equal(limpiar(null).viva, null); assert.equal(leerVisita('#visita=%E0%A4%A'), null);
   const v = leerVisita(new URL(enlaceVisita(cria({ nombre: 'Ñu ~ é' }), 'https://a.b/pelusa/app/')).hash); assert.equal(v.codigo, 'ABCD-2345');
+});
+import { readFileSync } from 'node:fs';
+test('las pelusas de la primera generación no cambian', () => {
+  const v1 = JSON.parse(readFileSync(new URL('./genes-v1.json', import.meta.url)));
+  for (const [k, e] of Object.entries(v1)) { const g = G.genes(k); assert.deepEqual([g.color.id, g.color2.id, g.patron.id, g.cuerpo.id, g.orejas.id, g.pelo.id, g.ojos.id, g.iris.id, g.boca.id, g.cola.id, g.nariz, g.chapitas, g.pestanas, g.patas, +g.tono.toFixed(3), g.favorita, g.odiada, g.cosquillas, g.rareza, g.idioma.hola, g.idioma.quiero, +g.temple.mimosa.toFixed(4)], e, k); }
+});
+test('segunda generación: todas las razas salen, completas y con la frecuencia prometida', () => {
+  const n = {}, N = 30000; for (let i = 0; i < N; i++) { const g = G.genes(G.nuevoCodigo()); n[g.raza.id] = (n[g.raza.id] || 0) + 1; for (const k of ['color', 'color2', 'patron', 'cuerpo', 'orejas', 'pelo', 'ojos', 'iris', 'boca', 'cola', 'favorita']) assert.ok(g[k], g.raza.id + ' ' + k); }
+  for (const z of G.RAZAS) { assert.ok(Math.abs((n[z.id] || 0) / N - G.probRaza(z)) < 0.012, z.id); assert.equal(G.genes(G.ejemplar(z.id)).raza.id, z.id); }
+});
+
+import * as X from '../assets/js/diario.js';
+import { vacio } from '../assets/js/guardado.js';
+test('antojos: tres por día, estables, se cumplen una vez y el tercero paga más', () => {
+  const s = cria(), D = vacio(), A = X.antojos(s, D); assert.equal(A.l.length, 3); assert.equal(new Set(A.l.map((a) => a.tipo)).size, 3); assert.equal(X.antojos(s, D), A);
+  const b = D.botones; for (const a of A.l) assert.ok(X.cumplir(s, D, a.tipo, a.dato)); assert.equal(D.botones - b, 4 + 4 + 14);
+  for (const a of A.l) assert.equal(X.cumplir(s, D, a.tipo, a.dato), null); assert.deepEqual(limpiar(JSON.parse(JSON.stringify({ viva: s }))).viva.antojos, s.antojos);
+  s.t += V.DIA; assert.notEqual(X.antojos(s, D).dia, A.dia);
+});
+test('trucos: necesitan reposo y a la quinta ya salen siempre', () => {
+  const s = cria(); for (let i = 0; i < 8; i++) X.practicar(s, 'saluda', 0.99); assert.equal(s.trucos.saluda.n, 1);
+  for (let i = 0; i < 4; i++) { s.t += V.HORA; X.practicar(s, 'saluda', 0.99); } assert.equal(X.practicar(s, 'saluda', 0.99).sale, true); assert.equal(X.practicar(s, 'muertito').ok, false);
+});
+test('insignias y sueños no se repiten', () => {
+  const s = cria(), D = vacio(); V.avanzar(s, t0 + 1.2 * V.DIA); const n = X.nuevasInsignias(s, D); assert.ok(n.some((i) => i.id === 'primera')); assert.equal(X.nuevasInsignias(s, D).length, 0);
+  assert.match(X.sueno(s, D).txt, /^Soñó /); assert.equal(X.sueno(s, D), null); for (const i of X.INSIGNIAS) i.si(s, D);
 });

@@ -1,5 +1,5 @@
 // Voz y efectos, sintetizados en el momento (no hay archivos de audio).
-import { silabas } from './genes.js';
+import { silabas, azar } from './genes.js';
 let ctx, sal, mudo = false, ronr = null;
 const FORM = { a: [800, 1250], e: [480, 1900], i: [320, 2300], o: [480, 900], u: [340, 750] };
 const limpia = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -70,3 +70,35 @@ export function ronronear(v) {
 let vib = true;
 export const permitirVibrar = (v) => { vib = v; };
 export const vibrar = (p) => { if (!vib) return; try { navigator.vibrate && navigator.vibrate(p); } catch { /* sin vibración */ } };
+
+// ---------- Su canción: sale de su código, siempre la misma ----------
+const ESC = [0, 2, 4, 7, 9, 12, 14, 16];
+/** Notas {f, d (en tiempos), s (sílaba)} y el tempo en segundos. */
+export function cancion(g) {
+  const r = azar('cancion:' + g.codigo), base = 261.6 * 2 ** (Math.floor(r() * 6) / 12), sil = Object.values(g.idioma).flatMap(silabas), RIT = [[1, 1, 2], [0.5, 0.5, 1, 2], [1, 0.5, 0.5, 2], [1.5, 0.5, 2], [0.5, 0.5, 0.5, 0.5, 2]], ra = RIT[Math.floor(r() * 5)], rb = RIT[Math.floor(r() * 5)];
+  let p = 2 + Math.floor(r() * 3); const frase = (ri, fin) => ri.map((d, i) => { p = Math.max(0, Math.min(7, p + Math.floor(r() * 5) - 2)); return { n: i === ri.length - 1 && fin != null ? fin : p, d, s: sil[Math.floor(r() * sil.length)] }; });
+  const A = frase(ra), B = frase(rb, 1), C = frase(ra, 0); return { tempo: 0.34 + r() * 0.12, notas: [...A, ...B, ...A, ...frase(rb, 4), ...A, ...C].map((x) => ({ ...x, f: base * 2 ** (ESC[x.n] / 12) })), base };
+}
+/** La canta. `alAbrir` mueve la boca, `cada(i)` avisa en cada nota. Devuelve {dura, parar}. */
+export function cantar(g, { edad = 1, alAbrir, cada, volumen = 1 } = {}) {
+  const c = cancion(g), T = []; let t = 0.12, vivo = true;
+  c.notas.forEach((n, i) => { const d = n.d * c.tempo, v = (n.s.match(/[aeiou]/) || ['a'])[0]; T.push(setTimeout(() => { if (!vivo) return; cada?.(i, n); alAbrir?.(v === 'a' || v === 'o' ? 1 : 0.6); if (listo()) { voz(ctx.currentTime, d * 0.95, n.f * (1.25 - 0.25 * edad), v, g.timbre, false, 0); nota(n.f / 2, 0, d * 1.1, 'triangle', 0.09 * volumen); if (n.d >= 1) nota(c.base / 2, 0, d, 'sine', 0.1 * volumen); } }, t * 1000), setTimeout(() => alAbrir?.(0), (t + d * 0.8) * 1000)); t += d; });
+  return { dura: t, parar() { vivo = false; T.forEach(clearTimeout); alAbrir?.(0); } };
+}
+// ---------- Ambiente: lluvia, mar, grillos, viento. Bajito. ----------
+let amb = null, ambK = '';
+export function ambiente(tipo) {
+  if (!listo()) tipo = ''; if (tipo === ambK) return; ambK = tipo; if (amb) { const a = amb; a.g.gain.setTargetAtTime(0, ctx.currentTime, 0.4); setTimeout(() => a.n.forEach((x) => { try { x.stop(); } catch { /* ya paró */ } }), 2000); clearInterval(a.id); amb = null; } if (!tipo) return;
+  const g = ctx.createGain(), n = []; g.gain.value = 0; g.connect(sal); let id = 0;
+  if (tipo === 'grillos') { id = setInterval(() => { if (document.hidden || !listo()) return; for (let i = 0; i < 3; i++) nota(4300, i * 0.07, 0.05, 'sine', 0.022); }, 1300); }
+  else {
+    const b = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate), x = b.getChannelData(0); let u = 0; for (let i = 0; i < x.length; i++) { const w = Math.random() * 2 - 1; u = tipo === 'lluvia' ? w : (u + 0.03 * w) / 1.03; x[i] = tipo === 'lluvia' ? w * 0.5 : u * 3; }
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(); s.buffer = b; s.loop = true; f.type = tipo === 'lluvia' ? 'highpass' : 'lowpass'; f.frequency.value = tipo === 'lluvia' ? 1800 : 620; s.connect(f); f.connect(g); s.start(); n.push(s);
+    if (tipo !== 'lluvia') { const l = ctx.createOscillator(), k = ctx.createGain(); l.frequency.value = tipo === 'mar' ? 0.13 : 0.07; k.gain.value = 0.05; l.connect(k); k.connect(g.gain); l.start(); n.push(l); }
+    g.gain.setTargetAtTime(tipo === 'lluvia' ? 0.035 : 0.075, ctx.currentTime, 0.8);
+  }
+  amb = { g, n, id };
+}
+export const trueno = () => { ruido(0.25, 1.4, 110, 1.6); ruido(0.5, 1.8, 70, 1.4); };
+export const burbuja = () => nota(500 + Math.random() * 700, 0, 0.05, 'sine', 0.07);
+export const agua = () => { for (let i = 0; i < 6; i++) ruido(i * 0.12, 0.35, 1400 + i * 200, 0.22); };

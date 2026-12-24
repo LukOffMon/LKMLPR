@@ -1,12 +1,14 @@
 // Todo vive en el navegador (localStorage). Nada se manda a ningún servidor.
 import { normalizarCodigo, genes, CONCEPTOS, COMIDAS } from './genes.js';
-import { ACCESORIOS } from './criatura.js';
+import { ACCESORIOS, ropaDe } from './ropa.js';
+import { LUGARES } from './lugares.js';
 const K = 'pelusa.v1', KR = 'pelusa.v1.respaldo';
 
 export const vacio = () => ({
   v: 1, viva: null, costurero: [], amigas: [], botones: 10, coleccion: {}, telas: ['rayado'], tela: 'rayado', ropa: [],
   humano: { nombre: '', dormir: 23, despertar: 7, cumple: '' }, lugares: [], vistas: {}, clima: null, zona: null,
-  ajustes: { sonido: true, vibra: true, movimiento: false, ruido: false, ubicacion: false },
+  sitios: ['bolsillo', 'ventana', 'cuarto'], razas: {}, insignias: {}, records: {}, cuenta: {},
+  ajustes: { sonido: true, ambiente: true, vibra: true, movimiento: false, ruido: false, ubicacion: false },
 });
 
 const num = (x, d, a = -Infinity, b = Infinity) => (typeof x === 'number' && isFinite(x) ? Math.max(a, Math.min(b, x)) : d);
@@ -16,6 +18,10 @@ const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
 const nums = (x) => Object.fromEntries(Object.entries(obj(x)).filter(([k, v]) => k.length < 40 && k !== '__proto__' && typeof v === 'number').slice(0, 200));
 const accOk = (x) => (ACCESORIOS.some((a) => a.id === x) ? x : null);
 
+const lugarOk = (x) => (LUGARES.some((l) => l.id === x) ? x : 'bolsillo');
+const limpiarRopa = (x) => ropaDe(typeof x?.ropa === 'object' && x.ropa ? x.ropa : x?.accesorio); // antes era una sola prenda
+const limpiarPeinado = (l) => (Array.isArray(l) && l.length === 162 ? l.map((x) => Math.round(num(x, 0, -100, 100))) : null);
+function limpiarAntojos(a) { a = obj(a); const l = arr(a.l, 3).map((x) => ({ tipo: txt(x?.tipo, 12), dato: txt(x?.dato, 20), txt: txt(x?.txt, 60), ok: !!x?.ok })); return l.length === 3 ? { dia: num(a.dia, 0), l, av: nums(a.av) } : null; }
 function limpiarHebra(h) {
   const c = normalizarCodigo(obj(h).codigo);
   return c ? { codigo: c, nombre: txt(h.nombre, 18), palabra: txt(h.palabra, 18) || null } : null;
@@ -37,7 +43,9 @@ function limpiarViva(s) {
     comidas: arr(s.comidas, 6).filter((c) => COMIDAS.some((x) => x.id === c)), dulcesHoy: num(s.dulcesHoy, 0, 0, 99), teT: num(s.teT, 0), visita: num(s.visita, t), hallazgoT: num(s.hallazgoT, t),
     oidas: Object.fromEntries(CONCEPTOS.map(([c]) => [c, num(obj(s.oidas)[c], 0, 0, 999)]).filter((x) => x[1])), sabe: nums(s.sabe),
     ensenadas: arr(s.ensenadas, 12).map((e) => ({ p: txt(e?.p, 18), n: num(e?.n, 0, 0, 99), t: num(e?.t, 0), ...(e?.de ? { de: txt(e.de, 18) } : {}) })).filter((e) => e.p),
-    recuerdos: limpiarRec(s.recuerdos), diario: limpiarDiario(s.diario), accesorio: accOk(s.accesorio), hebra: limpiarHebra(s.hebra), fin: s.fin ? num(s.fin, t) : null,
+    recuerdos: limpiarRec(s.recuerdos), diario: limpiarDiario(s.diario), ropa: limpiarRopa(s), peinado: limpiarPeinado(s.peinado), lugar: lugarOk(s.lugar), antojos: limpiarAntojos(s.antojos), banoT: num(s.banoT, 0), suenoDia: num(s.suenoDia, 0),
+    trucos: Object.fromEntries(Object.entries(obj(s.trucos)).filter(([k]) => ['saluda', 'salta', 'gira', 'baila', 'muertito'].includes(k)).map(([k, e]) => [k, { n: num(e?.n, 0, 0, 5), t: num(e?.t, 0) }])),
+    hebra: limpiarHebra(s.hebra), fin: s.fin ? num(s.fin, t) : null,
   };
 }
 export function limpiar(x) {
@@ -46,9 +54,10 @@ export function limpiar(x) {
     ...b, viva: x.viva ? limpiarViva(x.viva) : null,
     costurero: arr(x.costurero, 60).map((c) => (normalizarCodigo(c?.codigo) ? {
       codigo: normalizarCodigo(c.codigo), nombre: txt(c.nombre, 18), humano: txt(c.humano, 24), nacio: num(c.nacio, 0), fin: num(c.fin, 0), dias: num(c.dias, 30, 0, 366), vinculo: txt(c.vinculo, 40),
-      palabra: txt(c.palabra, 18) || null, carta: arr(c.carta, 14).map((l) => txt(l, 400)), recuerdos: limpiarRec(c.recuerdos), diario: limpiarDiario(c.diario), accesorio: accOk(c.accesorio), hebra: limpiarHebra(c.hebra) } : null)).filter(Boolean),
+      palabra: txt(c.palabra, 18) || null, carta: arr(c.carta, 14).map((l) => txt(l, 400)), recuerdos: limpiarRec(c.recuerdos), diario: limpiarDiario(c.diario), ropa: limpiarRopa(c), peinado: limpiarPeinado(c.peinado), hebra: limpiarHebra(c.hebra) } : null)).filter(Boolean),
     amigas: arr(x.amigas, 60).map(limpiarAmiga).filter(Boolean),
-    botones: Math.round(num(x.botones, 10, 0, 99999)), coleccion: nums(x.coleccion), telas: [...new Set(['rayado', ...arr(x.telas, 12).map((t) => txt(t, 20))])], tela: txt(x.tela, 20) || 'rayado', ropa: arr(x.ropa, 20).filter(accOk),
+    botones: Math.round(num(x.botones, 10, 0, 99999)), coleccion: nums(x.coleccion), telas: [...new Set(['rayado', ...arr(x.telas, 12).map((t) => txt(t, 20))])], tela: txt(x.tela, 20) || 'rayado', ropa: [...new Set(arr(x.ropa, 60).filter(accOk))],
+    sitios: [...new Set([...b.sitios, ...arr(x.sitios, 20).filter((l) => LUGARES.some((q) => q.id === l))])], razas: nums(x.razas), insignias: nums(x.insignias), records: nums(x.records), cuenta: nums(x.cuenta),
     humano: { nombre: txt(h.nombre, 24), dormir: num(h.dormir, 23, 0, 23), despertar: num(h.despertar, 7, 0, 23), cumple: /^\d\d-\d\d$/.test(h.cumple) ? h.cumple : '' },
     lugares: arr(x.lugares, 40).map((l) => ({ lat: num(l?.lat, NaN, -90, 90), lon: num(l?.lon, NaN, -180, 180), casa: !!l?.casa, veces: num(l?.veces, 1), t: num(l?.t, 0) })).filter((l) => !isNaN(l.lat) && !isNaN(l.lon)),
     vistas: nums(x.vistas), zona: txt(x.zona, 60) || null,
@@ -61,12 +70,17 @@ export function limpiarAmiga(a) {
   return codigo ? { codigo, nombre: txt(a.nombre, 18) || 'Pelusa', humano: txt(a.humano, 24), dias: Math.round(num(a.dias, 0, 0, 366)), veces: num(a.veces, 1, 1, 9999), t: num(a.t, 0) } : null;
 }
 
+// Modo de prueba (la app jugable del sitio): nada se lee ni se guarda.
+let prueba = null;
+export const modoPrueba = (d) => { prueba = d; };
 export function cargar() {
+  if (prueba) return prueba;
   for (const k of [K, KR]) { try { const s = localStorage.getItem(k); if (s) return limpiar(JSON.parse(s)); } catch { /* dañado: se intenta el respaldo */ } }
   return vacio();
 }
 let ultResp = 0;
 export function guardar(d) {
+  if (prueba) return true;
   try {
     const s = JSON.stringify(d); localStorage.setItem(K, s);
     if (Date.now() - ultResp > 60e3) { ultResp = Date.now(); localStorage.setItem(KR, s); }

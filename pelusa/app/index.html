@@ -17,27 +17,27 @@
 </head>
 <body>
 <main id="app" data-parte="tarde">
-  <div class="forro" id="forro" data-tela="rayado"></div><div class="sombra"></div>
-  <header class="boca" id="boca">
-    <div class="cielo"><span id="cielo-izq"></span><span class="der" id="cielo-der"></span></div>
-    <div class="dobladillo tela-mezclilla">
-      <button class="nombre" id="b-nombre"><b id="nombre"></b><span id="etapa"></span></button>
-      <button class="carrete" id="b-hilo"><span id="i-carrete"></span><span id="hilo"></span></button>
-    </div>
+  <canvas id="fondo" aria-hidden="true"></canvas><div class="sombra"></div>
+  <header class="arriba">
+    <button class="nombre" id="b-nombre"><b id="nombre"></b><span id="etapa"></span></button>
+    <button class="carrete" id="b-hilo"><span id="i-carrete"></span><span id="hilo"></span></button>
+    <p class="cielo"><span id="cielo-izq"></span><span class="der" id="cielo-der"></span></p>
   </header>
   <section class="escena" aria-label="Tu pelusa">
-    <div class="lluvia" id="lluvia"></div>
     <canvas id="lienzo" role="img" aria-label="Tu pelusa. Arrastra el dedo para acariciarla."></canvas>
     <button class="globo" id="globo" aria-live="polite"><b id="g-voz"></b><span id="g-nota"></span></button>
-    <div class="lados i"><button class="redondo" id="b-luz" aria-label="Apagar la luz"></button><button class="redondo" id="b-te" aria-label="Darle té" hidden></button></div>
-    <div class="lados d"><button class="redondo" id="b-abrazo" aria-label="Abrazar: mantén presionado"></button><button class="redondo" id="b-regalo" aria-label="Encontró algo" hidden></button></div>
+    <div class="lados i"><button class="redondo" id="b-lugar" aria-label="Cambiar de lugar"></button><button class="redondo" id="b-luz" aria-label="Apagar la luz"></button><button class="redondo" id="b-te" aria-label="Darle té" hidden></button></div>
+    <div class="lados d"><button class="redondo" id="b-abrazo" aria-label="Abrazar: mantén presionado"></button><button class="redondo" id="b-foto" aria-label="Tomarle una foto"></button><button class="redondo" id="b-regalo" aria-label="Encontró algo" hidden></button></div>
     <svg class="anillo" id="anillo" viewBox="0 0 84 84"><circle cx="42" cy="42" r="38"/></svg>
+    <div class="charola" id="charola" hidden></div>
   </section>
-  <footer class="panel">
+  <footer class="panel tela-mezclilla">
+    <button class="antojo" id="b-antojo"><span id="antojo-txt"></span><span class="cors" id="antojo-cors"></span></button>
     <ul class="nec" id="nec"></ul>
     <nav class="acc" id="acc" aria-label="Cuidados"></nav>
   </footer>
   <div class="sinpel" id="sinpel" hidden></div>
+  <div class="flash" id="flash"></div>
 </main>
 <div id="dialogos"></div>
 <div class="tostada" id="tostada" role="status" popover="manual"></div>

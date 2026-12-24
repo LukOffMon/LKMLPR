@@ -1,7 +1,7 @@
 // Pelusa sin internet. Sube VERSION al publicar cambios.
-const VERSION = 'pelusa-1';
-const J = ['app', 'adoptar', 'sitio', 'genes', 'vida', 'criatura', 'sonido', 'contexto', 'guardado', 'iconos', 'dom', 'juegos', 'retrato', 'preguntas'].map((x) => `assets/js/${x}.js`);
-const BASE = ['./', 'index.html', 'adoptar.html', 'guia.html', 'app/', 'manifest.webmanifest', 'assets/css/base.css', 'assets/css/app.css', 'assets/css/sitio.css', 'assets/vendor/qrcode-generator.js', 'assets/img/icono-192.png', ...J];
+const VERSION = 'pelusa-2';
+const J = ['app', 'adoptar', 'sitio', 'genes', 'vida', 'criatura', 'sonido', 'contexto', 'guardado', 'iconos', 'dom', 'juegos', 'retrato', 'preguntas', 'ropa', 'lugares', 'diario', 'pelusario'].map((x) => `assets/js/${x}.js`);
+const BASE = ['./', 'index.html', 'adoptar.html', 'guia.html', 'pelusario.html', 'app/', 'manifest.webmanifest', 'assets/css/base.css', 'assets/css/app.css', 'assets/css/sitio.css', 'assets/vendor/qrcode-generator.js', 'assets/img/icono-192.png', ...J];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(BASE.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith('pelusa-') && x !== VERSION && x !== 'pelusa-letras').map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

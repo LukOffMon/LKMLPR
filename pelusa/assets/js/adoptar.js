@@ -1,4 +1,4 @@
-import { genes, normalizarCodigo, azar, caracter, descripcion } from './genes.js';
+import { genes, normalizarCodigo, nuevoCodigo, azar, caracter, descripcion } from './genes.js';
 import { Criatura, retrato } from './criatura.js';
 import { nueva } from './vida.js';
 import { cargar, guardar } from './guardado.js';
@@ -14,13 +14,13 @@ const anima = (cv, g, o) => { const k = new Criatura(cv, g, o); k.arrancar(); vi
 function cajon(tanda) {
   let c = null; try { c = JSON.parse(localStorage.getItem('pelusa.cajon')); } catch { /* vacío */ }
   const hoy = new Date().toDateString(); if (!c || c.dia !== hoy || c.n !== D.costurero.length) { c = { dia: hoy, n: D.costurero.length, sal: Math.random().toString(36).slice(2) }; try { localStorage.setItem('pelusa.cajon', JSON.stringify(c)); } catch { /* sin guardado */ } }
-  const r = azar(c.sal + tanda), A = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; return Array.from({ length: 3 }, () => normalizarCodigo(Array.from({ length: 8 }, () => A[Math.floor(r() * 32)]).join('')));
+  const r = azar(c.sal + tanda); return Array.from({ length: 3 }, () => nuevoCodigo(r));
 }
 
 function ocupado() {
   const s = D.viva, cv = h('canvas', { role: 'img', 'aria-label': s.nombre, style: 'width:100%;max-width:420px;height:320px' });
   pon(h('h1', {}, `${s.nombre} te está esperando`), h('p', {}, 'Solo cabe una pelusa por bolsillo. Cuando se le acabe el hilo puedes volver aquí por otra.'), cv, h('div', { clase: 'fila-b' }, h('a', { clase: 'btn', href: 'app/' }, `Ir con ${s.nombre}`)));
-  anima(cv, genes(s.codigo), { accesorio: s.accesorio, mechon: tonosDe(s.hebra) });
+  anima(cv, genes(s.codigo), { ropa: s.ropa, peinado: s.peinado, mechon: tonosDe(s.hebra) });
 }
 function tu() {
   const H = D.humano, no = h('input', { id: 'n', maxlength: 24, autocomplete: 'given-name', value: H.nombre }), hora = (id, v) => h('select', { id }, Array.from({ length: 24 }, (_, i) => h('option', { value: i, selected: i === v }, `${i}:00`))), a = hora('d', H.dormir), b = hora('e', H.despertar), er = h('p', { role: 'alert', style: 'color:#a51f19;font-weight:700', hidden: true });
@@ -29,11 +29,11 @@ function tu() {
 }
 function elegir(t, suelta) {
   const cods = suelta ? [suelta] : cajon(t), sig = h('button', { clase: 'btn', disabled: true, onclick: () => (D.costurero.length ? hebra() : nombre()) }, 'Llevarme a esta');
-  const bs = cods.map((c) => { const g = genes(c), cv = h('canvas', { 'aria-hidden': 'true' }); const b = h('button', { 'aria-pressed': 'false', onclick: () => { activar(); el.codigo = c; bs.forEach((x) => x.setAttribute('aria-pressed', x === b)); sig.disabled = false; hablar(g.idioma.hola, g, { edad: 0.6, animo: 1, alAbrir: (v) => { b._k.boca = v; } }); b._k.saltar(); b._k.hacer('feliz'); } }, cv, h('b', {}, caracter(g.temple).join(' y ').replace(/^./, (x) => x.toUpperCase())), h('span', {}, `${descripcion(g)}. ${g.rareza}.`)); b._c = cv; b._g = g; return b; });
-  const cod = h('input', { id: 'cod', maxlength: 9, autocomplete: 'off', autocapitalize: 'characters', placeholder: 'ABCD-2345', style: 'max-width:190px' }), er = h('p', { role: 'alert', hidden: true }, 'Ese código no existe. Son 8 letras y números, sin 0, 1, I ni O.');
+  const bs = cods.map((c) => { const g = genes(c), cv = h('canvas', { 'aria-hidden': 'true' }); D.razas[g.raza.id] ||= Date.now(); const b = h('button', { 'aria-pressed': 'false', onclick: () => { activar(); el.codigo = c; bs.forEach((x) => x.setAttribute('aria-pressed', x === b)); sig.disabled = false; hablar(g.idioma.hola, g, { edad: 0.6, animo: 1, alAbrir: (v) => { b._k.boca = v; } }); b._k.saltar(); b._k.hacer('feliz'); } }, cv, h('b', {}, g.raza.nombre), h('span', {}, `${g.rareza}. ${caracter(g.temple).join(' y ').replace(/^./, (x) => x.toUpperCase())}. ${descripcion(g)}.`)); b._c = cv; b._g = g; return b; });
+  const cod = h('input', { id: 'cod', maxlength: 11, autocomplete: 'off', autocapitalize: 'characters', placeholder: 'ABCDE-23456', style: 'max-width:190px' }), er = h('p', { role: 'alert', hidden: true }, 'Ese código no existe. Son 8 o 10 letras y números, sin 0, 1, I ni O.');
   pon(h('h1', {}, suelta ? 'Aquí está' : 'Hoy llegaron estas'), h('p', {}, suelta ? 'Tócala para oír su voz.' : 'Tócalas para oír su voz. Lo que ves es como nacen: su carácter después lo haces tú.'), h('div', { clase: 'tres' }, bs), h('div', { clase: 'fila-b' }, sig, !suelta && t < 2 ? h('button', { clase: 'plano', onclick: () => elegir(t + 1) }, t ? 'Ver las últimas tres de hoy' : 'Ver otras tres') : null, suelta || t ? h('button', { clase: 'plano', onclick: () => elegir(suelta ? 0 : t - 1) }, suelta ? 'Ver las de hoy' : 'Ver las anteriores') : null),
     h('details', { style: 'margin-top:22px' }, h('summary', { style: 'cursor:pointer;font-weight:700;min-height:44px' }, 'Tengo un código de etiqueta'), h('form', { clase: 'campo', onsubmit: (e) => { e.preventDefault(); const c = normalizarCodigo(cod.value); if (c) elegir(0, c); else er.hidden = false; } }, h('label', { for: 'cod' }, 'Código'), h('div', { clase: 'fila-b', style: 'margin:0;color:var(--indigo)' }, cod, h('button', { clase: 'btn claro' }, 'Buscarla')), er)));
-  el.codigo = null; bs.forEach((b) => { b._k = anima(b._c, b._g, { densidad: 0.75, tam: 0.95 }); });
+  guardar(D); el.codigo = null; bs.forEach((b) => { b._k = anima(b._c, b._g, { densidad: 0.75, tam: 0.95 }); });
 }
 function hebra() {
   const op = [...D.costurero].reverse().slice(0, 8), sig = h('button', { clase: 'btn', onclick: nombre }, 'Continuar'); el.hebra = op[0]; const cs = [];
@@ -50,7 +50,7 @@ function nacer(nom) {
   const a = el.hebra, t = Date.now(); D.viva = nueva({ codigo: el.codigo, nombre: nom, humano: D.humano.nombre, dormir: D.humano.dormir, despertar: D.humano.despertar, hebra: a ? { codigo: a.codigo, nombre: a.nombre, palabra: a.palabra } : null, ahora: t }); for (const k of ['_tuto']) delete D.vistas[k];
   if (!guardar(D)) { P.append(h('p', { role: 'alert', style: 'margin-top:20px;font-weight:700' }, 'Tu navegador no deja guardar datos. Sal del modo privado o permite el almacenamiento, y vuelve a intentar.')); return; }
   const g = genes(el.codigo), cv = h('canvas', { role: 'img', 'aria-label': nom }), ios = /iP(hone|ad|od)/.test(navigator.userAgent), inst = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  pon(h('h1', {}, 'Ya es tuya'), h('div', { clase: 'nac', style: 'margin-top:20px' }, cv, h('div', { clase: 'acta' }, h('h2', {}, nom), h('p', {}, `${descripcion(g)}. Nació el ${fecha(t, { day: 'numeric', month: 'long', year: 'numeric' })}${D.humano.nombre ? `, en el bolsillo de ${D.humano.nombre}` : ''}.`), h('p', {}, `Etiqueta ${el.codigo}`), h('p', {}, 'Trae hilo para 30 días. El resto lo ponen juntos.'))),
+  pon(h('h1', {}, 'Ya es tuya'), h('div', { clase: 'nac', style: 'margin-top:20px' }, cv, h('div', { clase: 'acta' }, h('h2', {}, nom), h('p', {}, `${g.raza.nombre}. ${descripcion(g)}. Nació el ${fecha(t, { day: 'numeric', month: 'long', year: 'numeric' })}${D.humano.nombre ? `, en el bolsillo de ${D.humano.nombre}` : ''}.`), h('p', {}, `Etiqueta ${el.codigo}`), h('p', {}, 'Trae hilo para 30 días. El resto lo ponen juntos.'))),
     h('div', { clase: 'fila-b' }, h('a', { clase: 'btn', href: 'app/' }, 'Abrir tu bolsillo')), inst ? null : h('p', {}, ios ? 'En iPhone conviene instalarla antes de empezar: la app instalada guarda sus datos aparte de Safari. Toca Compartir, luego «Agregar a inicio», ábrela desde ahí y adopta con el código de esta etiqueta. ' : 'Para tenerla siempre a la mano, instálala desde el menú de tu navegador. ', h('a', { href: 'guia.html#instalar' }, 'Cómo instalarla')));
   activar(); fx.logro(); const k = anima(cv, g, { tam: 0.95, mechon: tonosDe(a) }); k.saltar(1.2); k.hacer('feliz', 2); k.soltar('corazon', 8); setTimeout(() => hablar(g.idioma.hola, g, { edad: 0.6, animo: 1, alAbrir: (v) => { k.boca = v; } }), 700);
 }
