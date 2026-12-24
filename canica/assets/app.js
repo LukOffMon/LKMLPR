@@ -52,7 +52,9 @@ function ponte(n, luego) { cambio = { t: 0, d: 0.7, n, luego }; suena('canica');
 // ---------- Dedos ----------
 const toques = new Map(), tapado = [false, false]; let raton = null, carT = 0;
 const enOjo = (x, y) => pos.findIndex((p) => ((x - p.x) / (R * 1.05)) ** 2 + ((y - p.y) / (R * L.alto * 1.2)) ** 2 < 1), aMira = (x, y) => ({ x: cl((x - W / 2) / (W * 0.42), -1, 1), y: cl((y - H * 0.47) / (H * 0.38), -1, 1) });
-cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture?.(e.pointerId); asa(); const era = C.dormido; toques.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), d: 0, o: enOjo(e.clientX, e.clientY), era }); if (era) inicia(); if (e.clientY > H - 46) return; tapa(); });
+cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture?.(e.pointerId); asa(); const era = C.dormido; toques.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), d: 0, o: enOjo(e.clientX, e.clientY), era }); dormia = era; if (e.clientY > H - 46) return; tapa(); });
+// Al soltar, no al tocar: en el celular solo entonces hay permiso para sonido, movimiento y pantalla completa
+let dormia = false; cv.addEventListener('click', () => { if (dormia) { dormia = false; inicia(); } });
 const tapa = () => { const l = [...toques.values()], dos = [0, 1].every((i) => l.some((q) => q.o === i)); tapado[0] = tapado[1] = dos; };
 cv.addEventListener('pointermove', (e) => { const q = toques.get(e.pointerId); if (!q) { if (e.pointerType === 'mouse') raton = { ...aMira(e.clientX, e.clientY), t: performance.now() }; return; } const m = Math.hypot(e.clientX - q.x, e.clientY - q.y); q.d += m; q.x = e.clientX; q.y = e.clientY; if (q.d > 24 && !q.era && !tapado[0]) { C.siente('caricia', m / (R * 1.6)); carT += m; if (carT > 60) { carT = 0; vibra(6); } } });
 const suelta = (e) => {

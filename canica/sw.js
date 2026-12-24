@@ -1,5 +1,5 @@
 // Canica sin internet. Sube VERSION al publicar cambios.
-const VERSION = 'canica-1', FIJO = 'canica-fijo'; // FIJO: letras y modelos de visión; no cambian
+const VERSION = 'canica-2', FIJO = 'canica-fijo'; // FIJO: letras y modelos de visión; no cambian
 const BASE = ['./', 'manifest.webmanifest', ...['canica.css', 'app.js', 'ojos.js', 'cerebro.js', 'sentidos.js', 'camara.js', 'manos.js', 'trino.js', 'voz.js', 'qrcode-generator.js', 'icono-192.png'].map((x) => 'assets/' + x)];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(BASE.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith('canica-') && x !== VERSION && x !== FIJO).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
