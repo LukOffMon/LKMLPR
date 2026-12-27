@@ -1,7 +1,7 @@
 {
   "name": "surfbar",
   "productName": "SurfBar",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "SurfBar — tu barra de tareas, reinventada.",
   "main": "src/main.js",
   "author": "LKM'r Company",
@@ -13,6 +13,11 @@
     "test:ui": "node scripts/ui-test.js ui-shots",
     "icons": "node scripts/make-icons.js",
     "dist:win": "node scripts/sync-changelog.js && electron-builder --win dir portable --x64 --publish never && node scripts/make-installer.js && node scripts/make-update.js"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "node-pty": "1.1.0"
   },
   "devDependencies": {
     "electron": "^33.4.11",
@@ -30,10 +35,20 @@
     },
     "files": [
       "src/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.map",
+      "!node_modules/node-pty/{src,deps,scripts,third_party,typings,binding.gyp,node_modules}${/*}",
+      "!node_modules/node-pty/lib/*.test.js",
+      "!node_modules/node-addon-api${/*}",
+      "!node_modules/node-pty/prebuilds${/*}",
+      "node_modules/node-pty/prebuilds/win32-x64/conpty*.node",
+      "!node_modules/@xterm/*/{src,typings}${/*}",
+      "!node_modules/@xterm/*/lib/*.mjs",
+      "node_modules/@xterm/*/LICENSE"
     ],
     "asarUnpack": [
-      "src/platform/helper.ps1"
+      "src/platform/helper.ps1",
+      "node_modules/node-pty/**/*"
     ],
     "win": {
       "target": [
@@ -48,7 +63,8 @@
     "portable": {
       "artifactName": "SurfBar-Portable-${version}.exe"
     },
-    "afterPack": "build/after-pack.js"
+    "afterPack": "build/after-pack.js",
+    "npmRebuild": false
   },
   "repository": {
     "type": "git",

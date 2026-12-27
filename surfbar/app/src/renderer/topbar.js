@@ -21,7 +21,7 @@
   // the name people know, not the exe's
   function appName(w) { if (!w) return 'Escritorio'; const p = (w.path || '').toLowerCase(), a = APPS.find((x) => (x.target || '').toLowerCase() === p); if (/\\explorer\.exe$/.test(p)) return 'Explorador'; if (/^.* - archivos$/i.test(w.title)) return 'Archivos'; if (a) return a.name; const n = p.split('\\').pop().replace(/\.exe$/, ''); return /applicationframehost/.test(n) ? w.title.split(' - ').pop() : n ? n[0].toUpperCase() + n.slice(1) : w.title; }
   function draw() {
-    if (!S) return; const w = (T.windows || []).find((v) => v.active && !v.minimized) || (open && last ? (T.windows || []).find((v) => v.hwnd === last.hwnd) : null); last = w || null;
+    if (!S) return; const w = (T.windows || []).find((v) => v.active && !v.minimized) || ((open || document.hasFocus()) && last ? (T.windows || []).find((v) => v.hwnd === last.hwnd) : null); last = w || null;
     const n = appName(w), t = w && w.title !== n ? w.title.replace(new RegExp(`\\s[-–—]\\s${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), '') : '';
     app.textContent = n; ttl.textContent = S.os.barTitle ? t : ''; w1.hidden = w2.hidden = w3.hidden = sep.hidden = !w || !S.os.barButtons; [w1, w2, w3, sep].forEach((x) => { x.style.display = x.hidden ? 'none' : ''; });
     const m = now(); song.style.display = m && S.os.barMusic ? '' : 'none'; if (m) song.innerHTML = `${I(m.playing ? 'music' : 'pause')}<span>${esc(m.title)}</span>`;
@@ -29,7 +29,8 @@
     vol.innerHTML = I(T.muted || T.volume === 0 ? 'mute' : 'vol') + (T.volume != null ? `<span>${T.volume}</span>` : '');
   }
   const now = () => (L && L.track && (L.playing || !(M && M.playing)) ? { title: L.track.t, sub: L.track.a, playing: L.playing, liquid: true } : M && M.title ? { title: M.title, sub: M.artist || M.app || '', playing: M.playing } : null);
-  function tickClock() { if (!S) return; const d = new Date(); clock.textContent = `${d.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/[.,]/g, '')}  ${d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', hour12: !S.clock24 })}`; setTimeout(tickClock, 60050 - (Date.now() % 60000)); }
+  let clockT = 0;
+  function tickClock() { if (!S) return; clearTimeout(clockT); const d = new Date(); clock.textContent = `${d.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/[.,]/g, '')}  ${d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', hour12: !S.clock24 })}`; clockT = setTimeout(tickClock, 60050 - (Date.now() % 60000)); }
   async function battery() { try { const b = await navigator.getBattery(); const p = () => { const none = b.charging && b.level === 1 && b.chargingTime === 0 && b.dischargingTime === Infinity; bat.style.display = none ? 'none' : ''; bat.innerHTML = `${I(b.charging ? 'bolt' : 'battery')}<span>${Math.round(b.level * 100)}%</span>`; }; b.onlevelchange = b.onchargingchange = p; p(); } catch { bat.style.display = 'none'; } }
 
   // ---------------------------------------------------------------- menus: the window grows while one is open
@@ -53,7 +54,9 @@
   const hex = (h) => { const n = parseInt(h.slice(1), 16); return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`; };
   function theme(s) { S = s; const r = document.documentElement.style, dark = s.theme === 'auto' ? matchMedia('(prefers-color-scheme: dark)').matches : s.theme !== 'light'; r.setProperty('--accent', s.accent); r.setProperty('--a', hex(s.accent)); r.setProperty('--ink', window.SurfOS.ink(s.accent)); r.setProperty('--op', String(s.opacity / 100)); r.setProperty('--r', 6 + Math.round(10 * s.radius / 100) + 'px'); if (dark && s.wallColors && s.wallPalette) r.setProperty('--sf', s.wallPalette.surface.join(',')); else r.removeProperty('--sf'); document.body.className = `${dark ? '' : 'light'} ${s.os.bar === 'glass' && !G ? '' : s.os.bar}${s.reduceMotion ? ' still' : ''}`; draw(); }
   function glass(g) { G = g && g.url ? g : null; const r = document.documentElement.style; if (G) { r.setProperty('--wall', `url("${G.url}")`); r.setProperty('--ww', G.screenW + 'px'); r.setProperty('--wh', G.screenH + 'px'); } else r.setProperty('--wall', 'none'); if (S) theme(S); }
-  api.on('settings', theme); api.on('tick', (t) => { T = t; draw(); }); api.on('media', (m) => { M = m; draw(); }); api.on('liquid', (l) => { L = l; draw(); }); api.on('x:glass', glass);
+  api.on('settings', theme); api.on('tick', (t) => { T = t; draw(); tickClock(); }); // the tick also puts the clock right after the PC sleeps
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => S && theme(S));
+  api.on('media', (m) => { M = m; draw(); }); api.on('liquid', (l) => { L = l; draw(); }); api.on('x:glass', glass);
   call('state:get').then((s) => { theme(s.settings); tickClock(); battery(); }); call('apps:list').then((a) => { APPS = a; draw(); }).catch(() => {});
   window.__bar = { pop: (n) => pop({ logo, app, song, vol }[n], { logo: sysMenu, app: winMenu, song: musicMenu, vol: ctlMenu }[n]()), close };
 })();

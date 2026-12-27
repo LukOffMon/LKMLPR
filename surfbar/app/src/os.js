@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const O = require('./renderer/os.js');
 const { createExplorer, LABELS } = require('./explorer');
+const { createTerminals } = require('./terminal');
 
 const BAR_H = 32; // DIP
 const hwndOf = (w) => { const b = w.getNativeWindowHandle(); return Number(b.length >= 8 ? b.readBigUInt64LE(0) : b.readUInt32LE(0)); };
@@ -27,10 +28,11 @@ function createOs(d) {
 
   // ---------------------------------------------------------------- Archivos
   const files = new Set();
-  function openFiles(target, select) {
+  const consoles = createTerminals(); // PowershellSurf, one per window
+  function openFiles(target, select, fresh) {
     // a folder that is already on screen in a window: that window opens it as a tab
     const cur = [...files].filter(alive).pop();
-    if (cur && (target || cur.isMinimized() || !cur.isFocused())) { if (cur.isMinimized()) cur.restore(); cur.show(); cur.focus(); if (target) cur.webContents.send('x:goto', { path: target, select: select || '' }); return cur; }
+    if (cur && !fresh && (target || cur.isMinimized() || !cur.isFocused())) { if (cur.isMinimized()) cur.restore(); cur.show(); cur.focus(); if (target) { const go = () => cur.webContents.send('x:goto', { path: target, select: select || '' }); if (cur.webContents.isLoading()) cur.webContents.once('did-finish-load', go); else go(); } return cur; }
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     const width = Math.min(1240, area.width - 60), height = Math.min(780, area.height - 50), n = files.size * 28;
     const w = new BrowserWindow({
@@ -38,7 +40,8 @@ function createOs(d) {
       icon: path.join(d.assets, 'icon.png'), webPreferences: { ...prefs(), plugins: true },
     });
     guard(w); files.add(w);
-    w.on('closed', () => { files.delete(w); x.flush(); });
+    w.on('closed', () => { files.delete(w); consoles.close(w); x.flush(); });
+    w.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) consoles.close(w); }); // a reloaded page starts over
     for (const ev of ['maximize', 'unmaximize']) w.on(ev, () => w.webContents.send('x:max', w.isMaximized()));
     // the side buttons of the mouse
     w.on('app-command', (_e, c) => { if (c === 'browser-backward') w.webContents.send('x:nav', -1); else if (c === 'browser-forward') w.webContents.send('x:nav', 1); });
@@ -182,7 +185,7 @@ function createOs(d) {
   }
   function undoLook() {
     const b = store.data.lookBefore; if (!b) throw new Error('Ya tienes tu propio aspecto');
-    store.data.lookBefore = null; store.saveData(); d.updateSettings({ ...b, os: { ...b.os, look: '' } }); return true;
+    store.data.lookBefore = null; store.saveData(); d.updateSettings(O.lookRestore(b, S())); return true;
   }
 
   // ---------------------------------------------------------------- hot corners and rest
@@ -227,6 +230,7 @@ function createOs(d) {
     h('x:init', () => ({ settings: S(), places: x.places(), state: { ...x.state, views: undefined }, labels: LABELS, isWin }));
     h('x:drives', () => platform.drives());
     h('x:list', (p) => x.list(one(p)));
+    h('x:stamp', async (p) => { try { return (await fs.promises.stat(one(p))).mtimeMs; } catch { return 0; } }); // changes when something is added, removed or renamed
     h('x:many', (l) => x.many(strs(l)));
     h('x:recent', () => x.many(x.state.recent));
     h('x:labeled', (c) => x.labeled(c));
@@ -236,7 +240,17 @@ function createOs(d) {
     h('x:dups', (p) => x.duplicates(one(p)));
     h('x:stop', (k) => { x.stop(String(k)); return true; });
     h('x:text', (p) => x.textPreview(one(p)));
-    h('x:create', (p, n, dir) => x.create(one(p), String(n), !!dir));
+    h('x:create', (p, n, dir, text) => x.create(one(p), String(n), !!dir, String(text || '')));
+    h('x:gather', (l, n) => { const ps = strs(l); if (!ps.length) throw new Error('No elegiste nada'); return x.gather(ps, String(n)); });
+    h('x:sortPlan', (p) => x.sortPlan(one(p))); h('x:sort', async (p) => x.sortInto(one(p), await x.sortPlan(p)));
+    h('x:hash', (p) => x.hashFile(one(p)).catch(() => { throw new Error('No se pudo leer: puede estar en uso'); }));
+    h('x:shortcut', (p, dir) => x.create(one(dir), path.basename(one(p)).slice(0, 200) + ' - Acceso directo.lnk', false, (to) => { if (!shell.writeShortcutLink(to, 'create', { target: p })) throw new Error('Windows no lo permitió'); }));
+    // a screenshot or a text you copied becomes a file here
+    h('x:pasteNew', async (dir) => {
+      const when = new Date().toLocaleString('sv-SE').replace(/:/g, '.'), i = clipboard.readImage(); if (!i.isEmpty()) return x.create(one(dir), `Imagen ${when}.png`, false, i.toPNG());
+      const t = clipboard.readText(); return t ? x.create(one(dir), `Texto ${when}.txt`, false, t) : null;
+    });
+    h('x:clipText', () => clipboard.readText());
     h('x:rename', (p, n) => x.rename(one(p), String(n)));
     h('x:renameMany', (l, o) => x.renameMany(strs(l), o || {}));
     h('x:transfer', (l, dir, move) => x.transfer(strs(l), one(dir), !!move));
@@ -259,15 +273,11 @@ function createOs(d) {
     h('x:windows', (p) => { shell.showItemInFolder(one(p)); return true; });
     h('x:with', (p) => { require('child_process').spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', one(p)], { detached: true, stdio: 'ignore' }).unref(); return true; });
     h('x:terminal', (p) => { const dir = one(p); if (!fs.statSync(dir).isDirectory()) throw new Error('No es una carpeta'); const cp = require('child_process'); const c = cp.spawn('wt.exe', ['-d', dir], { detached: true, stdio: 'ignore' }); c.on('error', () => cp.spawn('cmd.exe', ['/c', 'start', 'powershell.exe'], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true }).unref()); c.unref(); return true; });
-    h('x:wallpaper', async (p) => { const i = nativeImage.createFromPath(one(p)); if (i.isEmpty()) throw new Error('Esa imagen no se puede usar de fondo'); const z = i.getSize(), k = Math.min(1, 3840 / z.width); const r = d.gallery().addMine(i.resize({ width: Math.round(z.width * k), quality: 'best' }).toJPEG(92)); d.updateSettings({ wallpaper: { ...S().wallpaper, enabled: true, style: 'gallery', pic: r } }); return true; });
-    // a smaller or converted copy of a picture, next to it; the original is never touched
-    h('x:image', async (p, o) => {
-      const i = nativeImage.createFromPath(one(p)); if (i.isEmpty()) throw new Error('No se pudo leer esa imagen');
-      const w = i.getSize().width, to = o && o.width ? Math.min(w, Math.max(16, o.width | 0)) : w, img = to < w ? i.resize({ width: to, quality: 'best' }) : i, png = !!(o && o.format === 'png');
-      const base = path.basename(p, path.extname(p)) + (to < w ? ` ${to}px` : '');
-      const dir = path.dirname(p); let name = base, n = 2; while (fs.existsSync(path.join(dir, `${name}.${png ? 'png' : 'jpg'}`))) name = `${base} (${n++})`;
-      const out = path.join(dir, `${name}.${png ? 'png' : 'jpg'}`); await fs.promises.writeFile(out, png ? img.toPNG() : img.toJPEG(90), { flag: 'wx' }); return out;
-    });
+    // pictures are decoded in the window (it knows WebP, BMP and which side is up in a phone photo); here they are only read and saved
+    h('x:bytes', async (p) => { if ((await fs.promises.stat(one(p))).size > 2e8) throw new Error('Esa imagen es demasiado grande'); return fs.promises.readFile(p); });
+    h('x:wallpaper', (jpg) => { d.updateSettings({ wallpaper: { ...S().wallpaper, enabled: true, style: 'gallery', pic: d.gallery().addMine(jpg) } }); return true; });
+    // a smaller or converted copy, next to the original, which is never touched
+    h('x:image', (p, o, bytes) => x.saveCopy(one(p), (o.width ? ` ${o.width | 0}px` : '') + (o.format === 'png' ? '.png' : '.jpg'), Buffer.from(bytes)));
     h('x:paint', (l, c, png) => { const ps = strs(l); return (async () => { for (const p of ps) await x.paint(p, c, png); return ps.length; })(); });
     h('x:apps', () => d.listApps());
     h('x:overview', () => overview());
@@ -277,7 +287,11 @@ function createOs(d) {
     h('x:panel', (name, opts) => { d.openPanel(String(name), opts); return true; });
     h('x:brightness', (v) => (v == null ? platform.brightness() : platform.setBrightness(Math.max(0, Math.min(100, Math.round(v))))));
     h('x:battery', () => { try { return { on: powerMonitor.isOnBatteryPower() }; } catch { return null; } });
-    ipcMain.handle('x:win', (e, op) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w || !files.has(w)) return false; if (op === 'min') w.minimize(); else if (op === 'max') { if (w.isMaximized()) w.unmaximize(); else w.maximize(); } else if (op === 'close') w.close(); else if (op === 'new') { files.delete(w); try { openFiles(); } finally { files.add(w); } } return true; });
+    ipcMain.handle('x:win', (e, op) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w || !files.has(w)) return false; if (op === 'min') w.minimize(); else if (op === 'max') { if (w.isMaximized()) w.unmaximize(); else w.maximize(); } else if (op === 'close') w.close(); else if (op === 'new') openFiles('', '', true); return true; });
+    // only an Archivos window has a console, and only its own
+    const mine = (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w || !files.has(w) || e.senderFrame !== e.sender.mainFrame) throw new Error('acción desconocida'); return w; };
+    ipcMain.handle('x:termOpen', (e, dir, cols, rows) => { const w = mine(e); return consoles.open(w, typeof dir === 'string' && path.isAbsolute(dir) ? dir : app.getPath('home'), cols, rows, (ev, v) => { if (alive(w)) w.webContents.send(ev === 'data' ? 'x:termData' : 'x:termExit', v); }); });
+    ipcMain.handle('x:termWrite', (e, s) => consoles.write(mine(e), s)); ipcMain.handle('x:termSize', (e, c, r) => { consoles.resize(mine(e), c, r); }); ipcMain.handle('x:termSeen', (e, n) => { consoles.seen(mine(e), n); }); ipcMain.handle('x:termClose', (e) => { consoles.close(mine(e)); });
     ipcMain.on('x:drag', async (e, l) => {
       const ps = strs(l).filter((p) => fs.existsSync(p)); if (!ps.length) return;
       let icon = nativeImage.createFromPath(path.join(d.assets, 'icon.png')).resize({ width: 40 });
@@ -299,7 +313,7 @@ function createOs(d) {
     settingsChanged(patch) { if ('os' in patch || 'hideTaskbar' in patch || 'position' in patch || 'displayId' in patch) { applyBar(); } if ('os' in patch) { watchCorners(); watchRest(); } },
     layout: applyBar,
     start() { applyBar(); watchCorners(); watchRest(); },
-    async stop() { clearInterval(cornerTimer); clearInterval(restTimer); x.flush(); if (isWin && (styledAny || faded.size || pinned.size)) await platform.winRestore(); },
+    async stop() { clearInterval(cornerTimer); clearInterval(restTimer); consoles.closeAll(); x.flush(); if (isWin && (styledAny || faded.size || pinned.size)) await platform.winRestore(); },
     cornerAt, get stageMode() { return stageMode; },
   };
 }

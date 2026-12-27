@@ -1308,7 +1308,7 @@ async function patchPlan(r) {
   try {
     const res = await net.fetch(r.assets['surfbar-update.json'].url, { headers: { 'User-Agent': 'SurfBar-Updater' } });
     if (!res.ok) return null;
-    return updater.planPatch(await res.json(), r, process.versions.electron);
+    return updater.planPatch(await res.json(), r, updater.runtimeOf(process.versions.electron));
   } catch { return null; }
 }
 
@@ -1376,6 +1376,16 @@ async function selfTest(outFile) {
   await step('files', async () => { await files.build(5000); return { indexed: files.items.length }; });
   await step('clean.scan', async () => { const r = cleaner.scan(cleaner.targets(process.env, app.getPath('userData'))); return r.map((x) => `${x.id}:${x.files}`).join(' '); });
   await step('desk.plan', async () => { const p = organizer.plan(app.getPath('desktop')); return { loose: p.moves.length }; });
+  // PowershellSurf: the native console is really in this build and answers
+  await step('console', async () => {
+    if (!isWin) return 'n/a';
+    const { createTerminals } = require('./terminal'), T = createTerminals(); let out = '';
+    try {
+      T.open('t', app.getPath('temp'), 100, 30, (ev, v) => { if (ev === 'data') { out += v; T.seen('t', v.length); } });
+      for (let i = 0; i < 150 && !out.includes('limpiadns'); i++) await new Promise((r) => setTimeout(r, 200));
+      if (!out.includes('limpiadns')) throw new Error('no banner: ' + out.slice(-200)); return { chars: out.length };
+    } finally { T.closeAll(); }
+  });
   // desktop view and quick tweaks are read only here: the self-test never changes the PC
   await step('desk.view', async () => { const v = await platform.deskView(); if (!v || !v.size) throw new Error('no desktop list view'); return v; }, false);
   await step('tweaks', async () => { const t = await platform.tweaks(); if (!t || typeof t.animations !== 'boolean') throw new Error('no tweaks'); return t; }, false);

@@ -8,6 +8,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { kindOf } = require('./files');
+const { familyOf } = require('./renderer/os.js');
 
 const LABELS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'gray'];
 const BAD_NAME = /[<>:"/\\|?*\x00-\x1f]/;
@@ -28,7 +29,7 @@ function badName(name) {
 }
 const splitName = (name, dir) => { const e = dir ? '' : path.extname(name); return [e ? name.slice(0, -e.length) : name, e]; };
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
-const inside = (child, parent) => { const r = path.relative(path.resolve(parent), path.resolve(child)); return r === '' || (!!r && !r.startsWith('..') && !path.isAbsolute(r)); };
+const inside = (child, parent) => { const r = path.relative(path.resolve(parent), path.resolve(child)); return r === '' || (r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r)); };
 
 // New names for a batch: find/replace, prefix, suffix, letter case and numbering. Pure, used for the live preview too.
 function batchNames(items, o = {}) {
@@ -51,12 +52,17 @@ function batchNames(items, o = {}) {
 }
 
 async function exists(p) { try { await fsp.lstat(p); return true; } catch { return false; } }
-async function freeName(dir, name, isDir, taken) {
+// The first free name in `dir`: «a», «a (2)», … It stays reserved until release(), so two copies at once never pick the same one.
+const writing = new Set();
+async function claim(dir, name, isDir) {
   const [b, e] = splitName(name, isDir);
-  let out = name;
-  for (let i = 2; await exists(path.join(dir, out)) || (taken && taken.has(out.toLowerCase())); i++) out = `${b} (${i})${e}`;
-  return out;
+  for (let i = 1; ; i++) {
+    const p = path.join(dir, i === 1 ? name : `${b} (${i})${e}`), k = p.toLowerCase();
+    if (!await exists(p) && !writing.has(k)) { writing.add(k); return p; }
+  }
 }
+const release = (p) => writing.delete(p.toLowerCase());
+const why = (e) => ({ ENOENT: 'ya no existe', EBUSY: 'está en uso o sin permiso', EPERM: 'está en uso o sin permiso', EACCES: 'está en uso o sin permiso', ENOSPC: 'no hay espacio', EEXIST: 'ya hay algo con ese nombre', ENAMETOOLONG: 'la ruta queda demasiado larga' }[e.code] || e.message);
 
 function createExplorer(deps) {
   const file = path.join(deps.userData, 'explorer.json');
@@ -84,7 +90,7 @@ function createExplorer(deps) {
     const p = path.join(dir, name);
     return { name, path: p, dir: isDir, size: isDir ? 0 : s.size, mtime: s.mtimeMs, btime: s.birthtimeMs, kind: kindOf(name, isDir), hidden: HIDDEN.test(name), label: state.labels[p] || '' };
   }
-  async function stat(p) { const s = await fsp.stat(p); return entry(path.dirname(p), path.basename(p) || p, s, s.isDirectory()); }
+  async function stat(p) { const s = await fsp.stat(p); return { ...entry(path.dirname(p), path.basename(p) || p, s, s.isDirectory()), path: p, label: state.labels[p] || '' }; } // a drive has no name to join
   async function many(list) {
     const out = [];
     for (let i = 0; i < list.length; i += 64) out.push(...await Promise.all(list.slice(i, i + 64).map((p) => stat(p).catch(() => null))));
@@ -93,8 +99,8 @@ function createExplorer(deps) {
   async function list(dir) {
     if (!path.isAbsolute(String(dir || ''))) throw new Error('Esa ruta no es válida');
     dir = path.resolve(dir);
-    let names;
-    try { names = await fsp.readdir(dir, { withFileTypes: true }); }
+    let names, stamp;
+    try { stamp = (await fsp.stat(dir)).mtimeMs; names = await fsp.readdir(dir, { withFileTypes: true }); }
     catch (e) { throw new Error(e.code === 'ENOENT' ? 'Esa carpeta ya no existe' : e.code === 'ENOTDIR' ? 'Eso es un archivo, no una carpeta' : e.code === 'EPERM' || e.code === 'EACCES' ? 'Windows no te da permiso para ver esta carpeta' : 'No se pudo abrir la carpeta'); }
     const out = [];
     for (let i = 0; i < names.length; i += 64) {
@@ -102,7 +108,7 @@ function createExplorer(deps) {
         try { const s = await fsp.stat(path.join(dir, d.name)); return entry(dir, d.name, s, s.isDirectory()); } catch { return null; } // locked system files
       })));
     }
-    return { dir, parent: path.dirname(dir) === dir ? null : path.dirname(dir), items: out.filter(Boolean), own: !!state.views[dir], view: { ...DEFAULT_VIEW, ...(state.views[dir] || state.views['*'] || {}) } };
+    return { dir, parent: path.dirname(dir) === dir ? null : path.dirname(dir), stamp, items: out.filter(Boolean), own: !!state.views[dir], view: { ...DEFAULT_VIEW, ...(state.views[dir] || state.views['*'] || {}) } };
   }
   function places() {
     const h = os.homedir(), P = deps.paths || {};
@@ -175,7 +181,9 @@ function createExplorer(deps) {
     try {
       const b = Buffer.alloc(max); const { bytesRead } = await f.read(b, 0, max, 0); const x = b.subarray(0, bytesRead);
       if (x[0] === 0xff && x[1] === 0xfe) return x.toString('utf16le').slice(1);
-      return x.includes(0) ? null : x.toString('utf8').replace(/^﻿/, ''); // a zero byte: not text
+      if (x.includes(0)) return null; // a zero byte: not text
+      // streaming: a letter cut at the end is dropped, not an error. Not UTF-8: an old Windows file
+      try { return new TextDecoder('utf-8', { fatal: true }).decode(x, { stream: true }); } catch { return x.toString('latin1'); }
     } finally { await f.close(); }
   }
 
@@ -183,25 +191,56 @@ function createExplorer(deps) {
   const undo = [];
   const remember = (u) => { undo.push(u); if (undo.length > 40) undo.shift(); };
   // labels, favorites and views follow a file that was renamed or moved
-  function follow(from, to) {
-    const fix = (p) => (p === from ? to : p.startsWith(from + path.sep) ? to + p.slice(from.length) : p);
+  // all pairs at once: in a batch, one file's new name can be another's old one
+  function follow(pairs) {
+    const fix = (p) => { const h = pairs.find(([a]) => p === a || p.startsWith(a + path.sep)); return h ? h[1] + p.slice(h[0].length) : p; };
     for (const k of ['labels', 'views', 'painted']) state[k] = Object.fromEntries(Object.entries(state[k]).map(([p, v]) => [fix(p), v]));
     for (const k of ['favorites', 'recent', 'shelf', 'tabs']) state[k] = [...new Set(state[k].map(fix))];
     save();
   }
-  async function create(dir, name, isDir) {
+  // `data`: what a new file starts with, or a function that writes it at the path it is given
+  async function create(dir, name, isDir, data = '') {
     const bad = badName(name); if (bad) throw new Error(bad);
-    const n = await freeName(dir, name.trim(), isDir), p = path.join(dir, n);
-    if (isDir) await fsp.mkdir(p); else await fsp.writeFile(p, '', { flag: 'wx' });
+    const p = await claim(dir, name.trim(), isDir);
+    try { if (isDir) await fsp.mkdir(p); else if (typeof data === 'function') await data(p); else await fsp.writeFile(p, data, { flag: 'wx' }); } catch (e) { throw new Error('No se pudo crear: ' + why(e)); } finally { release(p); }
     remember({ op: 'create', items: [p] });
     return stat(p);
+  }
+  // Files put away into folders of `dir`: [{ name, paths }]. One undo brings everything back and removes the folders made here.
+  async function sortInto(dir, groups) {
+    const made = [], moved = [], failed = [];
+    try {
+      for (const g of groups) {
+        const bad = badName(g.name); if (bad) throw new Error(bad);
+        let to = path.join(dir, g.name.trim()); const s = await fsp.stat(to).catch(() => null);
+        if (!s || !s.isDirectory() || g.fresh) { to = await claim(dir, g.name.trim(), true); try { await fsp.mkdir(to); made.push(to); } catch (e) { throw new Error('No se pudo crear la carpeta: ' + why(e)); } finally { release(to); } }
+        g.to = to; const r = await transfer(g.paths, to, true, moved); failed.push(...r.failed); if (r.cancelled) break;
+      }
+    } finally {
+      if (moved.length) remember({ op: 'move', items: moved, made }); else for (const p of made) await fsp.rmdir(p).catch(() => {});
+    }
+    return { n: moved.length, folders: groups.filter((g) => g.to).map((g) => g.to), failed };
+  }
+  const gather = (paths, name) => sortInto(path.dirname(paths[0]), [{ name, paths, fresh: true }]);
+  // Loose files of a folder by family. Folders, hidden files and shortcuts stay where they are.
+  async function sortPlan(dir) {
+    const by = new Map();
+    for (const i of (await list(dir)).items) if (!i.dir && !i.hidden && !/\.(lnk|url)$/i.test(i.name)) { const f = familyOf(i.kind); by.set(f, [...(by.get(f) || []), i.path]); }
+    return [...by].map(([name, paths]) => ({ name, paths })).sort((a, b) => b.paths.length - a.paths.length);
+  }
+  // `bytes` next to `p`, with the same name and another ending
+  async function saveCopy(p, ending, bytes) {
+    const to = await claim(path.dirname(p), splitName(path.basename(p), false)[0] + ending, false);
+    try { await fsp.writeFile(to, bytes, { flag: 'wx' }); } catch (e) { throw new Error('No se pudo guardar: ' + why(e)); } finally { release(to); }
+    remember({ op: 'create', items: [to] }); return to;
   }
   async function rename(p, name) {
     const bad = badName(name); if (bad) throw new Error(bad);
     const to = path.join(path.dirname(p), name.trim());
     if (to === p) return stat(p);
     if (!same(to, p) && await exists(to)) throw new Error(`Ya hay algo llamado «${name.trim()}» aquí`);
-    await fsp.rename(p, to); follow(p, to);
+    try { await fsp.rename(p, to); } catch (e) { throw new Error('No se pudo renombrar: ' + why(e)); }
+    follow([[p, to]]);
     remember({ op: 'move', items: [[p, to]] });
     return stat(to);
   }
@@ -220,8 +259,8 @@ function createExplorer(deps) {
     try {
       for (let i = 0; i < pairs.length; i++) { await fsp.rename(pairs[i][0], tmp[i]); done.push([pairs[i][0], tmp[i]]); }
       for (let i = 0; i < pairs.length; i++) { await fsp.rename(tmp[i], pairs[i][1]); done.push([tmp[i], pairs[i][1]]); }
-    } catch (e) { for (const [a, b] of done.reverse()) await fsp.rename(b, a).catch(() => {}); throw new Error('No se pudo renombrar: ' + (e.code === 'EBUSY' || e.code === 'EPERM' ? 'un archivo está en uso' : e.message)); }
-    pairs.forEach(([a, b]) => follow(a, b));
+    } catch (e) { for (const [a, b] of done.reverse()) await fsp.rename(b, a).catch(() => {}); throw new Error('No se pudo renombrar: ' + why(e)); }
+    follow(pairs);
     if (pairs.length) remember({ op: 'move', items: pairs });
     return pairs.length;
   }
@@ -242,38 +281,44 @@ function createExplorer(deps) {
     });
     await fsp.utimes(to, s.atime, s.mtime).catch(() => {});
   }
+  // A whole copy or nothing. EEXIST means the name belongs to someone else: that is not ours to remove.
+  async function copyAll(from, to, job, check) {
+    try { await copyTree(from, to, job); if (check && await measure(from) !== await measure(to)) throw new Error('la copia no quedó completa'); }
+    catch (e) { if (e.code !== 'EEXIST') await fsp.rm(to, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 }).catch(() => {}); throw e; }
+  }
+  // Move. Between drives: copy, check, and only then remove the original. A finished copy is never deleted,
+  // because by then part of the original may be gone. Returns why the original is still there, if it is.
+  async function carry(from, to, job) {
+    try { await fsp.rename(from, to); return ''; } catch (e) { if (e.code !== 'EXDEV') throw e; }
+    await copyAll(from, to, job, true);
+    try { await fsp.rm(from, { recursive: true, maxRetries: 3, retryDelay: 60 }); return ''; } catch { return 'ya está copiado, pero el original no se pudo quitar porque está en uso'; }
+  }
   // copy or move a list into `dir`. Moving between drives copies first and only then removes the original.
-  async function transfer(paths, dir, move) {
+  async function transfer(paths, dir, move, sink) { // sink: the caller keeps the undo
     dir = path.resolve(dir);
-    if (!(await fsp.stat(dir)).isDirectory()) throw new Error('El destino no es una carpeta');
+    const target = await fsp.stat(dir).catch(() => null);
+    if (!target || !target.isDirectory()) throw new Error(target ? 'El destino no es una carpeta' : 'La carpeta de destino ya no existe');
     const list2 = [...new Set(paths.map((p) => path.resolve(p)))];
     for (const p of list2) if (inside(dir, p) && (await fsp.stat(p)).isDirectory()) throw new Error('No se puede poner una carpeta dentro de sí misma');
     const job = { id: ++jobSeq, move: !!move, total: 0, done: 0, name: '', cancelled: false, at: 0, tick(force) { const now = Date.now(); if (force || now - job.at > 120) { job.at = now; emit('job', { id: job.id, move: job.move, total: job.total, done: job.done, name: job.name, dir }); } } };
     jobs.set(job.id, job);
-    const out = [], failed = [];
-    let current = null;
+    const out = [], kept = [], failed = []; // kept: copied, but its original would not go
     try {
       const work = list2.filter((p) => !(move && same(path.dirname(p), dir))); // moving onto its own folder: nothing to do
       for (const p of work) job.total += await measure(p).catch(() => 0);
       job.tick(true);
       for (const p of work) {
         if (job.cancelled) break;
-        const isDir = (await fsp.stat(p)).isDirectory(), to = path.join(dir, await freeName(dir, path.basename(p), isDir));
+        let to = '';
         try {
-          if (move) {
-            try { await fsp.rename(p, to); out.push([p, to]); follow(p, to); continue; } catch (e) { if (e.code !== 'EXDEV') throw e; }
-            current = to; await copyTree(p, to, job);
-            if (await measure(p) !== await measure(to)) throw new Error('la copia no quedó completa');
-            await fsp.rm(p, { recursive: true }); current = null; out.push([p, to]); follow(p, to);
-          } else { current = to; await copyTree(p, to, job); current = null; out.push([p, to]); }
-        } catch (e) {
-          if (current) { await fsp.rm(current, { recursive: true, force: true }).catch(() => {}); current = null; } // our own half-made copy
-          if (!job.cancelled) failed.push({ name: path.basename(p), why: e.code === 'EBUSY' || e.code === 'EPERM' || e.code === 'EACCES' ? 'está en uso o sin permiso' : e.code === 'ENOSPC' ? 'no hay espacio' : e.message });
-        }
+          to = await claim(dir, path.basename(p), (await fsp.lstat(p)).isDirectory());
+          const note = move ? await carry(p, to, job) : await copyAll(p, to, job);
+          if (note) { kept.push(to); failed.push({ name: path.basename(p), why: note }); } else { out.push([p, to]); if (move) follow([[p, to]]); }
+        } catch (e) { if (!job.cancelled) failed.push({ name: path.basename(p), why: why(e) }); } finally { if (to) release(to); }
       }
     } finally { jobs.delete(job.id); emit('job', { id: job.id, end: true }); }
-    if (out.length) remember({ op: move ? 'move' : 'copy', items: out });
-    return { items: out.map(([, to]) => to), failed, cancelled: job.cancelled };
+    if (sink) sink.push(...out); else if (out.length) remember({ op: move ? 'move' : 'copy', items: out });
+    return { items: [...out.map(([, to]) => to), ...kept], failed, cancelled: job.cancelled };
   }
   const cancel = (id) => { const j = jobs.get(id); if (j) j.cancelled = true; return !!j; };
   async function trash(paths) {
@@ -284,16 +329,20 @@ function createExplorer(deps) {
   async function undoLast() {
     const u = undo.pop(); if (!u) return null;
     if (u.op === 'move') {
-      let n = 0; const back = [];
-      // the same two steps as a batch rename, for names that were swapped
-      for (const [from, to] of u.items) { if (!await exists(to)) continue; const t = path.join(path.dirname(to), `.surf-${crypto.randomUUID().slice(0, 8)}`); await fsp.rename(to, t); back.push([t, from, to]); }
-      for (const [t, from, to] of back) {
-        const dir = path.dirname(from); await fsp.mkdir(dir, { recursive: true });
-        const dest = path.join(dir, await freeName(dir, path.basename(from), false));
-        try { await fsp.rename(t, dest); } catch (e) { if (e.code !== 'EXDEV') { await fsp.rename(t, to); throw e; } await copyTree(t, dest, { done: 0, tick() {} }); await fsp.rm(t, { recursive: true }); }
-        follow(to, dest); n++;
-      }
-      return { op: 'move', n };
+      // the same two steps as a batch rename, for names that were swapped. Whatever fails keeps the name it had.
+      const work = [], done = [], failed = (l, e) => { undo.push({ op: 'move', items: l, made: u.made }); return new Error('No se pudo deshacer: ' + why(e)); };
+      try { for (const [from, to] of u.items) if (await exists(to)) { const t = path.join(path.dirname(to), `.surf-${crypto.randomUUID().slice(0, 8)}`); await fsp.rename(to, t); work.push([t, from, to]); } }
+      catch (e) { for (const [t, , to] of work) await fsp.rename(t, to).catch(() => {}); throw failed(u.items, e); }
+      try {
+        while (work.length) {
+          const [t, from, to] = work[0], dir = path.dirname(from); await fsp.mkdir(dir, { recursive: true });
+          const dest = await claim(dir, path.basename(from), (await fsp.lstat(t)).isDirectory());
+          try { if (await carry(t, dest, { done: 0, tick() {} })) await fsp.rename(t, to).catch(() => {}); } finally { release(dest); }
+          done.push([to, dest]); work.shift();
+        }
+      } catch (e) { for (const [t, , to] of work) await fsp.rename(t, to).catch(() => {}); throw failed(work.map(([, from, to]) => [from, to]), e); } finally { follow(done); }
+      for (const p of u.made || []) await fsp.rmdir(p).catch(() => {}); // only if it is empty
+      return { op: 'move', n: done.length };
     }
     // undoing a copy or a new file sends it to the recycle bin, never deletes it for good
     const ps = u.op === 'copy' ? u.items.map((x) => x[1]) : u.items, r = await trash((await many(ps)).map((x) => x.path));
@@ -302,14 +351,14 @@ function createExplorer(deps) {
   const tar = (args, cwd) => new Promise((resolve, reject) => deps.execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), args, { windowsHide: true, cwd, maxBuffer: 1 << 24 }, (e, _o, err) => (e ? reject(new Error(String(err || e.message).split('\n')[0].slice(0, 160))) : resolve())));
   async function zip(paths) {
     const dir = path.dirname(paths[0]); if (paths.some((p) => path.dirname(p) !== dir)) throw new Error('Elige archivos de una misma carpeta');
-    const base = paths.length === 1 ? splitName(path.basename(paths[0]), false)[0] : path.basename(dir) || 'Archivos';
-    const out = path.join(dir, await freeName(dir, base + '.zip', false));
-    try { await tar(['-a', '-c', '-f', out, '--', ...paths.map((p) => './' + path.basename(p))], dir); } catch (e) { await fsp.rm(out, { force: true }); throw e; }
+    const base = paths.length === 1 ? splitName(path.basename(paths[0]), (await fsp.stat(paths[0])).isDirectory())[0] : path.basename(dir) || 'Archivos';
+    const out = await claim(dir, base + '.zip', false);
+    try { await tar(['-a', '-c', '-f', out, '--', ...paths.map((p) => './' + path.basename(p))], dir); } catch (e) { await fsp.rm(out, { force: true }); throw e; } finally { release(out); }
     remember({ op: 'create', items: [out] }); return stat(out);
   }
   async function unzip(p) {
-    const dir = path.dirname(p), to = path.join(dir, await freeName(dir, splitName(path.basename(p), false)[0], true));
-    await fsp.mkdir(to);
+    const dir = path.dirname(p), to = await claim(dir, splitName(path.basename(p), false)[0].replace(/\.tar$/i, ''), true);
+    try { await fsp.mkdir(to); } finally { release(to); }
     try { await tar(['-x', '-f', p, '-C', to], dir); } catch (e) { await fsp.rm(to, { recursive: true, force: true }); throw e; } // tar itself refuses paths that leave the folder
     remember({ op: 'create', items: [to] }); return stat(to);
   }
@@ -344,7 +393,7 @@ function createExplorer(deps) {
     state.painted[p] = color; save(); if (deps.shellChanged) await deps.shellChanged(p);
     return true;
   }
-  return { state, list, stat, many, places, touchRecent, search, folderSize, spaceMap, duplicates, textPreview, create, rename, renameMany, transfer, cancel, trash, undoLast, canUndo: () => undo.length, zip, unzip, label, labeled, favorite, shelf, setView, setPrefs, setTabs, paint, flush, stop: (k) => { runs[k] = null; } };
+  return { state, list, stat, many, places, touchRecent, search, folderSize, spaceMap, duplicates, textPreview, hashFile, create, sortInto, sortPlan, gather, saveCopy, rename, renameMany, transfer, cancel, trash, undoLast, canUndo: () => undo.length, zip, unzip, label, labeled, favorite, shelf, setView, setPrefs, setTabs, paint, flush, stop: (k) => { runs[k] = null; } };
 }
 // An .ico holding one 256 px PNG (Windows Vista and later read it)
 function icoFromPng(png) {

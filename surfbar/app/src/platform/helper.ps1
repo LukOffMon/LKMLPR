@@ -1665,6 +1665,7 @@ function Invoke-Cmd($cmd, $a) {
     }
     'clip.setfiles' {
       Add-Type -AssemblyName System.Windows.Forms
+      if (-not @($a.files).Count) { [Windows.Forms.Clipboard]::Clear(); return $true }
       $d = New-Object Windows.Forms.DataObject; $l = New-Object System.Collections.Specialized.StringCollection
       foreach ($f in @($a.files)) { [void]$l.Add([string]$f) }
       $d.SetFileDropList($l); $e = if ($a.cut) { 2 } else { 5 }

@@ -13,7 +13,8 @@ const files = [
   { src: path.join(res, 'app.asar'), asset: `SurfBar-app-${version}.asar`, path: 'app.asar' },
   { src: path.join(res, 'app.asar.unpacked', 'src', 'platform', 'helper.ps1'), asset: `SurfBar-helper-${version}.ps1`, path: 'app.asar.unpacked/src/platform/helper.ps1' },
 ];
-const manifest = { app: 'SurfBar', version, electron, files: [] };
+const { runtimeOf } = require('../src/update');
+const manifest = { app: 'SurfBar', version, electron: runtimeOf(electron), files: [] };
 for (const f of files) {
   const buf = fs.readFileSync(f.src);
   fs.writeFileSync(path.join(root, 'dist', f.asset), buf);
