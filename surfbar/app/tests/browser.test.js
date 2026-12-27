@@ -23,14 +23,14 @@ test('settings saved by 2.0-2.2 lose Marea and the Firefox widget, nothing else'
   assert.equal(s.browser, 'firefox');
 });
 
-test('links: only http(s) reaches Firefox, and never as a command-line option', () => {
+test('links: only http(s) reaches Firefox, and never as a command-line option', async () => {
   const calls = [], dir = tmp(), exe = path.join(dir, 'Mozilla Firefox', 'firefox.exe');
   fs.mkdirSync(path.dirname(exe)); fs.writeFileSync(exe, '');
   const f = createBrowser({ isWin: true, userData: dir, env: { ProgramFiles: dir }, spawn: (e, a) => { calls.push(a); return { on() {}, unref() {} }; } });
-  assert.equal(f.open('https://example.com/a b'), true);
-  for (const bad of ['file:///c:/x', '-P', 'javascript:1', '']) assert.equal(f.open(bad), false);
+  assert.equal(await f.open('https://example.com/a b'), true);
+  for (const bad of ['file:///c:/x', '-P', 'javascript:1']) assert.equal(await f.open(bad), false);
   assert.deepEqual(calls, [['https://example.com/a%20b']]);
-  assert.equal(createBrowser({ isWin: true, userData: dir, env: { ProgramFiles: path.join(dir, 'no') } }).open('https://a.com'), false, 'without Firefox the system browser is used');
+  assert.equal(await createBrowser({ isWin: true, userData: dir, env: { ProgramFiles: path.join(dir, 'no') } }).open('https://a.com'), false, 'without Firefox the system browser is used');
   assert.equal(candidates({}).length, 0);
 });
 

@@ -86,7 +86,7 @@ class WinHelper {
 // icon requests at start-up get their own helper process, so a click on the dock never waits behind them.
 // Only stateless commands go to the side lanes; hooks, tray, taskbar and audio stay on the main helper.
 const LANES = {
-  slow: new Set(['apps', 'taskbar.pins', 'recycle.size', 'startup.list', 'procs.top', 'usb.list', 'usb.eject', 'devices.list', 'device.props', 'bt.list', 'gpu.list', 'printers.list', 'printer.default', 'wifi.list', 'dns.flush', 'drives']),
+  slow: new Set(['apps', 'taskbar.pins', 'recycle.size', 'startup.list', 'procs.top', 'usb.list', 'usb.eject', 'devices.list', 'device.props', 'bt.list', 'gpu.list', 'printers.list', 'printer.default', 'wifi.list', 'dns.flush', 'drives', 'db.read']),
   icon: new Set(['icon']),
 };
 function laneOf(cmd) { for (const [k, set] of Object.entries(LANES)) if (set.has(cmd)) return k; return 'main'; }
@@ -239,6 +239,7 @@ function createPlatform() {
     async setExplorerTweak(id, value) { if (!helper) throw new Error('Solo en Windows'); return call('explorer.tweak', { id: String(id), value: !!value }, 12000); },
     async shellChanged(p) { return helper ? call('shell.changed', { path: p }) : false; },
     async drives() { return helper ? arr(await call('drives', {}, 15000)) : []; },
+    async sqlite(file, sql) { return helper ? String((await call('db.read', { path: file, sql }, 30000)) || '').split('\x1e').slice(0, -1).map((r) => r.split('\x1f').slice(0, -1)) : []; },
     async clipFiles() { const r = helper ? (await call('clip.files', {})) || {} : {}; return { files: arr(r.files).map(String), cut: !!r.cut }; },
     async setClipFiles(files, cut) { return helper ? call('clip.setfiles', { files, cut: !!cut }) : false; },
     async fileProps(p) { return helper ? call('file.props', { path: p }) : false; },

@@ -188,7 +188,7 @@ function createWindow() {
   });
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true);
-  win.setIgnoreMouseEvents(true, { forward: true });
+  win.setIgnoreMouseEvents(true); // never { forward: true }: see pollMouse
   layoutWindow();
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => { win.showInactive(); });
@@ -196,6 +196,19 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) openWeb(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('render-process-gone', () => { if (!quitting) setTimeout(() => win && !win.isDestroyed() && win.reload(), 800); });
+}
+
+// While SurfBar lets clicks through it still has to know when the pointer reaches the dock. Electron's
+// { forward: true } does that with a mouse hook for ALL of Windows that runs on this thread: whenever this
+// process was busy, every mouse movement on the PC waited up to 300 ms for it. Asking where the pointer is
+// costs almost nothing and can never hold the mouse back.
+let mouseThrough = true, mouseAt = '';
+function pollMouse() {
+  if (!mouseThrough || screenLocked || suspended || !win || win.isDestroyed() || !win.isVisible()) return;
+  const p = screen.getCursorScreenPoint(), b = win.getBounds(), x = p.x - b.x, y = p.y - b.y;
+  const at = x >= 0 && y >= 0 && x < b.width && y < b.height ? `${x},${y}` : '';
+  if (at === mouseAt) return;
+  mouseAt = at; win.webContents.send('mouse:at', at ? { x, y } : null);
 }
 
 // ---------------------------------------------------------------- tray
@@ -310,12 +323,12 @@ function cpuUsage() {
 }
 const pushHist = (arr, v) => { arr.push(v); if (arr.length > 90) arr.shift(); };
 
+// Never the Sync version: a sleeping or unreachable drive would stop everything until it answers.
+const diskSpace = async (p) => { const st = await fs.promises.statfs(p); return { total: st.blocks * st.bsize, free: st.bavail * st.bsize }; };
+let disk = null, diskAt = 0;
 function diskInfo() {
-  try {
-    const st = fs.statfsSync(isWin ? (process.env.SystemDrive || 'C:') + '\\' : '/');
-    const total = st.blocks * st.bsize, free = st.bavail * st.bsize;
-    return { total, free };
-  } catch { return null; }
+  if (Date.now() - diskAt > 30000) { diskAt = Date.now(); diskSpace(isWin ? (process.env.SystemDrive || 'C:') + '\\' : '/').then((v) => { disk = v; }, () => { disk = null; }); }
+  return disk;
 }
 
 let ticking = false, suspended = false, tickMs = [];
@@ -330,7 +343,7 @@ async function tickOnce() {
   let t = null;
   const keepHidden = store.settings.hideTaskbar && taskbarApplied && Date.now() > peekUntil;
   const now = Date.now();
-  const checkWork = keepHidden && desiredWork && now - workCheckedAt >= 5000 && now > workBackoffUntil;
+  const checkWork = keepHidden && desiredWork && now - workCheckedAt >= 2000 && now > workBackoffUntil;
   if (checkWork) workCheckedAt = now;
   try { t = await platform.tick({ taskbar: keepHidden, work: checkWork ? desiredWork : null, own: osx ? osx.ownWindows() : [] }); } catch (e) { t = null; }
   if (t && t.workFixed) {
@@ -359,7 +372,7 @@ async function tickOnce() {
     windows: t ? (Array.isArray(t.windows) ? t.windows : t.windows ? [t.windows] : []) : (prev.windows || []),
     volume: t ? (typeof t.volume === 'number' ? t.volume : null) : (prev.volume ?? null), muted: t ? !!t.muted : !!prev.muted,
     cpu, mem, memTotal: os.totalmem(), rx: rxs, tx: txs, uptime: os.uptime(), awake: awakeId !== null,
-    history, disk: diskInfo(), screen: screenToday(),
+    history, disk: diskInfo(), screen: screenToday(), covered: !!(t && t.covered),
   };
   if (osx && t) osx.onTick({ ...lastTick, fullscreen: !!t.fullscreen });
   send('tick', lastTick);
@@ -600,7 +613,7 @@ function ipc() {
     if (gadgets) gadgets.broadcast('data', payload);
     return true;
   });
-  ipcMain.on('mouse:ignore', (_e, ignore) => { if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(!!ignore, { forward: true }); });
+  ipcMain.on('mouse:ignore', (_e, ignore) => { mouseThrough = !!ignore; mouseAt = ''; if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(mouseThrough); });
   ipcMain.on('win:focus', () => { if (win) { win.focus(); } });
   ipcMain.on('win:release', () => { if (win && win.isFocused() && isWin) win.blur(); });
   h('apps:list', (refresh) => listApps(refresh));
@@ -870,11 +883,10 @@ function ipc() {
   h('power:set', async (key) => { const guid = PLANS[key] || (/^[0-9a-f-]{36}$/i.test(key) ? key : null); if (!guid || !isWin) return false; await powercfg(['/setactive', guid]); return (await powerPlans()).active === guid; });
   h('usb:list', () => platform.usbList());
   h('usb:eject', (letter) => platform.usbEject(String(letter)));
-  h('disks:list', () => {
-    const out = [];
-    if (isWin) { for (const l of 'CDEFGHIJKLMNOPQRSTUVWXYZ') { try { const st = fs.statfsSync(`${l}:\\`); out.push({ letter: `${l}:`, total: st.blocks * st.bsize, free: st.bavail * st.bsize }); } catch { /* no drive */ } } }
-    else { try { const st = fs.statfsSync('/'); out.push({ letter: '/', total: st.blocks * st.bsize, free: st.bavail * st.bsize }); } catch { /* none */ } }
-    return out;
+  h('disks:list', async () => {
+    const roots = isWin ? [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((l) => [`${l}:`, `${l}:\\`]) : [['/', '/']];
+    const got = await Promise.all(roots.map(([letter, p]) => Promise.race([diskSpace(p), new Promise((r) => setTimeout(r, 4000))]).then((v) => v && { letter, ...v }, () => null)));
+    return got.filter(Boolean);
   });
   h('usage:bump', (name) => { if (typeof name !== 'string' || !name) return false; const u = store.data.usage; u[name] = (u[name] || 0) + 1; store.saveData(); return u[name]; });
   h('usage:get', () => store.data.usage);
@@ -939,7 +951,9 @@ function ipc() {
     return null;
   });
   h('open:url', (url) => { if (typeof url === 'string' && /^(https?:|ms-settings:|ms-settings-[a-z-]+:|ms-availablenetworks:|ms-windows-store:)/.test(url)) return openWeb(url); return false; });
-  h('browser:found', () => !!browser.find());
+  h('web:open', (url, o) => openWeb(url ? String(url) : '', o || {}));
+  h('web:list', async () => ({ list: browser.list(), system: await browser.systemDefault() }));
+  h('web:search', (q) => browser.search(String(q || '').slice(0, 200)));
   h('clip:write', (text) => { clipboard.writeText(String(text)); return true; });
   h('notify', (title, body) => { if (Notification.isSupported()) new Notification({ title, body, icon: path.join(ASSETS, 'icon.png'), silent: false }).show(); return true; });
   h('calendar:import', async () => {
@@ -953,6 +967,8 @@ function ipc() {
     if (wins.length > 1) { for (const w of wins) items.push({ label: String(w.title || 'Ventana').slice(0, 60), click: () => resolve('win:' + w.hwnd) }); items.push({ type: 'separator' }); }
     else if (info.running) items.push({ label: 'Cambiar a la ventana', click: () => resolve('focus') });
     items.push({ label: info.running ? 'Abrir otra ventana' : 'Abrir', click: () => resolve('launch') });
+    const web = browser.idOf(info.path) || (browser.list().find((b) => new RegExp(`\\b${b.name}\\b`, 'i').test(info.name || '')) || {}).id;
+    if (web) for (const [label, mode] of [['Ventana nueva', 'window'], ['Ventana privada', 'private']]) items.push({ label, click: () => { resolve(null); openWeb('', { id: web, mode }).catch((e) => send('toast', { text: e.message, error: true })); } });
     items.push({ type: 'separator' });
     if (info.pinned) items.push({ label: 'Quitar del dock', click: () => resolve('unpin') });
     else items.push({ label: 'Anclar al dock', click: () => resolve('pin') });
@@ -1468,10 +1484,11 @@ function announceUpdate() {
   n.show();
 }
 
-// 2.0: web links open in Firefox when it is chosen and installed; otherwise in the system's default browser
-function openWeb(url) {
-  if (/^https?:/i.test(url) && store.settings.browser === 'firefox' && browser && browser.open(url)) return true;
-  return shell.openExternal(url);
+// Web links open in the browser you chose, or in Windows' default when it is not installed. Without a url: a new window.
+async function openWeb(url, o = {}) {
+  const site = /^https?:/i.test(url);
+  if (browser && (site || !url) && await browser.open(url, o)) return true;
+  return url ? shell.openExternal(url).then(() => true) : false;
 }
 
 async function boot() {
@@ -1492,7 +1509,7 @@ async function boot() {
   }
 
   setupLiquid();
-  browser = createBrowser({ isWin, userData: app.getPath('userData') });
+  browser = createBrowser({ isWin, userData: app.getPath('userData'), settings: () => store.settings, sqlite: (f, q) => platform.sqlite(f, q) });
   if (!selfTestOut) browser.forgetMarea().then((done) => { if (done) console.log('Marea: connection with Firefox removed'); }).catch((e) => console.error('marea', e.message));
 
   if (isWin && app.isPackaged) {
@@ -1501,7 +1518,7 @@ async function boot() {
   }
 
   osx = createOs({
-    electron, store, platform, isWin, assets: ASSETS, send, updateSettings, openPanel, listApps, targetDisplay, wallpaperPath, gallery: () => gallery,
+    electron, store, platform, isWin, assets: ASSETS, send, updateSettings, openPanel, listApps, targetDisplay, wallpaperPath, gallery: () => gallery, openWeb, browser, findFiles: (q, n) => files.search(q, n),
     isAwake: () => awakeId !== null, isLocked: () => screenLocked, lock: () => spawn('rundll32.exe', ['user32.dll,LockWorkStation'], { detached: true, stdio: 'ignore' }).unref(),
   });
   ipc();
@@ -1532,8 +1549,10 @@ async function boot() {
   { const t = C.cliRunText(argv); if (t) win.webContents.once('did-finish-load', () => setTimeout(() => send('cli:run', t), 2500)); }
   setInterval(watchWallpaper, 20 * 1000); // picks up wallpaper changes (glass, colors, "Tu fondo")
   setTimeout(() => { wallSeen = wallpaperStamp(); applyWallColors(true); }, 2500);
-  platform.start().then(() => { osx.start(); if (store.settings.os.splash) osx.openStage('boot').catch((e) => console.error('splash', e.message)); applyTaskbar(); listApps(); applyWallpaper(); applyTrayHost(); applyCanvas(); }).catch((e) => { console.error('helper', e.message); listApps(); });
+  // room first, bar after: the other way round it opened on top of your maximized windows and they jumped a moment later
+  platform.start().then(async () => { if (store.settings.os.splash) osx.openStage('boot').catch((e) => console.error('splash', e.message)); await applyTaskbar(); osx.start(); listApps(); applyWallpaper(); applyTrayHost(); applyCanvas(); }).catch((e) => { console.error('helper', e.message); listApps(); });
   setInterval(tick, 1000);
+  setInterval(pollMouse, 40);
   setInterval(mediaTick, 2000);
   setInterval(() => screenTick(10), 10000);
   setTimeout(() => files.build(), 4000);

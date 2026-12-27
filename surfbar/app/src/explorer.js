@@ -8,12 +8,14 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { kindOf } = require('./files');
-const { familyOf } = require('./renderer/os.js');
+const { webUrl } = require('./browser');
+const { familyOf, parseSearch, matchesSearch } = require('./renderer/os.js');
 
 const LABELS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'gray'];
 const BAD_NAME = /[<>:"/\\|?*\x00-\x1f]/;
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 const HIDDEN = /^(\.|~\$)|^(desktop\.ini|thumbs\.db|ntuser.*|\$recycle\.bin|system volume information)$/i;
+const TEXTUAL = /\.(txt|md|json|jsx?|tsx?|mjs|cjs|css|scss|html?|xml|csv|log|ini|cfg|conf|ya?ml|toml|py|rb|php|java|kt|cs|c|h|cpp|hpp|rs|go|sh|ps1|bat|cmd|sql|srt|vtt|lua|svg|tex|url)$/i;
 const VIEWS = ['grid', 'list', 'columns', 'gallery'];
 const SORTS = ['name', 'date', 'size', 'kind'];
 const GROUPS = ['none', 'kind', 'date', 'letter'];
@@ -138,11 +140,20 @@ function createExplorer(deps) {
   }
   async function search(root, q, limit = 400) {
     const tok = start('search');
-    const parts = norm(q).split(/\s+/).filter(Boolean), hits = [];
-    if (!parts.length) return [];
-    await walk(root, tok, 'search', (p, d) => { const n = norm(d.name); if (!HIDDEN.test(d.name) && parts.every((x) => n.includes(x))) hits.push(p); return hits.length < limit; });
+    const o = parseSearch(q), hits = [], needStat = o.min || o.max || o.days || o.inside;
+    if (!o.any) return [];
+    await walk(root, tok, 'search', async (p, d) => {
+      if (HIDDEN.test(d.name)) return true;
+      const dir = d.isDirectory(), i = { name: d.name, dir, kind: kindOf(d.name, dir), size: 0, mtime: 0 };
+      // the name decides first: the disk is only asked about files that can still match
+      if (!matchesSearch({ ...o, min: 0, max: 0, days: 0 }, i)) return true;
+      if (needStat) { try { const s = await fsp.stat(p); i.size = s.size; i.mtime = s.mtimeMs; } catch { return true; } if (!matchesSearch(o, i) || (o.inside && !await holds(p, i.size, o.inside))) return true; }
+      hits.push(p); return hits.length < limit;
+    });
     return runs.search === tok ? many(hits) : null; // null: another search took over
   }
+  // shortcut: plain text files up to 5 MB; Word and PDF would need a reader for each format
+  async function holds(p, size, text) { if (!size || size > 5e6 || !TEXTUAL.test(p)) return false; try { return norm(await textPreview(p, size)).includes(text); } catch { return false; } }
   async function folderSize(p) {
     const tok = start('size'); let bytes = 0, count = 0;
     const s = await fsp.stat(p); if (!s.isDirectory()) return { bytes: s.size, files: 1, done: true };
@@ -321,10 +332,42 @@ function createExplorer(deps) {
     return { items: [...out.map(([, to]) => to), ...kept], failed, cancelled: job.cancelled };
   }
   const cancel = (id) => { const j = jobs.get(id); if (j) j.cancelled = true; return !!j; };
-  async function trash(paths) {
-    const failed = []; let n = 0;
-    for (const p of paths) { try { await deps.trash(p); n++; delete state.labels[p]; state.favorites = state.favorites.filter((x) => x !== p); state.shelf = state.shelf.filter((x) => x !== p); } catch { failed.push(path.basename(p)); } }
+  async function trash(paths, quiet) {
+    const failed = [], gone = []; let n = 0; const at = Date.now(), had = { labels: {}, favorites: state.favorites.slice() };
+    for (const p of paths) { try { await deps.trash(p); n++; gone.push(p); if (state.labels[p]) had.labels[p] = state.labels[p]; delete state.labels[p]; state.favorites = state.favorites.filter((x) => x !== p); state.shelf = state.shelf.filter((x) => x !== p); } catch { failed.push(path.basename(p)); } }
+    if (gone.length && !quiet) remember({ op: 'trash', items: gone, at, had });
     save(); return { n, failed };
+  }
+
+  // ---------------------------------------------------------------- the recycle bin
+  // Windows keeps each deleted item as $Rxxxx next to a small $Ixxxx with its old path, size and date
+  const binRoot = (d) => path.join(path.parse(path.resolve(d)).root, '$Recycle.Bin');
+  async function binList(roots, limit = 2000) {
+    const out = [];
+    for (const root of roots) {
+      const users = await fsp.readdir(root).catch(() => []);
+      for (const u of users) {
+        const dir = path.join(root, u), names = (await fsp.readdir(dir).catch(() => [])).filter((f) => /^\$I/i.test(f)); // other people's folders refuse to be read
+        for (let i = 0; i < names.length; i += 64) out.push(...await Promise.all(names.slice(i, i + 64).map(async (f) => { try { const r = readBinInfo(await fsp.readFile(path.join(dir, f))); return r && { ...r, info: path.join(dir, f), file: path.join(dir, '$R' + f.slice(2)) }; } catch { return null; } })));
+      }
+    }
+    return out.filter(Boolean).sort((a, b) => b.at - a.at).slice(0, limit);
+  }
+  async function bin(drives) {
+    const rows = await binList((deps.binRoots || drives.map(binRoot)));
+    return (await Promise.all(rows.map(async (r) => { try { const s = await fsp.stat(r.file), name = path.basename(r.from), dir = s.isDirectory(); return { name, path: r.file, from: path.dirname(r.from), dir, size: dir ? 0 : r.size, mtime: r.at, btime: s.birthtimeMs, kind: kindOf(name, dir), hidden: false, label: '' }; } catch { return null; } }))).filter(Boolean);
+  }
+  async function putBack(r) {
+    const dir = path.dirname(r.from); await fsp.mkdir(dir, { recursive: true });
+    const to = await claim(dir, path.basename(r.from), (await fsp.stat(r.file)).isDirectory());
+    try { await fsp.rename(r.file, to); } finally { release(to); }
+    await fsp.rm(r.info, { force: true }).catch(() => {}); return to;
+  }
+  // `files`: the $R paths that bin() gave
+  async function restore(files) {
+    const items = [], failed = [], rows = await binList(deps.binRoots || [...new Set(files.map(binRoot))], Infinity), by = new Map(rows.map((r) => [r.file.toLowerCase(), r]));
+    for (const f of files) { const r = by.get(path.resolve(f).toLowerCase()); try { if (!r) throw new Error('ya no está en la papelera'); items.push(await putBack(r)); } catch (e) { failed.push({ name: path.basename(r ? r.from : f), why: why(e) }); } }
+    return { items, failed };
   }
   async function undoLast() {
     const u = undo.pop(); if (!u) return null;
@@ -344,8 +387,18 @@ function createExplorer(deps) {
       for (const p of u.made || []) await fsp.rmdir(p).catch(() => {}); // only if it is empty
       return { op: 'move', n: done.length };
     }
+    if (u.op === 'trash') {
+      const rows = await binList(deps.binRoots || [...new Set(u.items.map(binRoot))], Infinity), done = [], left = [];
+      for (const p of u.items) {
+        const r = rows.find((x) => same(x.from, p) && x.at > u.at - 5000 && x.at < u.at + 36e5); // newest first: the one deleted then
+        try { if (!r) throw new Error('ya no está en la papelera'); done.push([p, await putBack(r)]); } catch (e) { left.push([p, e]); }
+      }
+      for (const [p, to] of done) { if (u.had.labels[p]) state.labels[to] = u.had.labels[p]; if (u.had.favorites.includes(p) && !state.favorites.includes(to)) state.favorites.push(to); }
+      save(); if (left.length) throw new Error(`No se pudo devolver «${path.basename(left[0][0])}»: ${why(left[0][1])}${done.length ? `. ${done.length} sí ${done.length === 1 ? 'volvió' : 'volvieron'}` : ''}`);
+      return { op: 'trash', n: done.length };
+    }
     // undoing a copy or a new file sends it to the recycle bin, never deletes it for good
-    const ps = u.op === 'copy' ? u.items.map((x) => x[1]) : u.items, r = await trash((await many(ps)).map((x) => x.path));
+    const ps = u.op === 'copy' ? u.items.map((x) => x[1]) : u.items, r = await trash((await many(ps)).map((x) => x.path), true);
     return { op: u.op, n: r.n };
   }
   const tar = (args, cwd) => new Promise((resolve, reject) => deps.execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), args, { windowsHide: true, cwd, maxBuffer: 1 << 24 }, (e, _o, err) => (e ? reject(new Error(String(err || e.message).split('\n')[0].slice(0, 160))) : resolve())));
@@ -362,6 +415,21 @@ function createExplorer(deps) {
     try { await tar(['-x', '-f', p, '-C', to], dir); } catch (e) { await fsp.rm(to, { recursive: true, force: true }); throw e; } // tar itself refuses paths that leave the folder
     remember({ op: 'create', items: [to] }); return stat(to);
   }
+
+  // ---------------------------------------------------------------- files and the web
+  // Browsers note where a download came from in a hidden stream next to it
+  async function origin(p) {
+    let t; try { t = await fsp.readFile(p + ':Zone.Identifier', 'utf8'); } catch { return null; }
+    const get = (k) => webUrl((t.match(new RegExp(`^${k}=(.+)$`, 'mi')) || [])[1]), file = get('HostUrl'), page = get('ReferrerUrl');
+    return file || page ? { page: page || file, host: new URL(page || file).hostname.replace(/^www\./, '') } : null;
+  }
+  function link(dir, url, title) {
+    const u = webUrl(url); if (!u) throw new Error('Ese enlace no es una página web');
+    const name = String(title || '').replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/[. ]+$/, '');
+    return create(dir, (badName(name) ? new URL(u).hostname.replace(/^www\./, '') : name) + '.url', false, `[InternetShortcut]\r\nURL=${u}\r\n`);
+  }
+  // where a .url leads, when it is a web page
+  async function linkTarget(p) { try { const t = await textPreview(p, 20000); return webUrl((String(t).match(/^URL=(.+)$/mi) || [])[1]); } catch { return ''; } }
 
   // ---------------------------------------------------------------- what SurfBar remembers
   function label(paths, color) { for (const p of paths) { if (LABELS.includes(color)) state.labels[p] = color; else delete state.labels[p]; } save(); return true; }
@@ -393,7 +461,7 @@ function createExplorer(deps) {
     state.painted[p] = color; save(); if (deps.shellChanged) await deps.shellChanged(p);
     return true;
   }
-  return { state, list, stat, many, places, touchRecent, search, folderSize, spaceMap, duplicates, textPreview, hashFile, create, sortInto, sortPlan, gather, saveCopy, rename, renameMany, transfer, cancel, trash, undoLast, canUndo: () => undo.length, zip, unzip, label, labeled, favorite, shelf, setView, setPrefs, setTabs, paint, flush, stop: (k) => { runs[k] = null; } };
+  return { state, list, stat, many, places, touchRecent, search, folderSize, spaceMap, duplicates, textPreview, hashFile, create, sortInto, sortPlan, gather, saveCopy, rename, renameMany, transfer, cancel, trash, bin, restore, origin, link, linkTarget, undoLast, canUndo: () => undo.length, zip, unzip, label, labeled, favorite, shelf, setView, setPrefs, setTabs, paint, flush, stop: (k) => { runs[k] = null; } };
 }
 // An .ico holding one 256 px PNG (Windows Vista and later read it)
 function icoFromPng(png) {
@@ -401,6 +469,12 @@ function icoFromPng(png) {
   const h = Buffer.alloc(22); h.writeUInt16LE(1, 2); h.writeUInt16LE(1, 4); h.writeUInt16LE(1, 10); h.writeUInt16LE(32, 12); h.writeUInt32LE(png.length, 14); h.writeUInt32LE(22, 18);
   return Buffer.concat([h, png]);
 }
+// $I: version, size and date (8 bytes each), then the old path (Windows 10: with its length before it)
+function readBinInfo(b) {
+  if (b.length < 28) return null; const v = b.readBigInt64LE(0); if (v !== 1n && v !== 2n) return null;
+  const from = (v === 2n ? b.subarray(28, 28 + b.readInt32LE(24) * 2) : b.subarray(24)).toString('utf16le').split('\0')[0];
+  return path.isAbsolute(from) ? { from, size: Number(b.readBigInt64LE(8)), at: Number(b.readBigInt64LE(16) / 10000n) - 11644473600000 } : null;
+}
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-module.exports = { createExplorer, batchNames, badName, icoFromPng, inside, LABELS, VIEWS, DEFAULT_VIEW };
+module.exports = { createExplorer, readBinInfo, batchNames, badName, icoFromPng, inside, LABELS, VIEWS, DEFAULT_VIEW };

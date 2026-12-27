@@ -27,6 +27,16 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
   await shot('02-mag', { x: 300, y: 560, width: 1000, height: 200 });
   await p.mouse.move(10, 10);
 
+  // 3.2: with clicks going through, the main process says where the pointer is (window.__mouseAt here)
+  const at = (x, y) => p.evaluate(([x1, y1]) => { window.__mouseAt({ x: x1, y: y1 }); return window.__ignoring; }, [x, y]);
+  if ((await at(apps.x + apps.width / 2, apps.y + apps.height / 2)) !== false) errs.push('the dock does not take clicks when the pointer reaches it');
+  await p.mouse.move(12, 12); await p.waitForTimeout(100);
+  if ((await p.evaluate(() => window.__ignoring)) !== true) errs.push('the empty area keeps the clicks of the app below');
+  await p.evaluate(() => SurfUI.setSettings({ autoHideDock: true })); await p.waitForTimeout(200); await at(20, 20); await p.waitForTimeout(1200);
+  if (!(await p.evaluate(() => document.querySelector('#dock').classList.contains('tucked')))) errs.push('the dock does not hide by itself');
+  if ((await at(800, 759)) !== false || (await p.evaluate(() => document.querySelector('#dock').classList.contains('tucked')))) errs.push('the edge does not bring the dock back');
+  await p.evaluate(() => SurfUI.setSettings({ autoHideDock: false })); await p.waitForTimeout(400);
+
   await p.click('.seg.search');
   await p.waitForTimeout(500);
   await shot('03-empty');

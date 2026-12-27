@@ -1074,12 +1074,44 @@
   const dayDiff = (a, b) => Math.round((startOfDay(a) - startOfDay(b)) / 86400000);
   const fmtLong = (d) => new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d);
 
+  // ---------- 3.2: the web ----------
+  const ENGINES = {
+    google: ['Google', 'https://www.google.com/search?q='], bing: ['Bing', 'https://www.bing.com/search?q='], duckduckgo: ['DuckDuckGo', 'https://duckduckgo.com/?q='],
+    brave: ['Brave', 'https://search.brave.com/search?q='], ecosia: ['Ecosia', 'https://www.ecosia.org/search?q='], startpage: ['Startpage', 'https://www.startpage.com/sp/search?query='],
+  };
+  const engineOf = (id) => ENGINES[Object.hasOwn(ENGINES, id) ? id : 'google'];
+  const engineUrl = (id, q) => engineOf(id)[1] + encodeURIComponent(q);
+  // endings that are also file types (.py, .rs, .md, .sh, .zip) need a www. or a path to count as a site
+  const TLD = /^(com|org|net|edu|gob|gov|io|dev|app|ai|co|me|tv|info|biz|xyz|site|online|store|shop|blog|cloud|tech|gg|to|fm|ly|link|page|news|wiki|studio|design|games|live|world|mx|es|ar|cl|pe|ve|uy|ec|bo|cr|pa|gt|hn|sv|ni|do|cu|pr|us|uk|ca|br|pt|fr|de|it|nl|be|ch|at|eu|se|no|dk|fi|ie|jp|kr|cn|in|au|nz|ru|ua|tr|il|za)$/i;
+  // «github.com/x», «localhost:3000», «https://…» → the full address; '' when it is not one
+  function webAddress(text) {
+    const t = String(text || '').trim(); if (!t || /\s/.test(t)) return '';
+    const ok = (s) => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) && u.hostname && !u.username ? u.href : ''; } catch { return ''; } };
+    if (/^https?:\/\//i.test(t)) return ok(t);
+    const m = t.match(/^(localhost|\d{1,3}(?:\.\d{1,3}){3}|(?:[\p{L}\d](?:[\p{L}\d-]*[\p{L}\d])?\.)+([a-z]{2,24}))(:\d{1,5})?([/?#].*)?$/iu); if (!m) return '';
+    if (m[2]) return TLD.test(m[2]) || /^www\./i.test(t) || (m[4] && m[4].length > 1) ? ok('https://' + t) : '';
+    return m[1].split('.').every((n) => !/^\d+$/.test(n) || +n <= 255) ? ok('http://' + t) : ''; // this PC and home devices
+  }
+  function webCommands(raw, q, push, ctx) {
+    const S = ctx.settings || {}, go = (a) => push({ type: 'web', icon: 'globe', sub: 'Navegador', primary: 'Abrir', ...a });
+    const target = (t) => { const u = webAddress(t); return u ? [u, `Abrir ${t}`] : [engineUrl(S.searchEngine, t), `Buscar «${t}»`]; };
+    const u = webAddress(raw); if (u) push({ key: 'url:' + u, type: 'url', url: u, icon: 'globe', title: `Abrir ${raw.replace(/^https?:\/\//i, '').slice(0, 70)}`, sub: 'Sitio web', primary: 'Abrir', direct: true });
+    if (/^(?:abrir? |abre (?:una )?)?(?:ventana privada|ventana de incognito|incognito|modo incognito|navegacion privada|private window)$/.test(q)) go({ key: 'web:private', mode: 'private', icon: 'lock', title: 'Abrir una ventana privada' });
+    if (/^(?:abrir navegador|abre el navegador|abrir el navegador|(?:nueva ventana|ventana nueva) del? navegador)$/.test(q)) go({ key: 'web:window', mode: 'window', title: 'Abrir una ventana nueva del navegador' });
+    let m = raw.match(/^(?:en privado|privado|inc[oó]gnito)\s+(\S.*)$/i);
+    if (m) { const [url, t] = target(m[1]); go({ key: 'web:private:' + url, url, mode: 'private', icon: 'lock', title: `${t} en privado`, sub: 'Ventana privada: no queda en tu historial' }); }
+    m = raw.match(/^(?:(?:abre|abrir|busca|buscar)\s+)?(\S.*?)\s+(?:en|con)\s+(\S+)$/i);
+    const b = m && (ctx.browsers || []).find((x) => norm(x.name) === norm(m[2]));
+    if (b) { const [url, t] = target(m[1]); go({ key: `web:${b.id}:${url}`, url, id: b.id, title: `${t} con ${b.name}` }); }
+  }
+
   function extraCommands(raw, q, push, out, ctx) {
+    webCommands(raw, q, push, ctx);
     const now = ctx.now ? new Date(ctx.now) : new Date();
     const ans = (text, sub, icon, copy) => { if (!out.answer) out.answer = { type: 'util', text: String(text), sub, icon: icon || 'spark', copy: copy == null ? String(text) : String(copy) }; };
     const url = (u, title, sub) => push({ key: 'url:' + u, type: 'url', url: u, icon: u.startsWith('ms-settings') ? 'gear' : 'globe', title, sub, primary: 'Abrir', done: title });
     let m;
-    if (/^(navegador|navegador predeterminado|usar firefox|firefox predeterminado|default browser)$/.test(q)) push({ key: 'settings:browser', type: 'openSettings', section: 'browser', icon: 'globe', title: 'Navegador de SurfBar', sub: 'Firefox o el de Windows', primary: 'Abrir', direct: true });
+    if (/^(navegador|navegador predeterminado|usar firefox|firefox predeterminado|default browser)$/.test(q)) push({ key: 'settings:browser', type: 'openSettings', section: 'browser', icon: 'globe', title: 'Navegador de SurfBar', sub: 'Qué navegador usa, marcadores e historial', primary: 'Abrir', direct: true });
     // Windows settings pages
     for (const [re, u, label] of SETTINGS_PAGES) if (re.test(q)) url(u, `Configuración: ${label}`, 'Windows · abre la página de configuración');
     // web shortcuts
@@ -1396,10 +1428,10 @@
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
   // Suggestions for the empty state (matches the video's "Try" chips).
-  const TRY = ['12*8.5', '100 usd a eur', 'hora en tokio', 'clima', 'ponlo rosa', 'volumen 30', 'días hasta navidad', 'contraseña', 'propina 15% de 480', 'youtube lofi', 'tarea pagar la luz', 'ayuda'];
+  const TRY = ['12*8.5', '100 usd a eur', 'hora en tokio', 'clima', 'ponlo rosa', 'volumen 30', 'días hasta navidad', 'contraseña', 'propina 15% de 480', 'youtube lofi', 'ventana privada', 'tarea pagar la luz', 'ayuda'];
 
   return {
-    norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
+    ENGINES, engineOf, engineUrl, webAddress, norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
     pickPlayer, randomPic, DESK_THEMES, deskLayout, matchDeskTheme, cliRunText, fmtTokens, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };

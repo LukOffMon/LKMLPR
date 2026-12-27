@@ -62,6 +62,9 @@ function createOs(d) {
   const barOn = () => isWin && OS().topbar && S().hideTaskbar && S().position !== 'top';
   const barReserve = () => (barOn() ? BAR_H : 0);
   function barBounds() { const b = d.targetDisplay().bounds; return { x: b.x, y: b.y, width: b.width, height: barOpen ? Math.min(560, b.height) : BAR_H }; }
+  // Windows makes a transparent window at least 64 px tall, so the bar's lower half was invisible and still took
+  // the clicks meant for the app below. Cutting the window to its shape gives that strip back.
+  function placeBar() { const b = barBounds(); bar.setBounds(b); bar.setShape([{ x: 0, y: 0, width: b.width, height: b.height }]); }
   function applyBar() {
     if (!barOn()) { if (alive(bar)) bar.destroy(); bar = null; return; }
     if (!alive(bar)) {
@@ -71,7 +74,8 @@ function createOs(d) {
       w.once('ready-to-show', () => { if (!fullscreen) w.showInactive(); });
       w.webContents.on('did-finish-load', () => { w.webContents.send('x:glass', lastGlass); });
       w.loadFile(page('topbar.html'));
-    } else bar.setBounds(barBounds());
+    }
+    placeBar();
   }
   function setGlass(g) { lastGlass = g; if (alive(bar)) bar.webContents.send('x:glass', g); }
 
@@ -232,6 +236,14 @@ function createOs(d) {
     h('x:list', (p) => x.list(one(p)));
     h('x:stamp', async (p) => { try { return (await fs.promises.stat(one(p))).mtimeMs; } catch { return 0; } }); // changes when something is added, removed or renamed
     h('x:many', (l) => x.many(strs(l)));
+    const fixed = async () => (await platform.drives()).filter((v) => v.type === 'Fixed').map((v) => v.path);
+    h('x:bin', async () => x.bin(await fixed()));
+    h('x:restore', (l) => x.restore(strs(l)));
+    h('x:web', (url, o) => d.openWeb(url ? String(url) : '', o || {}));
+    h('x:webFile', async (p) => (await d.browser.openFile(one(p))) || shell.openPath(p).then((e) => { if (e) throw new Error('Windows no pudo abrirlo: ' + e); return true; }));
+    h('x:origin', (p) => x.origin(one(p)));
+    h('x:link', (dir, url, title) => x.link(one(dir), String(url), String(title || '')));
+    h('x:find', (q) => d.findFiles(String(q).slice(0, 120), 10));
     h('x:recent', () => x.many(x.state.recent));
     h('x:labeled', (c) => x.labeled(c));
     h('x:search', (p, q) => x.search(one(p), String(q).slice(0, 120)));
@@ -248,7 +260,8 @@ function createOs(d) {
     // a screenshot or a text you copied becomes a file here
     h('x:pasteNew', async (dir) => {
       const when = new Date().toLocaleString('sv-SE').replace(/:/g, '.'), i = clipboard.readImage(); if (!i.isEmpty()) return x.create(one(dir), `Imagen ${when}.png`, false, i.toPNG());
-      const t = clipboard.readText(); return t ? x.create(one(dir), `Texto ${when}.txt`, false, t) : null;
+      const t = clipboard.readText(); if (/^https?:\/\/\S+$/i.test(t.trim())) return x.link(one(dir), t.trim(), ''); // a copied address: a shortcut to it
+      return t ? x.create(one(dir), `Texto ${when}.txt`, false, t) : null;
     });
     h('x:clipText', () => clipboard.readText());
     h('x:rename', (p, n) => x.rename(one(p), String(n)));
@@ -264,7 +277,7 @@ function createOs(d) {
     h('x:view', (p, v, all) => x.setView(String(p), v || {}, !!all));
     h('x:prefs', (p) => x.setPrefs(p || {}));
     h('x:tabs', (t) => x.setTabs(strs(t)));
-    h('x:open', async (p) => { x.touchRecent(one(p)); const e = await shell.openPath(p); if (e) throw new Error('Windows no pudo abrirlo: ' + e); return true; });
+    h('x:open', async (p) => { x.touchRecent(one(p)); if (/\.url$/i.test(p)) { const u = await x.linkTarget(p); if (u) return d.openWeb(u); } const e = await shell.openPath(p); if (e) throw new Error('Windows no pudo abrirlo: ' + e); return true; });
     h('x:thumb', async (p, size, icon) => { const b = await platform.icon(one(p), Math.min(512, Math.max(32, size | 0)), icon ? 0x4 : 0); return b ? 'data:image/png;base64,' + b : null; });
     h('x:clip', () => platform.clipFiles());
     h('x:setClip', (l, cut) => platform.setClipFiles(strs(l), !!cut));
@@ -283,7 +296,7 @@ function createOs(d) {
     h('x:overview', () => overview());
     h('x:close', () => { closeStage(); return true; });
     h('x:minwin', (hwnd) => platform.winShow([hwnd], 6)); h('x:maxwin', async (hwnd) => { const w = (await platform.winList(ownWindows())).find((v) => v.hwnd === hwnd); return w ? platform.winShow([hwnd], w.max ? 9 : 3) : false; });
-    h('x:baropen', (on) => { barOpen = !!on; if (alive(bar)) { bar.setBounds(barBounds()); if (on) bar.focus(); } return true; });
+    h('x:baropen', (on) => { barOpen = !!on; if (alive(bar)) { placeBar(); if (on) bar.focus(); } return true; });
     h('x:panel', (name, opts) => { d.openPanel(String(name), opts); return true; });
     h('x:brightness', (v) => (v == null ? platform.brightness() : platform.setBrightness(Math.max(0, Math.min(100, Math.round(v))))));
     h('x:battery', () => { try { return { on: powerMonitor.isOnBatteryPower() }; } catch { return null; } });
