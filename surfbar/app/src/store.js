@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { PIC } = require('./gallery-store');
+const { sanitizeOs, OS_DEFAULTS } = require('./renderer/os.js');
 const { GADGETS, PROFILE_KEYS, PROFILE_MAX, profileName, norm } = require('./renderer/core.js');
 
 const DEFAULTS = Object.freeze({
@@ -29,7 +30,6 @@ const DEFAULTS = Object.freeze({
   showRunning: true,
   searchEngine: 'google',
   browser: 'firefox',
-  marea: false,
   recent: [],
   firstRun: true,
   winKey: true,
@@ -67,6 +67,7 @@ const DEFAULTS = Object.freeze({
   settingsMigrated: false,
   profiles: [],
   desktopCanvas: true,
+  os: OS_DEFAULTS,
 });
 
 const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
@@ -99,6 +100,7 @@ function sanitize(s) {
   for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast', 'trayMigrated', 'settingsMigrated']) o[k] = !!o[k];
   o.trayHost = o.trayHost !== false;
   o.desktopCanvas = o.desktopCanvas !== false;
+  o.os = sanitizeOs(o.os);
   o.winNumbers = o.winNumbers !== false;
   o.liquid = o.liquid !== false;
   o.countdown = o.countdown && typeof o.countdown.title === 'string' ? { title: o.countdown.title.slice(0, 40), date: /^\d{4}-\d{2}-\d{2}$/.test(o.countdown.date) ? o.countdown.date : '' } : { ...DEFAULTS.countdown };
@@ -106,7 +108,7 @@ function sanitize(s) {
   o.waterGoal = num(o.waterGoal, 1, 20, DEFAULTS.waterGoal);
   o.waterEvery = num(o.waterEvery, 15, 240, DEFAULTS.waterEvery);
   o.breakEvery = num(o.breakEvery, 15, 180, DEFAULTS.breakEvery);
-  o.widgets = Array.isArray(o.widgets) ? [...new Set(o.widgets.filter((w) => typeof w === 'string'))] : DEFAULTS.widgets.slice();
+  o.widgets = Array.isArray(o.widgets) ? [...new Set(o.widgets.filter((w) => typeof w === 'string' && w !== 'firefox'))] : DEFAULTS.widgets.slice();
   // 1.6: the real system tray replaces "peek at the Windows tray". Added once, next to the clock; removing it sticks.
   if (!o.trayMigrated) {
     o.trayMigrated = true;
@@ -123,7 +125,7 @@ function sanitize(s) {
   o.hotkey = typeof o.hotkey === 'string' && o.hotkey.length < 40 ? o.hotkey : DEFAULTS.hotkey;
   o.searchEngine = ['google', 'bing', 'duckduckgo'].includes(o.searchEngine) ? o.searchEngine : 'google';
   o.browser = o.browser === 'system' ? 'system' : 'firefox';
-  o.marea = !!o.marea;
+  delete o.marea; // the Firefox extension, removed in 2.3
   o.profiles = sanitizeProfiles(o.profiles);
   return o;
 }

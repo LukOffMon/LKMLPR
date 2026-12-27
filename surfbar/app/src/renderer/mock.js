@@ -23,12 +23,12 @@
     dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
     city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
     autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,
-    browser: 'firefox', marea: true, liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, desktopCanvas: true, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
+    os: window.SurfOS.sanitizeOs({}), browser: 'firefox', liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, desktopCanvas: true, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
   };
   try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
   if (params.has('reset')) store.settings = { ...defaults };
   const save = () => { try { localStorage.setItem('surfbar-demo', JSON.stringify(store.settings)); } catch { /* private mode */ } };
-  const clampS = (s) => ({ ...s, dockSize: Math.min(100, Math.max(40, s.dockSize)), radius: Math.min(100, Math.max(0, s.radius)), magnification: Math.min(3, Math.max(1, s.magnification)), opacity: Math.min(100, Math.max(30, s.opacity)) });
+  const clampS = (s) => ({ ...s, os: window.SurfOS.sanitizeOs(s.os), dockSize: Math.min(100, Math.max(40, s.dockSize)), radius: Math.min(100, Math.max(0, s.radius)), magnification: Math.min(3, Math.max(1, s.magnification)), opacity: Math.min(100, Math.max(30, s.opacity)) });
   const data = { events: [], notes: 'Ideas para el fin de semana\n- Surf en Puerto Escondido', todos: [{ id: 't1', text: 'Pagar la luz', done: false }, { id: 't2', text: 'Llamar al dentista', done: false }, { id: 't3', text: 'Enviar factura', done: true }], water: { date: '', count: 3 }, focus: { date: '', count: 0 } };
   const today = new Date();
   const d = (n) => { const x = new Date(today); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
@@ -188,15 +188,7 @@
     // 1.14 (demo data): a day of Claude Code use
     claude: { async usage() { return { available: true, today: 1843000, todayCacheRead: 21400000, todayReplies: 212, last5h: 612000, last5hReplies: 71, models: [{ name: 'Opus 5.5', tokens: 1510000 }, { name: 'Sonnet 5.5', tokens: 333000 }], days: [420000, 0, 797000, 1210000, 83000, 960000, 1843000], lastAt: Date.now() - 4 * 60000 }; } },
     onCliRun: on('cli:run'),
-    // 2.0 (demo data): Firefox through Marea
-    firefox: (() => {
-      const st = { installed: true, connected: true, signed: false, focusUntil: 0, spaces: [{ id: 'main', name: 'Principal', color: '#3d8bff' }, { id: 's1', name: 'Trabajo', color: '#22c55e' }], tabs: [
-        { id: 1, title: 'SurfBar', url: 'https://lukoffmon.github.io/LKMLPR/surfbar/', active: true, space: 'main' }, { id: 2, title: 'Música para concentrarse', url: 'https://www.youtube.com/watch?v=demo', audible: true, space: 'main' },
-        { id: 3, title: 'Documentación de extensiones', url: 'https://developer.mozilla.org/es/docs/Mozilla/Add-ons/WebExtensions', space: 's1' }, { id: 4, title: 'Clima en Ciudad de México', url: 'https://example.com/clima', discarded: true, space: 'main' }] };
-      return { async state() { return JSON.parse(JSON.stringify(st)); }, async setup() { return st; }, async install() { return { signed: false }; },
-        async cmd(c, a) { if (c === 'close') st.tabs = st.tabs.filter((t) => t.id !== a.id); if (c === 'mute') { const t = st.tabs.find((x) => x.id === a.id); if (t) t.muted = !t.muted; } emit('firefox', JSON.parse(JSON.stringify(st))); return c === 'dedupe' ? 'No hay pestañas repetidas' : true; } };
-    })(),
-    onFirefox: on('firefox'),
+    async browserFound() { return true; },
     __emit: emit, // demo only: lets the UI walkthrough fire main-process events (cli:run…)
     // 1.6 (demo data)
     tray: { async list() { return []; }, async click() { return true; } }, onTray() {},
@@ -227,6 +219,7 @@
       async printers() { return [{ name: 'Impresora PDF', isDefault: true, offline: false, network: false }]; }, async setPrinter() { return true; }, async printerQueue() { return true; },
     },
     network: { async info() { return { name: 'Wi-Fi de casa', wifi: true, bars: 4, level: 'InternetAccess', metered: false, ifaces: [{ name: 'Wi-Fi', ip: '192.168.1.20', mac: '00:00:00:00:00:00' }] }; }, async wifi() { return { ok: true, list: [{ ssid: 'Wi-Fi de casa', bars: 4, secure: true, connected: true, ghz: 5 }, { ssid: 'Vecino', bars: 2, secure: true, connected: false, ghz: 2.4 }] }; }, async connect() { return { ok: true, status: 'Success' }; }, async disconnect() { return true; } },
+    os: async (op, x) => { if (op === 'state') return { scenes: [{ name: 'Trabajo', n: 3 }], canUndoLook: !!store.settings.os.look, displays: 2 }; if (op === 'exTweaks') return { ext: false, hidden: false, thispc: true, compact: false, checks: false, fullpath: false, recent: true, frequent: true, classicmenu: false }; if (op === 'look') { emit('settings', await window.surf.setSettings(SurfOS.lookPatch(x, store.settings))); } return true; },
     desk: { async plan() { return { moves: Array(14).fill(0), groups: { 'Imágenes': 6, Documentos: 3, PDF: 2, Instaladores: 2, Otros: 1 } }; }, async organize() { return 14; }, async undo() { return 14; }, async canUndo() { return 0; }, _v: { size: 'm', autoArrange: false, grid: true }, async view() { return { ...this._v, saved: !!this._saved }; }, async setView(v) { this._saved = this._saved || { ...this._v }; Object.assign(this._v, v); return { ...this._v }; }, async resetView() { if (!this._saved) return false; this._v = this._saved; this._saved = null; return true; } },
     gallery: { _m: [], async mine() { return this._m; }, async add(b) { const id = 'mine:' + String(this._m.length + 1).padStart(16, '0'); this._m.unshift({ id, thumb: URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })) }); return id; }, async art() { return true; }, async remove(id) { this._m = this._m.filter((x) => x.id !== id); return true; } },
     onGlass(cb) { setTimeout(() => cb({ url: null, screenW: innerWidth, screenH: innerHeight, offsetX: 0, offsetY: 0 }), 300); },

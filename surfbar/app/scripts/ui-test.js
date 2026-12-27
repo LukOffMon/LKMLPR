@@ -109,6 +109,11 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
     await shot(file);
     await p.evaluate(() => SurfUI.closePanel()); await p.waitForTimeout(250);
   }
+  // 3.0: choosing a system from Ajustes, and the windows panel
+  await p.evaluate(() => SurfUI.openPanel('settings', null, { force: true, tab: 'os' })); await p.waitForTimeout(900); await shot('46-sistema');
+  await p.click('.osl[data-l=violeta]'); await p.waitForTimeout(400);
+  if ((await p.evaluate(() => SurfUI.settings.accent)) !== '#a78bfa') errs.push('look not applied');
+  await p.evaluate(() => SurfUI.openPanel('tiles', null, { force: true })); await p.waitForTimeout(600); await shot('47-ventanas'); await p.evaluate(() => SurfUI.closePanel());
   for (const q of ['ordenar escritorio', 'limpiar', 'fondo aurora', 'alto rendimiento']) {
     await p.evaluate((x) => SurfUI.openPanel('search', null, { force: true, query: x }), q); await p.waitForTimeout(400);
     const first = await p.evaluate(() => (document.querySelector('.results .res') || {}).innerText || '');

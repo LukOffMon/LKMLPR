@@ -481,7 +481,6 @@
     cleaner: { label: 'Limpieza', desc: 'Cuánto espacio puedes recuperar', words: ['cleaner', 'widget limpieza', 'espacio recuperable'] },
     usb: { label: 'USB', desc: 'Expulsa memorias USB con un clic', words: ['usb', 'memoria usb', 'expulsar', 'pendrive', 'eject'] },
     claude: { label: 'Claude Code', desc: 'Tokens de hoy y de las últimas 5 horas, leídos de tu PC', words: ['claude', 'claude code', 'uso de claude', 'tokens', 'ia', 'ai usage'] },
-    firefox: { label: 'Firefox', desc: 'Tus pestañas abiertas, a un clic (con Marea)', words: ['firefox', 'pestanas', 'tabs', 'navegador', 'marea'] },
     topmem: { label: 'Más memoria', desc: 'La app que más memoria usa ahora', words: ['memoria', 'ram', 'top ram', 'mas memoria', 'proceso', 'que consume'] },
     spacer: { label: 'Espacio', desc: 'Separa grupos de widgets', words: ['spacer', 'espacio', 'hueco'] },
     separator: { label: 'Separador', desc: 'Una línea fina entre widgets', words: ['separator', 'separador', 'linea'] },
@@ -1080,16 +1079,7 @@
     const ans = (text, sub, icon, copy) => { if (!out.answer) out.answer = { type: 'util', text: String(text), sub, icon: icon || 'spark', copy: copy == null ? String(text) : String(copy) }; };
     const url = (u, title, sub) => push({ key: 'url:' + u, type: 'url', url: u, icon: u.startsWith('ms-settings') ? 'gear' : 'globe', title, sub, primary: 'Abrir', done: title });
     let m;
-    // 2.0: Firefox tabs through Marea
-    const fx = (key, cmd, args, title, sub, icon) => push({ key: 'fx:' + key, type: 'firefox', cmd, args, icon: icon || 'globe', title, sub: sub || 'Firefox · con Marea', primary: 'Hacer', direct: true });
-    if (/^(firefox|pestanas|mis pestanas|pestanas abiertas|tabs|open tabs|marea)$/.test(q)) push({ key: 'panel:firefox', type: 'panel', panel: 'firefox', icon: 'globe', title: 'Tus pestañas de Firefox', sub: 'Búscalas, ciérralas o duérmelas desde aquí', primary: 'Abrir', direct: true });
-    if (/^(cierra|cerrar|quita|quitar) (las )?pestanas (repetidas|duplicadas)$/.test(q)) fx('dedupe', 'dedupe', {}, 'Cerrar pestañas repetidas');
-    if (/^(duerme|dormir|suspender|suspende) (las )?pestanas$/.test(q)) fx('sleep', 'sleepNow', {}, 'Dormir las pestañas que no usas', 'Firefox · libera memoria, no las cierra');
-    if (/^(silencia|silenciar|callar|calla|mutear) (las )?(pestanas|firefox)$/.test(q)) fx('mute', 'muteAll', {}, 'Silenciar las pestañas');
-    if (/^(reabrir|reabre|recuperar|recupera) (la )?(ultima )?pestana$/.test(q)) fx('undo', 'undo', {}, 'Reabrir la última pestaña');
-    if ((m = q.match(/^(?:enfoque web|bloquea distracciones|bloquear distracciones|sin distracciones)(?: (\d{1,3}))?(?: min(?:utos)?)?$/))) { const n = Math.min(240, Math.max(1, +(m[1] || 25))); fx('focus', 'focus', { minutes: n }, `Pausar sitios que distraen por ${n} min`, 'Firefox · tu lista está en los ajustes de Marea', 'target'); }
-    if (/^(terminar|termina|quitar|quita) (el )?enfoque web$/.test(q)) fx('unfocus', 'focus', { minutes: 0 }, 'Terminar el enfoque web');
-    if (/^(navegador|navegador predeterminado|usar firefox|firefox predeterminado|default browser)$/.test(q)) push({ key: 'settings:browser', type: 'openSettings', section: 'browser', icon: 'globe', title: 'Navegador de SurfBar', sub: 'Firefox o el de Windows, y la extensión Marea', primary: 'Abrir', direct: true });
+    if (/^(navegador|navegador predeterminado|usar firefox|firefox predeterminado|default browser)$/.test(q)) push({ key: 'settings:browser', type: 'openSettings', section: 'browser', icon: 'globe', title: 'Navegador de SurfBar', sub: 'Firefox o el de Windows', primary: 'Abrir', direct: true });
     // Windows settings pages
     for (const [re, u, label] of SETTINGS_PAGES) if (re.test(q)) url(u, `Configuración: ${label}`, 'Windows · abre la página de configuración');
     // web shortcuts
@@ -1244,6 +1234,8 @@
     moreCommands(raw, q, push, ans, now);
     profileCommands(raw, q, push, (ctx && ctx.settings) || {});
     deskCommands(raw, q, push);
+    const osx = typeof SurfOS !== 'undefined' ? SurfOS : typeof require === 'function' ? require('./os.js') : null; // 3.0: Archivos, ventanas y sistemas
+    if (osx) osx.commands(raw, q, push, ctx || {});
   }
 
   // ---------- 1.5: desktop gadgets + more answers ----------

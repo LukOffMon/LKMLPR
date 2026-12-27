@@ -958,47 +958,6 @@
     const stop = ticker(() => { loadClaude().then(w.update); }, 90000);
     return { ...w, destroy: () => { stop(); w.destroy(); } };
   };
-  // 2.0 · Firefox: open tabs, live from Marea
-  let FX = { installed: false, connected: false, signed: false, tabs: [], spaces: [], focusUntil: 0 };
-  const hostName = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-  const fxCmd = async (cmd, args) => { try { const r = await api.firefox.cmd(cmd, args || {}); if (typeof r === 'string') toast(r, { icon: 'globe' }); return true; } catch (err) { toast(String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { error: true }); return false; } };
-  const W_firefox = () => infoW('globe', () => {
-    if (!FX.connected) return ['Firefox', FX.installed ? 'Conectar Marea' : 'Sin instalar', null, 'Tus pestañas de Firefox en la barra'];
-    const n = FX.tabs.length, loud = FX.tabs.find((t) => t.audible && !t.muted);
-    return [`${n} pestaña${n === 1 ? '' : 's'}`, loud ? `Suena ${hostName(loud.url)}` : 'Firefox', loud ? 'vol' : 'globe', 'Buscar, cerrar o dormir pestañas'];
-  }, 0, (e) => openPanel('firefox', e))();
-  function FirefoxPanel() {
-    const e = el('section', 'data fxp', '');
-    let q = '', space = '';
-    const list = () => {
-      const box = $('.fxl', e); if (!box) return;
-      const nq = C.norm(q);
-      const show = FX.tabs.filter((t) => (!space || t.space === space) && (!nq || nq.split(/\s+/).every((w) => C.norm(t.title + ' ' + t.url).includes(w))));
-      box.innerHTML = show.length ? '' : `<div class="empty">${nq ? 'Ninguna pestaña coincide' : 'No hay pestañas aquí'}</div>`;
-      show.forEach((t) => {
-        const r = el('div', `trow${t.discarded ? ' fxz' : ''}${t.active ? ' on' : ''}`, `<div class="tic">${I(t.audible ? (t.muted ? 'mute' : 'vol') : 'globe')}</div><button class="tx fxo"><div class="t">${esc(t.title)}</div><div class="s">${esc(hostName(t.url))}${t.discarded ? ' · dormida' : ''}</div></button>${t.audible || t.muted ? `<button class="btn sm fxm">${t.muted ? 'Activar sonido' : 'Silenciar'}</button>` : ''}<button class="iconbtn fxx" title="Cerrar pestaña" aria-label="Cerrar ${esc(t.title)}">${I('x')}</button>`);
-        $('.fxo', r).onclick = () => { closePanel(); fxCmd('activate', { id: t.id }); };
-        const m = $('.fxm', r); if (m) m.onclick = () => fxCmd('mute', { id: t.id });
-        $('.fxx', r).onclick = () => fxCmd('close', { id: t.id });
-        box.append(r);
-      });
-    };
-    function draw() {
-      const on = FX.connected;
-      e.innerHTML = head('Firefox', on ? `${FX.tabs.length} pestañas abiertas` : 'Tus pestañas, en la barra') + `<div class="pbody">${on
-        ? `<input class="field fxq" placeholder="Buscar en tus pestañas" value="${esc(q)}" spellcheck="false">${FX.spaces.length > 1 ? `<div class="chips fxs"><button class="chip-btn${space ? '' : ' sel'}" data-s="">Todo</button>${FX.spaces.map((s) => `<button class="chip-btn${space === s.id ? ' sel' : ''}" data-s="${esc(s.id)}">${esc(s.name)}</button>`).join('')}</div>` : ''}<div class="fxl"></div><div class="fxa"><button class="btn sm" data-c="dedupe">Cerrar repetidas</button><button class="btn sm" data-c="sleepNow">Dormir</button><button class="btn sm" data-c="undo">Reabrir</button><button class="btn sm" data-c="focus">${FX.focusUntil > Date.now() ? 'Terminar enfoque' : 'Enfoque 25 min'}</button></div>`
-        : `<div class="empty">${FX.installed ? 'Conecta Marea, la extensión de SurfBar para Firefox, y verás aquí tus pestañas.' : 'No encontré Firefox en esta PC.'}<br><button class="btn fxgo" style="margin-top:12px">${FX.installed ? 'Conectar Marea' : 'Ajustes del navegador'}</button></div>`}</div>`;
-      wireClose(e);
-      const go = $('.fxgo', e); if (go) go.onclick = () => openPanel('settings', null, { tab: 'browser', force: true });
-      const inp = $('.fxq', e); if (inp) { inp.oninput = () => { q = inp.value; list(); }; inp.onkeydown = (ev) => { if (ev.key === 'Enter') { const b = $('.fxo', e); if (b) b.click(); } }; }
-      $$('.fxs button', e).forEach((b) => { b.onclick = () => { space = b.dataset.s; draw(); }; });
-      $$('.fxa button', e).forEach((b) => { b.onclick = () => fxCmd(b.dataset.c, b.dataset.c === 'focus' ? { minutes: FX.focusUntil > Date.now() ? 0 : 25 } : {}); });
-      list();
-    }
-    draw();
-    let was = FX.connected, foc = FX.focusUntil, sp = FX.spaces.length;
-    return { el: e, focus: () => { const i = $('.fxq', e); if (i) i.focus(); }, refresh: () => { if (was !== FX.connected || foc !== FX.focusUntil || sp !== FX.spaces.length) { was = FX.connected; foc = FX.focusUntil; sp = FX.spaces.length; draw(); } else { const s = $('.phead .sub', e); if (s && was) s.textContent = `${FX.tabs.length} pestañas abiertas`; list(); } } };
-  }
   // 1.14 · the app using the most memory right now (idea from Lucent's "Top RAM")
   let TOPMEM = null;
   const memTxt = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
@@ -1152,8 +1111,9 @@
     const groups = [
       ['Ajustes del dock', ['ponlo rosa', 'radio de esquinas 100', 'dock size 70', 'lupa 2.5x', 'opacidad 60', 'tema claro', 'dock arriba', 'reset']],
       ['Perfiles (1.13)', ['guarda perfil trabajo', 'perfil trabajo', 'perfiles', 'borra perfil trabajo']],
+      ['Sistema nuevo (3.0)', ['sistemas', 'sistema violeta', 'sistema lino', 'mi aspecto', 'barra superior', 'archivos', 'lanzador', 'vista general', 'pantalla de descanso']],
+      ['Ventanas (3.0)', ['ventanas', 'mitad izquierda', 'dos tercios', 'columna de lectura', 'acomodar ventanas', 'deshacer ventanas', 'solo esta ventana', 'siempre encima', 'transparencia ventana 80', 'guarda ventanas como trabajo', 'escena trabajo']],
       ['Escritorio y Claude (1.14)', ['escritorio enfoque', 'tema de escritorio panel', 'temas de escritorio', 'uso de claude']],
-      ['Firefox (2.0)', ['pestañas', 'cierra pestañas repetidas', 'dormir pestañas', 'silencia pestañas', 'enfoque web 25', 'reabrir pestaña', 'navegador']],
       ['Sistema', ['brillo 60', 'volumen 30', 'wifi off', 'apaga el bluetooth', 'mute', 'modo oscuro', 'bloquear', 'captura', 'apagar', 'reiniciar', 'suspender', 'bandeja', 'importar barra']],
       ['Configuración de Windows', ['pantalla', 'sonido', 'windows update', 'fondo de pantalla', 'impresoras', 'almacenamiento', 'apps de inicio', 'privacidad']],
       ['Respuestas', ['12*8.5', '15% de 200', '30% de descuento en 500', '100 usd a mxn', '10 km a millas', 'hora en tokio', 'días hasta navidad', 'hoy + 30 dias', 'edad 15/06/1990', 'propina 15% de 480', 'dividir 900 entre 4', 'de 80 a 100', '#ff0080 a rgb']],
@@ -1177,6 +1137,8 @@
     const hk = (P.hotkey || S.hotkey || 'Alt+Space').replace('Control', 'Ctrl');
     const keys = [
       ['En cualquier lugar', [[hk, 'Abrir la búsqueda'], ['Ctrl+Alt+1…9', 'Abrir la app anclada 1…9'], ['Ctrl+Alt+G', 'Mostrar u ocultar los gadgets'], ['Ctrl+Alt+H', 'Mostrar u ocultar el dock'], ['Ctrl+Alt+M', 'Silenciar el micrófono'], ['Ctrl+Alt+Shift+R', 'Devolver la barra de Windows'], ['Windows', 'Inicio de SurfBar (si reemplaza la barra)']]],
+      ['Ventanas y vistas', [['Ctrl+Alt+F', 'Archivos'], ['Ctrl+Alt+A', 'Lanzador'], ['Ctrl+Alt+O', 'Vista general'], ['Ctrl+Alt+← →', 'Mitad, tercio y dos tercios'], ['Ctrl+Alt+↑ ↓', 'Llenar o centrar'], ['Ctrl+Alt+Retroceso', 'Deshacer el acomodo'], ['Ctrl+Alt+T', 'Fijar encima']]],
+      ['En Archivos', [['Espacio', 'Vista rápida'], ['Ctrl+1…4', 'Cuadrícula, lista, columnas, galería'], ['F2', 'Renombrar uno o varios'], ['F6', 'Dos paneles'], ['Ctrl+T / Ctrl+W', 'Abrir o cerrar pestaña'], ['Ctrl+L', 'Escribir una ruta'], ['Ctrl+Z', 'Deshacer']]],
       ['En la búsqueda', [['↑ ↓', 'Moverte por los resultados'], ['Enter', 'Ejecutar el resultado'], ['Ctrl+1…9', 'Ejecutar el resultado 1…9'], ['↑ con la caja vacía', 'Repetir lo último'], ['Esc', 'Cerrar']]],
       ['En el Inicio', [['Flechas', 'Moverte por las apps'], ['Enter', 'Abrir'], ['Escribir', 'Buscar directo']]],
       ['En los gadgets', [['Arrastrar', 'Moverlo (se alinea solo)'], ['Clic derecho', 'Tamaño, siempre visible, colores, quitar'], ['Doble clic', 'Abrir el panel completo (sistema, tiempo en pantalla)'], ['Teclas', 'La calculadora acepta el teclado y Ctrl+C']]],
@@ -1681,6 +1643,22 @@
   }
 
   // ---------- what's new after an update
+  // 3.0: windows, one by one or all at once, and the scenes you saved
+  function TilesPanel() {
+    const e = el('section', 'settings', head('Acomodar ventanas', 'La última ventana que usaste, o todas a la vez') + '<div class="pbody" style="padding:4px 16px 16px"></div>'), body = $('.pbody', e); wireClose(e);
+    const op = (n, x, keep) => { if (!keep) closePanel(); return api.os(n, x).catch((er) => toast(osErr(er), { error: true })); }, mini = (f) => `<span class="tmini">${f.map((r) => `<i style="left:${r[0] * 100}%;top:${r[1] * 100}%;width:${r[2] * 100}%;height:${r[3] * 100}%"></i>`).join('')}</span>`;
+    const ALL = { grid: [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]], main: [[0, 0, .6, 1], [.6, 0, .4, .5], [.6, .5, .4, .5]], cols: [[0, 0, .333, 1], [.333, 0, .333, 1], [.666, 0, .334, 1]] };
+    async function draw() {
+      const st = await api.os('state').catch(() => ({ scenes: [], displays: 1 }));
+      body.innerHTML = `<div class="sect">Esta ventana</div><div class="tgrid">${Object.entries(SurfOS.TILES).map(([id, [l, f]]) => `<button data-t="${id}" title="${l}" aria-label="${l}">${mini([f])}</button>`).join('')}</div><div class="chips" style="margin-top:10px"><button class="chip-btn" data-op="pin">Fijar o soltar encima</button><button class="chip-btn" data-op="only">Dejar solo esta</button>${st.displays > 1 ? '<button class="chip-btn" data-op="monitor">A la otra pantalla</button>' : ''}<button class="chip-btn" data-op="untile">Deshacer</button></div>
+        <div class="sect">Todas las de esta pantalla</div><div class="tgrid big">${Object.entries(SurfOS.ARRANGE).map(([k, l]) => `<button data-a="${k}">${mini(ALL[k])}<b>${l}</b></button>`).join('')}</div>
+        <div class="sect">Escenas · qué app va en cada lugar</div><div class="srow"><div class="tx"><input class="field scn" maxlength="30" placeholder="Trabajo, Clases, Edición…" aria-label="Nombre de la escena"></div><button class="btn sm scs">${I('import')}Guardar</button></div>${st.scenes.map((s, i) => `<div class="srow"><div class="tx"><div class="t">${esc(s.name)}</div><div class="s">${s.n} ${s.n === 1 ? 'ventana' : 'ventanas'}</div></div><button class="btn sm" data-s="${i}">Restaurar</button><button class="iconbtn" data-d="${i}" title="Borrar" aria-label="Borrar ${esc(s.name)}">${I('trash')}</button></div>`).join('')}`;
+      $$('[data-t]', body).forEach((b) => { b.onclick = () => op('tile', b.dataset.t); }); $$('[data-op]', body).forEach((b) => { b.onclick = () => op(b.dataset.op); }); $$('[data-a]', body).forEach((b) => { b.onclick = () => op('arrange', b.dataset.a); });
+      const n = $('.scn', body), save = async () => { if (!n.value.trim()) { n.focus(); return; } await op('sceneSave', n.value.trim(), true); draw(); }; $('.scs', body).onclick = save; n.onkeydown = (ev) => { if (ev.key === 'Enter') save(); };
+      $$('[data-s]', body).forEach((b) => { b.onclick = () => op('sceneApply', st.scenes[+b.dataset.s].name); }); $$('[data-d]', body).forEach((b) => { b.onclick = async () => { await op('sceneDelete', st.scenes[+b.dataset.d].name, true); draw(); }; });
+    }
+    draw(); return { el: e };
+  }
   function WhatsNewPanel() {
     const e = el('section', 'data', head(`Novedades de SurfBar ${P.version || ''}`, 'Lo que cambió en esta versión') + '<div class="pbody"><div class="empty">Cargando…</div></div>');
     wireClose(e);
@@ -1688,7 +1666,8 @@
       const sub = $('.phead .sub', e); if (sub && c.since) sub.textContent = `Todo lo nuevo desde la ${c.since}, la versión que tenías`;
       const lines = String(c.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
       const html = lines.map((l) => l.startsWith('### ') ? `<div class="sect">${esc(l.slice(4))}</div>` : /^[-*]\s/.test(l) ? `<div class="trow" style="align-items:flex-start"><span style="color:var(--accent)">${I('check')}</span><div class="tx"><div class="s" style="color:var(--text);font-size:12.5px">${esc(l.slice(2)).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</div></div></div>` : `<p class="muted" style="margin:6px 8px">${esc(l)}</p>`).join('');
-      $('.pbody', e).innerHTML = html || '<div class="empty">Esta versión trae mejoras y correcciones.</div>';
+      $('.pbody', e).innerHTML = (/^3\./.test(P.version || '') ? `<div class="srow"><div class="tx"><div class="t">Cambia todo Windows de una vez</div><div class="s">10 sistemas: fondo, colores, barra superior y ventanas. Puedes volver al tuyo</div></div><button class="btn sm pri nwos">${I('brush')}Elegir</button></div>` : '') + (html || '<div class="empty">Esta versión trae mejoras y correcciones.</div>');
+      const nw = $('.nwos', e); if (nw) nw.onclick = () => openPanel('settings', null, { force: true, tab: 'os' });
     }).catch(() => {});
     return { el: e };
   }
@@ -1886,9 +1865,9 @@
   }
   const relTime = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'Ahora' : m < 60 ? `Hace ${m} min` : m < 1440 ? `Hace ${Math.round(m / 60)} h` : `Hace ${Math.round(m / 1440)} días`; };
 
-  const WIDGET_IMPL = { firefox: W_firefox, search: W_search, toggles: W_toggles, volume: W_volume, start: W_start, apps: W_apps, clock: W_clock, system: W_system, screentime: W_screentime, weather: W_weather, media: W_media, pomodoro: W_pomodoro, network: W_network, battery: W_battery, date: W_date, worldclock: W_worldclock, disk: W_disk, notes: W_notes, calendar: W_calendar,
+  const WIDGET_IMPL = { search: W_search, toggles: W_toggles, volume: W_volume, start: W_start, apps: W_apps, clock: W_clock, system: W_system, screentime: W_screentime, weather: W_weather, media: W_media, pomodoro: W_pomodoro, network: W_network, battery: W_battery, date: W_date, worldclock: W_worldclock, disk: W_disk, notes: W_notes, calendar: W_calendar,
     stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, settings: W_settings, map: W_map, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, claude: W_claude, topmem: W_topmem, tray: W_tray, devices: W_devices, notifications: W_notifications, taskview: W_taskview, spacer: W_spacer, separator: W_separator };
-  const WIDGET_ICON = { firefox: 'globe', claude: 'spark', topmem: 'chip', search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
+  const WIDGET_ICON = { claude: 'spark', topmem: 'chip', search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
     stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', settings: 'gear', map: 'map', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
 
   const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons', zone: 'folder' };
@@ -1979,9 +1958,11 @@
   const netCache = new Map();
   function engineUrl(q) { const e = encodeURIComponent(q); return S.searchEngine === 'bing' ? `https://www.bing.com/search?q=${e}` : S.searchEngine === 'duckduckgo' ? `https://duckduckgo.com/?q=${e}` : `https://www.google.com/search?q=${e}`; }
 
+  const osErr = (err) => String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   async function runAction(a, q) {
     switch (a.type) {
       case 'setting': await setSettings({ [a.setting]: a.value }); break;
+      case 'os': closePanel(); try { const r = await api.os(a.op, a.arg); if (r === false) return false; } catch (err) { toast(osErr(err), { error: true }); return true; } if (a.done) toast(a.done); if (q) recentAdd(q); return true;
       case 'deskTheme': if (!(await applyDeskTheme(a.theme))) return false; if (q) recentAdd(q); return true;
       case 'profileSave': await setSettings({ profiles: C.saveProfile(S.profiles, a.name, S) }); break;
       case 'profileApply': { const p = C.findProfile(S.profiles, a.name); if (!p) return false; await setSettings({ ...p.s }); break; }
@@ -2007,7 +1988,6 @@
       case 'panel': openPanel(a.panel, segs[a.panel] && segs[a.panel].el, { force: true, ...(a.opts || {}) }); return 'panel';
       case 'timer': startTimer(a.seconds, a.label || (a.pomodoro ? 'Pomodoro' : 'Temporizador')); break;
       case 'url': closePanel(); await api.openUrl(a.url); break;
-      case 'firefox': closePanel(); return fxCmd(a.cmd, a.args);
       case 'power': closePanel(); holdBlur++; try { await api.sys.power(a.cmd); } finally { setTimeout(() => holdBlur--, 300); } return true;
       case 'peek': closePanel(); await api.sys.peekTaskbar(); break;
       case 'importpins': { const n = await api.apps.importTaskbar(); toast(n ? `${n} apps importadas de la barra de Windows` : 'No hay apps nuevas que importar', { icon: 'pin' }); break; }
@@ -2168,17 +2148,6 @@
       const sections = [];
       if (it.answer) sections.push(['', [answerRow(it.answer)]]);
       if (apps.length && apps[0].score >= 0.9 && !it.actions.length) sections.push(['Apps', apps]);
-      if (FX.connected && q.length > 1) {
-        const words = C.norm(q).split(/\s+/);
-        const hits = FX.tabs.filter((t) => words.every((w) => C.norm(t.title + ' ' + hostName(t.url)).includes(w))).slice(0, 4);
-        if (hits.length) sections.push(['Pestañas de Firefox', hits.map((t) => ({
-          key: 'tab:' + t.id, kind: 'tab', primary: 'Ir a la pestaña',
-          html: () => `<div class="ico">${I('globe')}</div><div class="tx"><div class="t">${esc(t.title)}</div><div class="s">${esc(hostName(t.url))}</div></div>`,
-          run: () => { closePanel(); fxCmd('activate', { id: t.id }); return true; },
-          hints: [['↵', 'Ir a la pestaña'], ['Tab', 'Más']],
-          more: [['Ir a la pestaña', 'external', () => { closePanel(); fxCmd('activate', { id: t.id }); }], ['Cerrar pestaña', 'x', () => { fxCmd('close', { id: t.id }); closePanel(); }], ['Copiar enlace', 'copy', () => { api.copy(t.url); toast('Enlace copiado', { icon: 'copy' }); }]],
-        }))]);
-      }
       if (it.actions.length) sections.push(['Acciones', it.actions.slice(0, 6).map(actionRow)]);
       if (it.widget) sections.push(['Widgets', widgetCards(it.widget)]);
       if (apps.length && !(apps[0].score >= 0.9 && !it.actions.length)) sections.push(['Apps', apps]);
@@ -2635,11 +2604,11 @@
   // ---------- settings
   const ACCENTS = ['#3d8bff', '#ff3d7f', '#ff3b3b', '#ff8a1f', '#ffcc1f', '#22c55e', '#14b8a6', '#22d3ee', '#8b5cf6', '#e8edf5'];
   function SettingsPanel(opts) {
-    let tab = opts.tab || 'home', mineAsked = false;
+    let exTw = null, osState = null; let tab = opts.tab || 'home', mineAsked = false, fxFound = null; // fxFound: is Firefox installed? asked when the tab opens
     const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabpane"></div></div>`);
     wireClose(e);
     const previews = [];
-    const tabs = [['home', 'Inicio', 'star'], ['look', 'Fondo y color', 'image'], ['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['browser', 'Navegador', 'globe'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
+    const tabs = [['home', 'Inicio', 'star'], ['look', 'Fondo y color', 'image'], ['os', 'Sistema nuevo', 'brush'], ['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['browser', 'Navegador', 'globe'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
     const nav = $('.tabs', e);
     let pane = $('.tabpane', e);
     tabs.forEach(([k, l, ic]) => { const b = el('button', k === tab ? 'sel' : '', `${I(ic)}${l}`); b.dataset.k = k; b.onclick = () => { tab = k; $$('button', nav).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; nav.append(b); });
@@ -2754,6 +2723,49 @@
         $('.lgad', pane).onclick = async () => { await api.gadgets.add('visualizer'); toast('Gadget «Visualizador» en tu escritorio', { icon: 'wave' }); };
         $('.ldesk', pane).onclick = () => openPanel('desktop', null, { force: true });
         $('.lmap', pane).onclick = () => openPanel('map', null, { force: true });
+      } else if (tab === 'os') {
+        const o = S.os, act = SurfOS.CORNER_ACTIONS, osw = (k) => `<button class="sw2 osw${o[k] ? ' on' : ''}" data-o="${k}" aria-label="${k}"></button>`;
+        const osg = (k, l) => `<div class="segctl osg" data-o="${k}">${l.map(([v, t]) => `<button data-v="${v}" class="${String(o[k]) === String(v) ? 'sel' : ''}">${t}</button>`).join('')}</div>`;
+        const oss = (k, min, max, step, u) => `<div class="slider"><input type="range" data-o="${k}" data-u="${u}" min="${min}" max="${max}" step="${step}" value="${o[k]}" style="--p:${((o[k] - min) / (max - min)) * 100}%"><span class="v">${o[k]}${u}</span></div>`;
+        const corner = (k, t) => `<label class="oscorner">${t}<select class="field" data-c="${k}">${Object.entries(act).map(([v, l]) => `<option value="${v}"${o.corner[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+        const ext = [['ext', 'Mostrar las extensiones', 'portada.png en vez de portada'], ['hidden', 'Mostrar archivos ocultos', ''], ['thispc', 'Abrir en «Este equipo»', 'En vez de Inicio'], ['compact', 'Vista compacta', 'Menos espacio entre renglones'], ['checks', 'Casillas para elegir', ''], ['fullpath', 'Ruta completa en el título', ''], ['recent', 'Archivos recientes en Inicio', ''], ['frequent', 'Carpetas frecuentes en Inicio', ''], ['classicmenu', 'Menú de clic derecho completo', 'Sin «Mostrar más opciones». Se aplica al reiniciar el Explorador']];
+        pane.innerHTML = `<div class="sect">Elige un sistema · cambia fondo, colores, barra y ventanas de una vez</div><div class="oslooks">${Object.entries(SurfOS.LOOKS).map(([id, l]) => `<button class="osl${o.look === id ? ' sel' : ''}" data-l="${id}"><canvas data-pic="${l.pic.slice(4)}"></canvas><i style="background:${l.s.accent}"></i><b>${esc(l.name)}</b><span>${esc(l.desc)}</span></button>`).join('')}</div>
+          ${osState && osState.canUndoLook ? row('Volver a mi aspecto', 'Como estaba antes de elegir un sistema', `<button class="btn sm osundo">${I('undo')}Volver</button>`) : ''}
+          <div class="sect">Barra superior</div>
+          ${row('Barra superior', S.hideTaskbar ? 'App activa, hora, música y volumen, arriba de la pantalla' : 'También oculta la barra de Windows', osw('topbar'))}
+          ${row('Material', '', osg('bar', [['glass', 'Cristal'], ['solid', 'Sólida'], ['clear', 'Transparente']]))}
+          ${row('Título de la ventana', '', osw('barTitle'))}${row('Lo que suena', '', osw('barMusic'))}${row('CPU y memoria', '', osw('barStats'))}${row('Botones de la ventana', 'Minimizar, maximizar y cerrar, siempre en el mismo sitio', osw('barButtons'))}
+          <div class="sect">Ventanas de todas las apps</div>
+          ${row('Borde con tu color', 'En la ventana activa. Al cerrar SurfBar todo vuelve a la normalidad', osw('borders'))}${row('Borde discreto en las demás', '', osw('borderQuiet'))}${row('Barra de título con tu color', 'En las apps que usan la de Windows', osw('titlebars'))}
+          ${row('Esquinas', '', osg('corners', [['default', 'De Windows'], ['round', 'Redondas'], ['small', 'Suaves'], ['square', 'Rectas']]))}
+          ${row('Espacio entre ventanas', 'Al acomodarlas', oss('gap', 0, 40, 2, ' px'))}
+          ${row('Atajos para acomodar', 'Ctrl+Alt con las flechas, Retroceso para deshacer, T para fijar encima', osw('tileKeys'))}
+          ${row('Acomodar ventanas', 'Mitades, tercios, cuadrícula y escenas', `<button class="btn sm ostiles">${I('widget')}Abrir</button>`)}
+          <div class="sect">Archivos</div>
+          ${row('Archivos', 'El explorador de SurfBar · Ctrl+Alt+F', `<button class="btn sm osfiles">${I('folder')}Abrir</button>`)}
+          ${row('Win+E abre Archivos', 'En vez del Explorador de Windows', osw('winE'))}${row('Carpetas de SurfBar en Archivos', 'Las que abres desde la barra, la búsqueda y los paneles', osw('filesHere'))}
+          <div class="sect">Explorador de Windows</div>
+          ${row('Transparencia de sus ventanas', '100 % es opaca, como siempre', oss('exGlass', 60, 100, 2, ' %'))}
+          ${ext.map(([k, t, s]) => row(t, s, `<button class="sw2 osx${exTw && exTw[k] ? ' on' : ''}" data-x="${k}"${exTw ? '' : ' disabled'} aria-label="${t}"></button>`)).join('')}
+          ${row('Reiniciar el Explorador', 'Aplica los cambios de arriba. Cierra sus ventanas un momento', `<button class="btn sm osre">${I('repeat')}Reiniciar</button>`)}
+          <div class="sect">Vistas a pantalla completa</div>
+          ${row('Lanzador', 'Todas tus apps por tipo · Ctrl+Alt+A', `<button class="btn sm" data-op="launcher">${I('icons')}Abrir</button>`)}${row('Vista general', 'Todas tus ventanas a la vista · Ctrl+Alt+O', `<button class="btn sm" data-op="overview">${I('desktop')}Abrir</button>`)}${row('Pantalla de descanso', 'La hora sobre tu fondo', `<button class="btn sm" data-op="rest">${I('moon')}Ver</button>`)}
+          ${row('Descanso automático', 'Sin tocar el equipo. No aparece con juegos o videos a pantalla completa', osg('rest', [[0, 'Nunca'], [3, '3 min'], [10, '10 min'], [30, '30 min']]))}${row('Mostrar la música en el descanso', '', osw('restMusic'))}
+          ${row('Bienvenida al encender', 'Una animación corta cuando inicia SurfBar', osw('splash'))}${row('Sonido de bienvenida', 'Tres notas suaves', osw('chime'))}
+          <div class="sect">Esquinas activas · lleva el ratón a una esquina</div><div class="oscorners">${corner('tl', 'Arriba a la izquierda')}${corner('tr', 'Arriba a la derecha')}${corner('bl', 'Abajo a la izquierda')}${corner('br', 'Abajo a la derecha')}</div>`;
+        const here = () => tab === 'os' && pane.isConnected, set = (p) => setSettings({ os: { ...S.os, ...p } }), op = (n, a1, a2) => api.os(n, a1, a2).catch((x) => toast(osErr(x), { error: true }));
+        const cvs = $$('.osl canvas', pane), paint = () => { if (!pane.isConnected) return; const c = cvs.shift(); if (c) { SurfGallery.draw(c, c.dataset.pic, 260, 150); requestAnimationFrame(paint); } }; requestAnimationFrame(paint);
+        const again = () => api.os('state').then((s) => { osState = s; if (here()) draw(); }).catch(() => {});
+        $$('.osl', pane).forEach((b) => { b.onclick = async () => { await op('look', b.dataset.l); toast(`Sistema «${SurfOS.LOOKS[b.dataset.l].name}»`); again(); }; });
+        const un = $('.osundo', pane); if (un) un.onclick = async () => { await op('lookUndo'); again(); };
+        $$('.osw', pane).forEach((b) => { b.onclick = () => set({ [b.dataset.o]: !S.os[b.dataset.o] }).then(draw); });
+        $$('.osg', pane).forEach((g) => $$('button', g).forEach((b) => { b.onclick = () => set({ [g.dataset.o]: g.dataset.o === 'rest' ? +b.dataset.v : b.dataset.v }).then(draw); }));
+        $$('input[data-o]', pane).forEach((r) => { const send = debounce((v) => set({ [r.dataset.o]: v }), 60); r.oninput = () => { r.style.setProperty('--p', `${((r.value - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = r.value + r.dataset.u; send(+r.value); }; });
+        $$('select[data-c]', pane).forEach((s) => { s.onchange = () => set({ corner: { ...S.os.corner, [s.dataset.c]: s.value } }); });
+        $$('.osx', pane).forEach((b) => { b.onclick = async () => { const v = !exTw[b.dataset.x]; await op('exTweak', b.dataset.x, v); exTw[b.dataset.x] = v; if (here()) draw(); }; });
+        $$('[data-op]', pane).forEach((b) => { b.onclick = () => { closePanel(); op(b.dataset.op); }; });
+        $('.osfiles', pane).onclick = () => { closePanel(); op('files'); }; $('.ostiles', pane).onclick = () => openPanel('tiles', null, { force: true }); $('.osre', pane).onclick = () => api.sys.restartExplorer().then(() => toast('Explorador reiniciado')).catch((x) => toast(osErr(x), { error: true }));
+        if (!osState) again(); if (!exTw && pane.isConnected) api.os('exTweaks').then((t) => { exTw = t || null; if (t && here()) draw(); }).catch(() => {});
       } else if (tab === 'appearance') {
         pane.innerHTML =
           row('Color de acento', 'O dilo: «ponlo rosa» · <a href="#" class="wacc">usar el de Windows</a>', `<div class="swatches">${ACCENTS.map((c) => `<button data-c="${c}" class="${c === S.accent ? 'sel' : ''}" style="background:${c};color:${c}"></button>`).join('')}<input type="color" value="${S.accent}" title="Otro color"></div>`, 'accent') +
@@ -2843,19 +2855,12 @@
         $('.imp2', pane).onclick = () => runAction({ type: 'importpins' }).then(() => setTimeout(draw, 300));
         $('.sr', pane).onclick = () => openPanel('search', segs.search && segs.search.el, { force: true });
       } else if (tab === 'browser') {
-        const err = (x) => toast(String((x && x.message) || x).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { error: true });
         pane.innerHTML =
-          row('Abrir los enlaces en', S.browser === 'firefox' && !FX.installed ? 'No encontré Firefox en esta PC: por ahora uso el navegador de Windows' : 'Lo que abres desde SurfBar: búsquedas, sitios y enlaces', segc('browser', [['firefox', 'Firefox'], ['system', 'El de Windows']], S.browser)) +
+          row('Abrir los enlaces en', S.browser === 'firefox' && fxFound === false ? 'No encontré Firefox en esta PC: por ahora uso el navegador de Windows' : 'Lo que abres desde SurfBar: búsquedas, sitios y enlaces', segc('browser', [['firefox', 'Firefox'], ['system', 'El de Windows']], S.browser)) +
           row('Buscador', 'Para lo que buscas en la web desde SurfBar', segc('searchEngine', [['google', 'Google'], ['bing', 'Bing'], ['duckduckgo', 'DuckDuckGo']], S.searchEngine)) +
-          row('Predeterminado de Windows', 'Para los enlaces de tus otras apps. Windows pide que lo elijas tú: busca Firefox y pulsa «Establecer valor predeterminado».', '<button class="btn sm fxdef">Abrir en Windows</button>') +
-          '<div class="sect">Marea, la extensión de SurfBar para Firefox</div>' +
-          row('1. Preparar la conexión', S.marea ? 'Lista. SurfBar y Marea hablan solo dentro de esta PC.' : 'Deja que Firefox pueda hablar con SurfBar en esta PC', `<button class="btn sm fxset">${S.marea ? 'Repetir' : 'Preparar'}</button>`) +
-          row('2. Poner Marea en Firefox', FX.signed ? 'Se abre Firefox y te pide permiso para agregarla' : 'Pulsa «Cargar complemento temporal» en Firefox y elige el archivo manifest.json que te muestro. Dura hasta que cierres Firefox, porque Mozilla aún no la ha firmado.', `<button class="btn sm fxins"${FX.installed ? '' : ' disabled'}>${FX.signed ? 'Agregar' : 'Cargar'}</button>`) +
-          row('3. Conectar', FX.connected ? `Conectada · ${FX.tabs.length} pestañas` : 'En Marea, abre Ajustes y pulsa «Conectar»', FX.connected ? '<button class="btn sm fxopen">Ver pestañas</button>' : '<span class="muted">Sin conexión</span>');
+          row('Predeterminado de Windows', 'Para los enlaces de tus otras apps. Windows pide que lo elijas tú: busca Firefox y pulsa «Establecer valor predeterminado».', '<button class="btn sm fxdef">Abrir en Windows</button>');
         $('.fxdef', pane).onclick = () => api.openUrl('ms-settings:defaultapps');
-        $('.fxset', pane).onclick = () => api.firefox.setup().then((st) => { FX = st; toast('Conexión lista', { icon: 'check' }); setTimeout(draw, 200); }).catch(err);
-        $('.fxins', pane).onclick = () => api.firefox.install().catch(err);
-        const op = $('.fxopen', pane); if (op) op.onclick = () => openPanel('firefox', null, { force: true });
+        if (fxFound === null) api.browserFound().then((v) => { fxFound = !!v; if (!v && tab === 'browser' && pane.isConnected) draw(); }).catch(() => {});
       } else if (tab === 'system') {
         pane.innerHTML =
           row('Ocultar la barra de Windows', P.isWin ? 'SurfBar ocupa su lugar. Se restaura al salir.' : 'Solo en Windows', `<button class="sw2${S.hideTaskbar ? ' on' : ''}" data-k="hideTaskbar"${P.isWin ? '' : ' disabled style="opacity:.4"'}></button>`) +
@@ -2943,8 +2948,8 @@
       if (opts.focus) { const r = $(`.srow[data-id="${opts.focus}"]`, pane); if (r) { r.scrollIntoView({ block: 'center' }); r.classList.add('flash'); } opts.focus = null; }
     }
     draw();
-    let lastLook = '', fxSeen = JSON.stringify([FX.connected, FX.installed]);
-    return { el: e, refresh: () => { const k = JSON.stringify([FX.connected, FX.installed]); if (k !== fxSeen) { fxSeen = k; if (tab === 'browser') draw(); } }, onSettings: () => {
+    let lastLook = '';
+    return { el: e, onSettings: () => {
       // «Fondo y color»: redraw when the palette from the wallpaper arrives or the wallpaper changes elsewhere
       if (tab === 'look' || tab === 'home') { const k = JSON.stringify([S.wallColors, S.wallPalette, S.wallpaper]); if (k !== lastLook) { if (lastLook) draw(); lastLook = k; } }
       if (tab === 'appearance' && !dragLock) { /* keep sliders in sync with voice commands */ $$('input[type=range]', pane).forEach((r) => { const v = S[r.dataset.k]; if (+r.value !== v) { r.value = v; r.style.setProperty('--p', `${((v - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = FMT[r.dataset.k](v); } }); } } };
@@ -3084,7 +3089,7 @@
   }
   if (api.onCanvas) api.onCanvas(onCanvasMove);
 
-  const PANELS = { firefox: FirefoxPanel, claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
+  const PANELS = { claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, tiles: TilesPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));
@@ -3156,7 +3161,6 @@
     const seg = { todos: 'todo', notes: 'notes', events: 'calendar', water: 'water', focus: 'pomodoro' }[key];
     if (seg && segs[seg]) segs[seg].update();
   });
-  if (api.onFirefox) api.onFirefox((st) => { FX = st; segs.firefox && segs.firefox.update(); if (current && (current.name === 'firefox' || current.name === 'settings') && current.refresh) current.refresh(); });
   api.onPanelToggle((name) => openPanel(name, (segs[name] && segs[name].el) || (name === 'start' && segs.search && segs.search.el) || null));
   api.onToast((t) => toast(t.text, { error: t.error }));
   api.onHotkey((hk) => { P.hotkey = hk; segs.search && segs.search.update(); });
@@ -3184,7 +3188,6 @@
     if (uses('fx', 'crypto')) loadFx(); if (uses('air', 'uv')) loadAir(); if (uses('ip', 'ping')) loadNet();
     if (api.usageGet) api.usageGet().then((u) => Object.assign(USAGE, u || {})).catch(() => {});
     if (api.onPinnedActivate) api.onPinnedActivate((i) => { const a = S.pinned[i]; if (a) activate(a, null); });
-    if (api.firefox) api.firefox.state().then((st) => { FX = st; segs.firefox && segs.firefox.update(); }).catch(() => {});
     if (P.justUpdated) setTimeout(() => openPanel('whatsnew', null, { force: true }), 2500);
     setTimeout(autoCheckUpdate, 45000); setInterval(autoCheckUpdate, 6 * 3600 * 1000);
     if (api.onClip) api.onClip((n) => { clipCount = n; segs.clipboard && segs.clipboard.update(); });

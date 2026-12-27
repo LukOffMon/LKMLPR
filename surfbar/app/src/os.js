@@ -1,0 +1,306 @@
+'use strict';
+// SurfBar 3.0, main-process side: Archivos windows, the top bar, the full-screen views (launcher, overview, rest,
+// welcome), window tiling, complete looks and hot corners. What it changes in other apps is undone on quit.
+const path = require('path');
+const fs = require('fs');
+const O = require('./renderer/os.js');
+const { createExplorer, LABELS } = require('./explorer');
+
+const BAR_H = 32; // DIP
+const hwndOf = (w) => { const b = w.getNativeWindowHandle(); return Number(b.length >= 8 ? b.readBigUInt64LE(0) : b.readUInt32LE(0)); };
+
+function createOs(d) {
+  const { electron: E, store, platform, isWin } = d;
+  const { BrowserWindow, screen, shell, clipboard, dialog, nativeImage, desktopCapturer, powerMonitor, app } = E;
+  const S = () => store.settings, OS = () => store.settings.os;
+  const page = (name) => path.join(__dirname, 'renderer', name);
+  const prefs = () => ({ preload: path.join(__dirname, 'preload-shell.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false });
+  const guard = (w) => { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', (e) => e.preventDefault()); };
+  const alive = (w) => w && !w.isDestroyed();
+  const toast = (text, error) => d.send('toast', { text, error: !!error });
+
+  const x = createExplorer({
+    userData: app.getPath('userData'), trash: (p) => shell.trashItem(p), execFile: require('child_process').execFile, shellChanged: (p) => platform.shellChanged(p).catch(() => {}),
+    paths: Object.fromEntries(['desktop', 'downloads', 'documents', 'pictures', 'music', 'videos'].map((k) => { try { return [k, app.getPath(k)]; } catch { return [k, '']; } })),
+    emit: (ev, v) => files.forEach((w) => alive(w) && w.webContents.send('x:' + ev, v)),
+  });
+
+  // ---------------------------------------------------------------- Archivos
+  const files = new Set();
+  function openFiles(target, select) {
+    // a folder that is already on screen in a window: that window opens it as a tab
+    const cur = [...files].filter(alive).pop();
+    if (cur && (target || cur.isMinimized() || !cur.isFocused())) { if (cur.isMinimized()) cur.restore(); cur.show(); cur.focus(); if (target) cur.webContents.send('x:goto', { path: target, select: select || '' }); return cur; }
+    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    const width = Math.min(1240, area.width - 60), height = Math.min(780, area.height - 50), n = files.size * 28;
+    const w = new BrowserWindow({
+      x: area.x + Math.round((area.width - width) / 2) + n, y: area.y + Math.round((area.height - height) / 2) + n, width, height, minWidth: 620, minHeight: 420, show: false, frame: false, backgroundColor: S().theme === 'light' ? '#eef0f4' : '#0d1017', title: 'Archivos',
+      icon: path.join(d.assets, 'icon.png'), webPreferences: { ...prefs(), plugins: true },
+    });
+    guard(w); files.add(w);
+    w.on('closed', () => { files.delete(w); x.flush(); });
+    for (const ev of ['maximize', 'unmaximize']) w.on(ev, () => w.webContents.send('x:max', w.isMaximized()));
+    // the side buttons of the mouse
+    w.on('app-command', (_e, c) => { if (c === 'browser-backward') w.webContents.send('x:nav', -1); else if (c === 'browser-forward') w.webContents.send('x:nav', 1); });
+    w.once('ready-to-show', () => { w.show(); w.focus(); });
+    w.loadFile(page('files.html'), { query: { path: target || '', select: select || '' } });
+    return w;
+  }
+  // a path from SurfBar: folders open in Archivos, unless the user prefers Windows' Explorer
+  async function openPath(p) {
+    try { if (isWin && OS().filesHere && fs.statSync(p).isDirectory()) { openFiles(p); return ''; } } catch { /* let Windows say what is wrong */ }
+    return shell.openPath(p);
+  }
+  function reveal(p) { if (isWin && OS().filesHere) openFiles(path.dirname(p), p); else shell.showItemInFolder(p); return true; }
+  const ownWindows = () => [...files].filter(alive).map(hwndOf);
+
+  // ---------------------------------------------------------------- top bar
+  let bar = null, barOpen = false, fullscreen = false, lastGlass = null;
+  const barOn = () => isWin && OS().topbar && S().hideTaskbar && S().position !== 'top';
+  const barReserve = () => (barOn() ? BAR_H : 0);
+  function barBounds() { const b = d.targetDisplay().bounds; return { x: b.x, y: b.y, width: b.width, height: barOpen ? Math.min(560, b.height) : BAR_H }; }
+  function applyBar() {
+    if (!barOn()) { if (alive(bar)) bar.destroy(); bar = null; return; }
+    if (!alive(bar)) {
+      bar = new BrowserWindow({ ...barBounds(), show: false, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false, alwaysOnTop: true, backgroundColor: '#00000000', title: 'SurfBar · barra superior', webPreferences: { ...prefs(), backgroundThrottling: false } });
+      const w = bar; w.setAlwaysOnTop(true, 'screen-saver'); w.setVisibleOnAllWorkspaces(true); guard(w);
+      w.on('blur', () => { if (barOpen && alive(w)) w.webContents.send('x:barclose'); });
+      w.once('ready-to-show', () => { if (!fullscreen) w.showInactive(); });
+      w.webContents.on('did-finish-load', () => { w.webContents.send('x:glass', lastGlass); });
+      w.loadFile(page('topbar.html'));
+    } else bar.setBounds(barBounds());
+  }
+  function setGlass(g) { lastGlass = g; if (alive(bar)) bar.webContents.send('x:glass', g); }
+
+  // ---------------------------------------------------------------- full-screen views
+  let stage = null, stageMode = '', stageReady = null;
+  function stageWindow() {
+    if (alive(stage)) return stage;
+    const w = stage = new BrowserWindow({ width: 800, height: 600, show: false, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false, alwaysOnTop: true, backgroundColor: '#00000000', title: 'SurfBar', webPreferences: { ...prefs(), autoplayPolicy: 'no-user-gesture-required' } });
+    w.setAlwaysOnTop(true, 'screen-saver'); guard(w);
+    stageReady = new Promise((r) => w.webContents.once('did-finish-load', r));
+    w.on('blur', () => { if (stageMode && stageMode !== 'boot') closeStage(); });
+    w.on('closed', () => { if (stage === w) { stage = null; stageMode = ''; } });
+    w.loadFile(page('stage.html'));
+    return w;
+  }
+  async function openStage(mode, opts = {}) {
+    if (stageMode === mode) { closeStage(); return true; } // the same shortcut closes it
+    const w = stageWindow(); stageMode = mode;
+    await stageReady; if (!alive(w) || stageMode !== mode) return false;
+    w.setBounds((mode === 'boot' ? d.targetDisplay() : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).bounds);
+    w.webContents.send('x:stage', { mode, settings: S(), glass: lastGlass, picture: mode === 'rest' || mode === 'boot' ? picture() : null, ...opts });
+    if (mode === 'boot') w.showInactive(); else { w.show(); platform.focus(hwndOf(w), false).catch(() => {}); w.focus(); }
+    return true;
+  }
+  function closeStage() {
+    if (!stageMode) return;
+    stageMode = ''; if (!alive(stage)) return;
+    stage.webContents.send('x:stage', { mode: '' });
+    setTimeout(() => { if (alive(stage) && !stageMode) stage.hide(); }, 190);
+  }
+  function picture() { const p = d.wallpaperPath(); if (!p) return null; try { const i = nativeImage.createFromPath(p); return i.isEmpty() ? null : 'data:image/jpeg;base64,' + i.resize({ width: Math.min(i.getSize().width, 1920), quality: 'good' }).toJPEG(86).toString('base64'); } catch { return null; } }
+  // the open windows with a picture of each (Windows gives none for a minimized one)
+  async function overview() {
+    const [wins, shots] = await Promise.all([platform.winList(ownWindows()), desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 560, height: 360 } }).catch(() => [])]);
+    const by = new Map(shots.map((s) => [Number(s.id.split(':')[1]), s.thumbnail]));
+    return wins.map((w) => { const t = by.get(w.hwnd); return { hwnd: w.hwnd, title: w.title, path: w.path, min: w.min, w: w.w, h: w.h, shot: t && !t.isEmpty() && !w.min ? 'data:image/jpeg;base64,' + t.toJPEG(80).toString('base64') : '' }; });
+  }
+
+  // ---------------------------------------------------------------- tiling
+  const undoRects = [];
+  const pinned = new Set();
+  const tileable = (w) => !!w && w.w > 0;
+  let lastActive = 0; // the last app window in front: SurfBar itself may have the focus when a command runs
+  async function current() {
+    const l = (await platform.winList(ownWindows())).filter(tileable), w = l.find((v) => v.active) || l.find((v) => v.hwnd === lastActive && !v.min);
+    if (!w) throw new Error('No hay ninguna ventana activa que acomodar');
+    return { w, all: l };
+  }
+  const workOf = (w) => ({ x: w.wx, y: w.wy, w: w.ww, h: w.wh });
+  const keepUndo = (ws) => { undoRects.push(ws.filter((w) => !w.min).map((w) => ({ hwnd: w.hwnd, x: w.x, y: w.y, w: w.w, h: w.h, max: w.max }))); if (undoRects.length > 20) undoRects.shift(); };
+  async function tile(id) {
+    const { w } = await current(), r = O.tileRect(id, workOf(w), OS().gap, w.max ? null : w);
+    if (!r) throw new Error('Esa posición no existe');
+    keepUndo([w]); return !!(await platform.winPlace([{ hwnd: w.hwnd, ...r }]));
+  }
+  async function arrange(kind) {
+    const { w, all } = await current(), here = all.filter((v) => !v.min && v.wx === w.wx && v.wy === w.wy);
+    const order = [w, ...here.filter((v) => v !== w)].slice(0, 12), rects = O.arrange(O.ARRANGE[kind] ? kind : 'grid', order.length, workOf(w), OS().gap);
+    keepUndo(order); return platform.winPlace(order.map((v, i) => ({ hwnd: v.hwnd, ...rects[i] })));
+  }
+  async function untile() {
+    const last = undoRects.pop(); if (!last) throw new Error('No hay ningún acomodo que deshacer');
+    await platform.winPlace(last); const mx = last.filter((v) => v.max).map((v) => v.hwnd); if (mx.length) await platform.winShow(mx, 3); return true;
+  }
+  async function only() { const { w, all } = await current(); await platform.winShow(all.filter((v) => v !== w && !v.min).map((v) => v.hwnd), 6); return true; }
+  async function pin() { const { w } = await current(); const on = !w.top; await platform.winPin(w.hwnd, on); if (on) pinned.add(w.hwnd); else pinned.delete(w.hwnd); toast(on ? `«${w.title.slice(0, 40)}» se queda encima` : 'La ventana ya no está fija'); return on; }
+  async function fade(pct) { const { w } = await current(); if (!(await platform.winFade([w.hwnd], pct))) throw new Error('Esa app maneja su propia transparencia'); return true; }
+  async function monitor() {
+    const { w } = await current(), ds = screen.getAllDisplays(); if (ds.length < 2) throw new Error('Solo hay una pantalla conectada');
+    const works = ds.map((v) => { const p = screen.dipToScreenRect(null, v.workArea); return { x: p.x, y: p.y, w: p.width, h: p.height }; });
+    const cx = w.x + w.w / 2, cy = w.y + w.h / 2, i = Math.max(0, works.findIndex((k) => cx >= k.x && cx < k.x + k.w && cy >= k.y && cy < k.y + k.h));
+    keepUndo([w]); await platform.winPlace([{ hwnd: w.hwnd, ...O.moveToWork(w, works[i], works[(i + 1) % works.length]) }]); if (w.max) await platform.winShow([w.hwnd], 3); return true;
+  }
+  const scenes = () => (Array.isArray(store.data.scenes) ? store.data.scenes : (store.data.scenes = []));
+  async function sceneSave(name) {
+    name = String(name || '').trim().slice(0, 30); if (!name) throw new Error('Ponle un nombre a la escena');
+    const wins = (await platform.winList([])).filter((w) => !w.min && w.path).map((w) => ({ path: w.path, title: w.title.slice(0, 120), x: w.x, y: w.y, w: w.w, h: w.h, max: w.max }));
+    if (!wins.length) throw new Error('No hay ventanas abiertas que guardar');
+    store.data.scenes = [...scenes().filter((s) => s.name.toLowerCase() !== name.toLowerCase()), { name, wins }].slice(-12); store.saveData(); return wins.length;
+  }
+  async function sceneApply(name) {
+    const s = scenes().find((v) => v.name.toLowerCase() === String(name).toLowerCase()); if (!s) throw new Error(`No hay una escena llamada «${name}»`);
+    const open = (await platform.winList([])).filter((w) => w.path), m = O.matchScene(s.wins, open);
+    keepUndo(m.map((v) => v.win)); await platform.winPlace(m.map((v) => ({ hwnd: v.win.hwnd, x: v.saved.x, y: v.saved.y, w: v.saved.w, h: v.saved.h })));
+    const mx = m.filter((v) => v.saved.max).map((v) => v.win.hwnd); if (mx.length) await platform.winShow(mx, 3);
+    const gone = s.wins.length - m.length; toast(`Escena «${s.name}»: ${m.length} en su lugar${gone ? `, ${gone} no están abiertas` : ''}`); return m.length;
+  }
+
+  // ---------------------------------------------------------------- borders, title bars, corners, glass Explorer
+  let styleSig = '', styledAny = false, faded = new Set(), styling = false;
+  const wantsStyle = () => { const o = OS(); return o.borders || o.titlebars || o.corners !== 'default'; };
+  async function restyle(wins) {
+    if (!isWin || styling || !wins) return; styling = true;
+    try {
+      const o = OS();
+      if (wantsStyle()) {
+        const sig = JSON.stringify([o.borders, o.borderQuiet, o.titlebars, o.corners, S().accent, wins.map((w) => [w.hwnd, w.active])]);
+        if (sig !== styleSig) { styleSig = sig; styledAny = true; await platform.winStyle(wins.map((w) => ({ hwnd: w.hwnd, ...O.windowStyle(o, S().accent, w.active) })), O.CORNER_ID[o.corners]); }
+      } else if (styledAny) { styledAny = false; styleSig = ''; await platform.winStyle(wins.map((w) => ({ hwnd: w.hwnd, border: -1, caption: -1, text: -1 })), 0); }
+      const ex = wins.filter((w) => /\\explorer\.exe$/i.test(w.path || '')).map((w) => w.hwnd);
+      if (o.exGlass < 100) { const fresh = ex.filter((h) => !faded.has(h + ':' + o.exGlass)); if (fresh.length) { await platform.winFade(fresh, o.exGlass); faded = new Set(ex.map((h) => h + ':' + o.exGlass)); } }
+      else if (faded.size) { await platform.winFade([...faded].map((k) => +k.split(':')[0]), 100); faded = new Set(); }
+    } catch (e) { styleSig = ''; console.warn('window style', e.message); } finally { styling = false; }
+  }
+
+  // ---------------------------------------------------------------- looks
+  function applyLook(id) {
+    const p = O.lookPatch(id, S()); if (!p) throw new Error('Ese sistema no existe');
+    if (!store.data.lookBefore) { store.data.lookBefore = O.lookSnapshot(S()); store.saveData(); } // only the user's own look is kept, not the previous system
+    d.updateSettings(p); return true;
+  }
+  function undoLook() {
+    const b = store.data.lookBefore; if (!b) throw new Error('Ya tienes tu propio aspecto');
+    store.data.lookBefore = null; store.saveData(); d.updateSettings({ ...b, os: { ...b.os, look: '' } }); return true;
+  }
+
+  // ---------------------------------------------------------------- hot corners and rest
+  let inCorner = '', armed = true, cornerTimer = null, restTimer = null;
+  const doAction = (a) => { if (a === 'files') openFiles(); else if (a === 'desktop') platform.key('showDesktop').catch(() => {}); else if (a === 'lock') d.lock(); else if (a) openStage(a).catch((e) => console.error('stage', e.message)); };
+  function cornerAt(p, b) { const l = p.x <= b.x + 1, r = p.x >= b.x + b.width - 2, t = p.y <= b.y + 1, m = p.y >= b.y + b.height - 2; return t && l ? 'tl' : t && r ? 'tr' : m && l ? 'bl' : m && r ? 'br' : ''; }
+  function watchCorners() {
+    clearInterval(cornerTimer); cornerTimer = null;
+    if (!isWin || !Object.values(OS().corner).some(Boolean)) return;
+    cornerTimer = setInterval(() => {
+      const p = screen.getCursorScreenPoint(), c = cornerAt(p, screen.getDisplayNearestPoint(p).bounds);
+      if (!c) { armed = true; inCorner = ''; return; }
+      if (c !== inCorner) { inCorner = c; return; } // has to stay a moment
+      if (armed && !fullscreen) { armed = false; doAction(OS().corner[c]); }
+    }, 150);
+  }
+  function watchRest() {
+    clearInterval(restTimer); restTimer = null;
+    if (!isWin || !OS().rest) return;
+    restTimer = setInterval(() => { let idle = 0; try { idle = powerMonitor.getSystemIdleTime(); } catch { return; } if (idle >= OS().rest * 60 && !fullscreen && !stageMode && !d.isAwake() && !d.isLocked()) openStage('rest').catch(() => {}); }, 10000);
+  }
+
+  // ---------------------------------------------------------------- shortcuts
+  // AltGr is Ctrl+Alt on Spanish keyboards: only arrows, and letters that type nothing with it
+  const KEYS = [['Control+Alt+Left', () => tile('left')], ['Control+Alt+Right', () => tile('right')], ['Control+Alt+Up', () => tile('full')], ['Control+Alt+Down', () => tile('center')], ['Control+Alt+Backspace', () => untile()], ['Control+Alt+T', () => pin()]];
+  const VIEWS = [['Control+Alt+F', () => openFiles()], ['Control+Alt+A', () => openStage('launcher')], ['Control+Alt+O', () => openStage('overview')]];
+  const shortcuts = () => (OS().tileKeys ? [...KEYS, ...VIEWS] : VIEWS).map(([k, fn]) => [k, () => Promise.resolve().then(fn).catch((e) => toast(e.message, true))]);
+
+  const ops = {
+    files: (p) => { openFiles(typeof p === 'string' ? p : ''); return true; }, launcher: () => openStage('launcher'), overview: () => openStage('overview'), rest: () => openStage('rest'), boot: () => openStage('boot'),
+    look: applyLook, lookUndo: undoLook, set: (p) => { d.updateSettings({ os: { ...OS(), ...p } }); return true; },
+    tile, arrange, untile, only, pin, fade, monitor, sceneSave, sceneApply, sceneDelete: (n) => { store.data.scenes = scenes().filter((s) => s.name !== n); store.saveData(); return true; },
+    state: () => ({ scenes: scenes().map((s) => ({ name: s.name, n: s.wins.length })), canUndoLook: !!store.data.lookBefore, displays: screen.getAllDisplays().length }),
+    exTweaks: () => platform.explorerTweaks(), exTweak: (id, v) => platform.setExplorerTweak(id, v),
+  };
+
+  function ipc(h, ipcMain) {
+    h('os:do', (op, ...a) => { if (!Object.prototype.hasOwnProperty.call(ops, op)) throw new Error('acción desconocida'); return ops[op](...a); });
+    h('x:do', (op, arg) => { if (!['files', 'launcher', 'overview', 'rest', 'tile', 'arrange', 'untile', 'only', 'pin'].includes(op)) throw new Error('acción desconocida'); return ops[op](arg); });
+    const strs = (l) => (Array.isArray(l) ? l.filter((p) => typeof p === 'string' && path.isAbsolute(p)) : []);
+    const one = (p) => { if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('Esa ruta no es válida'); return p; };
+    h('x:init', () => ({ settings: S(), places: x.places(), state: { ...x.state, views: undefined }, labels: LABELS, isWin }));
+    h('x:drives', () => platform.drives());
+    h('x:list', (p) => x.list(one(p)));
+    h('x:many', (l) => x.many(strs(l)));
+    h('x:recent', () => x.many(x.state.recent));
+    h('x:labeled', (c) => x.labeled(c));
+    h('x:search', (p, q) => x.search(one(p), String(q).slice(0, 120)));
+    h('x:size', (p) => x.folderSize(one(p)));
+    h('x:map', (p) => x.spaceMap(one(p)));
+    h('x:dups', (p) => x.duplicates(one(p)));
+    h('x:stop', (k) => { x.stop(String(k)); return true; });
+    h('x:text', (p) => x.textPreview(one(p)));
+    h('x:create', (p, n, dir) => x.create(one(p), String(n), !!dir));
+    h('x:rename', (p, n) => x.rename(one(p), String(n)));
+    h('x:renameMany', (l, o) => x.renameMany(strs(l), o || {}));
+    h('x:transfer', (l, dir, move) => x.transfer(strs(l), one(dir), !!move));
+    h('x:cancel', (id) => x.cancel(id));
+    h('x:trash', (l) => x.trash(strs(l)));
+    h('x:undo', () => x.undoLast());
+    h('x:zip', (l) => x.zip(strs(l))); h('x:unzip', (p) => x.unzip(one(p)));
+    h('x:label', (l, c) => x.label(strs(l), c));
+    h('x:favorite', (p, on) => x.favorite(one(p), !!on));
+    h('x:shelf', (op, l) => x.shelf(op, strs(l)));
+    h('x:view', (p, v, all) => x.setView(String(p), v || {}, !!all));
+    h('x:prefs', (p) => x.setPrefs(p || {}));
+    h('x:tabs', (t) => x.setTabs(strs(t)));
+    h('x:open', async (p) => { x.touchRecent(one(p)); const e = await shell.openPath(p); if (e) throw new Error('Windows no pudo abrirlo: ' + e); return true; });
+    h('x:thumb', async (p, size, icon) => { const b = await platform.icon(one(p), Math.min(512, Math.max(32, size | 0)), icon ? 0x4 : 0); return b ? 'data:image/png;base64,' + b : null; });
+    h('x:clip', () => platform.clipFiles());
+    h('x:setClip', (l, cut) => platform.setClipFiles(strs(l), !!cut));
+    h('x:copyText', (t) => { clipboard.writeText(String(t)); return true; });
+    h('x:props', (p) => platform.fileProps(one(p)));
+    h('x:windows', (p) => { shell.showItemInFolder(one(p)); return true; });
+    h('x:with', (p) => { require('child_process').spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', one(p)], { detached: true, stdio: 'ignore' }).unref(); return true; });
+    h('x:terminal', (p) => { const dir = one(p); if (!fs.statSync(dir).isDirectory()) throw new Error('No es una carpeta'); const cp = require('child_process'); const c = cp.spawn('wt.exe', ['-d', dir], { detached: true, stdio: 'ignore' }); c.on('error', () => cp.spawn('cmd.exe', ['/c', 'start', 'powershell.exe'], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true }).unref()); c.unref(); return true; });
+    h('x:wallpaper', async (p) => { const i = nativeImage.createFromPath(one(p)); if (i.isEmpty()) throw new Error('Esa imagen no se puede usar de fondo'); const z = i.getSize(), k = Math.min(1, 3840 / z.width); const r = d.gallery().addMine(i.resize({ width: Math.round(z.width * k), quality: 'best' }).toJPEG(92)); d.updateSettings({ wallpaper: { ...S().wallpaper, enabled: true, style: 'gallery', pic: r } }); return true; });
+    // a smaller or converted copy of a picture, next to it; the original is never touched
+    h('x:image', async (p, o) => {
+      const i = nativeImage.createFromPath(one(p)); if (i.isEmpty()) throw new Error('No se pudo leer esa imagen');
+      const w = i.getSize().width, to = o && o.width ? Math.min(w, Math.max(16, o.width | 0)) : w, img = to < w ? i.resize({ width: to, quality: 'best' }) : i, png = !!(o && o.format === 'png');
+      const base = path.basename(p, path.extname(p)) + (to < w ? ` ${to}px` : '');
+      const dir = path.dirname(p); let name = base, n = 2; while (fs.existsSync(path.join(dir, `${name}.${png ? 'png' : 'jpg'}`))) name = `${base} (${n++})`;
+      const out = path.join(dir, `${name}.${png ? 'png' : 'jpg'}`); await fs.promises.writeFile(out, png ? img.toPNG() : img.toJPEG(90), { flag: 'wx' }); return out;
+    });
+    h('x:paint', (l, c, png) => { const ps = strs(l); return (async () => { for (const p of ps) await x.paint(p, c, png); return ps.length; })(); });
+    h('x:apps', () => d.listApps());
+    h('x:overview', () => overview());
+    h('x:close', () => { closeStage(); return true; });
+    h('x:minwin', (hwnd) => platform.winShow([hwnd], 6)); h('x:maxwin', async (hwnd) => { const w = (await platform.winList(ownWindows())).find((v) => v.hwnd === hwnd); return w ? platform.winShow([hwnd], w.max ? 9 : 3) : false; });
+    h('x:baropen', (on) => { barOpen = !!on; if (alive(bar)) { bar.setBounds(barBounds()); if (on) bar.focus(); } return true; });
+    h('x:panel', (name, opts) => { d.openPanel(String(name), opts); return true; });
+    h('x:brightness', (v) => (v == null ? platform.brightness() : platform.setBrightness(Math.max(0, Math.min(100, Math.round(v))))));
+    h('x:battery', () => { try { return { on: powerMonitor.isOnBatteryPower() }; } catch { return null; } });
+    ipcMain.handle('x:win', (e, op) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w || !files.has(w)) return false; if (op === 'min') w.minimize(); else if (op === 'max') { if (w.isMaximized()) w.unmaximize(); else w.maximize(); } else if (op === 'close') w.close(); else if (op === 'new') { files.delete(w); try { openFiles(); } finally { files.add(w); } } return true; });
+    ipcMain.on('x:drag', async (e, l) => {
+      const ps = strs(l).filter((p) => fs.existsSync(p)); if (!ps.length) return;
+      let icon = nativeImage.createFromPath(path.join(d.assets, 'icon.png')).resize({ width: 40 });
+      try { const i = await app.getFileIcon(ps[0], { size: 'large' }); if (!i.isEmpty()) icon = i; } catch { /* SurfBar's own */ }
+      try { e.sender.startDrag({ file: ps[0], files: ps, icon }); } catch (err) { console.warn('drag', err.message); }
+    });
+    void dialog;
+  }
+
+  // ---------------------------------------------------------------- called by main
+  return {
+    ipc, openFiles, openPath, reveal, openStage, closeStage, setGlass, barReserve, ownWindows, shortcuts, ops, explorer: x,
+    broadcast(ch, v) { for (const w of [bar, stage, ...files]) if (alive(w)) w.webContents.send(ch, v); },
+    onTick(t) {
+      fullscreen = !!t.fullscreen; const a = (t.windows || []).find((w) => w.active); if (a) lastActive = a.hwnd;
+      if (alive(bar)) { if (fullscreen && bar.isVisible() && !barOpen) bar.hide(); else if (!fullscreen && !bar.isVisible()) bar.showInactive(); }
+      restyle(t.windows || []);
+    },
+    settingsChanged(patch) { if ('os' in patch || 'hideTaskbar' in patch || 'position' in patch || 'displayId' in patch) { applyBar(); } if ('os' in patch) { watchCorners(); watchRest(); } },
+    layout: applyBar,
+    start() { applyBar(); watchCorners(); watchRest(); },
+    async stop() { clearInterval(cornerTimer); clearInterval(restTimer); x.flush(); if (isWin && (styledAny || faded.size || pinned.size)) await platform.winRestore(); },
+    cornerAt, get stageMode() { return stageMode; },
+  };
+}
+module.exports = { createOs, BAR_H };
