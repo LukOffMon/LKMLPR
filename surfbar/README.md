@@ -30,6 +30,10 @@ npm run dist:win               # instalador + portable (en Windows)
 
 Desde la 3.0, SurfBar trae su propio explorador de archivos (`src/explorer.js` es el motor; `src/renderer/files.*`, la ventana) y puede cambiar el aspecto de todo Windows (`src/os.js`). Todo lo que altera Windows viene apagado y las ventanas se restauran al cerrar SurfBar. Lista completa en [NOVEDADES-3.0.md](NOVEDADES-3.0.md).
 
+**PowershellSurf** (3.1, Ctrl+J en Archivos) es un Windows PowerShell real dentro de la ventana: `src/terminal.js` lo abre con [node-pty](https://github.com/microsoft/node-pty), `src/renderer/term.js` lo dibuja con [xterm.js](https://github.com/xtermjs/xterm.js) (las dos con licencia MIT) y `src/platform/powershellsurf.ps1` trae la portada y las utilidades. Necesita Windows 10 1809 o posterior.
+
+La actualización ligera solo cambia `app.asar` y `helper.ps1`. `scripts/make-update.js` anota la versión de Electron y la de node-pty; si la copia instalada tiene otras, SurfBar baja el instalador completo.
+
 ## Navegador
 
 `app/src/browser.js` abre en Firefox los enlaces de SurfBar; sin Firefox, o si se elige así en Ajustes → Navegador, usa el navegador de Windows. La extensión Marea (2.0 a 2.2) se retiró en la 2.3: al arrancar, SurfBar borra la carpeta `%APPDATA%\SurfBar\marea\` y la clave de registro que usaba.

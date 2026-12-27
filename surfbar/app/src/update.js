@@ -58,10 +58,15 @@ async function download(fetchImpl, url, dest, expectedSize, onProgress) {
 // ---------- small "patch" updates (only SurfBar's own files) ----------
 const crypto = require('crypto');
 
-// A patch is usable when the release ships one for the same Electron we run and every file is listed with a hash.
-function planPatch(manifest, release, runningElectron) {
+// What a patch cannot replace: Electron and the native console (node-pty). A patch only fits a copy that has the same of both;
+// any other copy (3.0 and older, or one that lost the console) gets the full installer.
+function runtimeOf(electron, loadVersion = () => require('node-pty/package.json').version) {
+  try { return `${electron}+pty${loadVersion()}`; } catch { return electron; }
+}
+// A patch is usable when the release ships one for the same runtime and every file is listed with a hash.
+function planPatch(manifest, release, running) {
   if (!manifest || manifest.app !== 'SurfBar' || manifest.version !== release.version) return null;
-  if (manifest.electron !== runningElectron) return null;
+  if (manifest.electron !== running) return null;
   const files = Array.isArray(manifest.files) ? manifest.files : [];
   if (!files.length) return null;
   const plan = [];
@@ -183,4 +188,4 @@ function changesSince(md, current, since) {
   return pick.map((m) => `### Versión ${m[1]}\n${m[2].trim().split('\n').filter((l) => !l.startsWith('### ')).join('\n')}`).join('\n');
 }
 
-module.exports = { changesSince, cmpVer, pickRelease, download, planPatch, stagePatch, swapScript, launchSwap, waitForFile, cleanupStaged, writeScript, sha256File };
+module.exports = { runtimeOf, changesSince, cmpVer, pickRelease, download, planPatch, stagePatch, swapScript, launchSwap, waitForFile, cleanupStaged, writeScript, sha256File };

@@ -28,6 +28,9 @@
   // everything a look touches, as it was
   function lookSnapshot(S) { const o = {}; for (const k of LOOK_KEYS) o[k] = S[k]; o.os = { ...S.os }; return o; }
 
+  // back to that snapshot. What a look never touches (Win+E, corners, rest…) stays as it is now
+  function lookRestore(snap, S) { const os = { ...S.os, look: '' }; for (const k of ['topbar', 'bar', 'borders', 'corners', 'gap']) os[k] = (snap.os || {})[k]; return { ...snap, os }; }
+
   // ---------------------------------------------------------------- settings
   const CORNER_ACTIONS = { '': 'Nada', overview: 'Vista general', launcher: 'Lanzador', files: 'Archivos', desktop: 'Mostrar el escritorio', rest: 'Pantalla de descanso', lock: 'Bloquear' };
   const OS_DEFAULTS = {
@@ -150,6 +153,16 @@
   }
   const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-  const API = { LOOKS, LOOK_KEYS, lookPatch, lookSnapshot, OS_DEFAULTS, CORNER_ACTIONS, sanitizeOs, TILES, tileRect, rectOf, ARRANGE, arrange, moveToWork, matchScene, colorRef, ink, windowStyle, CORNER_ID, category, CATS: [...CATS.map((c) => c[0]), 'Sistema y más'], commands };
+  // Archivos: the families its filter chips use, and the folders «Ordenar por tipo» makes
+  const FAMILY = { Imagen: 'Imágenes', Video: 'Videos', Audio: 'Música', PDF: 'Documentos', Documento: 'Documentos', 'Hoja de cálculo': 'Documentos', 'Presentación': 'Documentos', 'Archivo comprimido': 'Comprimidos', Programa: 'Programas', Carpeta: 'Carpetas' };
+  const familyOf = (kind) => FAMILY[kind] || 'Otros';
+  // two folders side by side: what one has and the other lacks, or holds in another version (copies keep their date to 2 s)
+  function compareFolders(mine, other) {
+    const by = new Map(other.map((i) => [i.name.toLowerCase(), i])), missing = [], different = [];
+    for (const i of mine) { const o = by.get(i.name.toLowerCase()); if (!o) missing.push(i.path); else if (i.dir !== o.dir || !i.dir && (i.size !== o.size || Math.abs(i.mtime - o.mtime) > 2000)) different.push(i.path); }
+    return { missing, different };
+  }
+
+  const API = { familyOf, compareFolders, LOOKS, LOOK_KEYS, lookPatch, lookSnapshot, lookRestore, OS_DEFAULTS, CORNER_ACTIONS, sanitizeOs, TILES, tileRect, rectOf, ARRANGE, arrange, moveToWork, matchScene, colorRef, ink, windowStyle, CORNER_ID, category, CATS: [...CATS.map((c) => c[0]), 'Sistema y más'], commands };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.SurfOS = API;
 })(this);

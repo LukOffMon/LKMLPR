@@ -1,5 +1,186 @@
 # SurfBar — cambios
 
+## 3.1.0
+**Archivos crece y trae su propia consola: PowershellSurf.**
+
+### PowershellSurf
+- **PowerShell dentro de Archivos (Ctrl+J).** Abre en la carpeta que estás viendo, con una portada y 33 utilidades en español: equipo, procesos, puertos, discos, archivos grandes, red, batería, programas y más. Escribe «surf» para ver qué hace cada una.
+- **«Limpiar consola»** quita la portada y deja un PowerShell normal.
+- **Conectada con tus archivos.** Lleva la consola a la carpeta de arriba, escribe la ruta de lo elegido o suelta archivos encima.
+- Lo que cierra apps o borra algo pregunta antes. No cambia la configuración de PowerShell.
+
+### Archivos
+- **Ctrl+K hace todo.** Escribe parte de una acción, un lugar, un archivo o una ruta.
+- **Fichas por tipo.** Deja a la vista solo las imágenes, los videos o los documentos de la carpeta.
+- **Ordenar por tipo** guarda los archivos sueltos en carpetas. Lo ves antes y se deshace de una vez.
+- **Comparar los dos paneles** elige lo que falta o es distinto en el otro.
+- **Medir las carpetas** muestra en la lista cuánto ocupa cada una.
+- **Pegar capturas y textos** los guarda como archivo.
+- **También:** carpeta nueva con lo elegido, archivos nuevos de seis tipos, accesos directos, huella SHA-256, reabrir pestañas (Ctrl+Mayús+T) e invertir lo elegido (Ctrl+I).
+- **Se actualiza sola.** Una descarga que termina aparece sin que hagas nada.
+
+### Arreglos
+- Mover entre discos ya no puede perder archivos si el original está en uso, y deshacer a medias conserva los nombres.
+- Supr ya no alcanza archivos que el filtro esconde ni los que están detrás de un cuadro.
+- Convertir imágenes acepta WebP, BMP y AVIF, y respeta la orientación de las fotos del celular.
+- Los textos antiguos de Windows muestran sus acentos.
+- Los menús y la selección con el ratón funcionan bien con el texto agrandado.
+- Volver a tu aspecto ya no borra otros ajustes que hayas cambiado.
+- La barra superior y la pantalla de descanso muestran bien la hora de 12 horas.
+
+Esta versión se descarga completa, porque trae piezas nuevas. Las siguientes volverán a ser ligeras.
+
+## 3.0.0
+**Windows con otra cara: un explorador de archivos propio, diez sistemas completos y una barra superior.**
+
+### Archivos, el explorador de SurfBar
+- **Un explorador nuevo (Ctrl+Alt+F).** Pestañas, dos paneles, cuatro vistas, etiquetas de color, vista rápida con Espacio y una página de inicio con tus discos y lo último que abriste.
+- **Cuida tus archivos.** Nunca sobrescribe, lo borrado va a la papelera y casi todo se deshace con Ctrl+Z.
+- **Herramientas incluidas.** Renombrar varios con vista previa, qué ocupa espacio, archivos repetidos, ZIP, convertir imágenes y pintar carpetas de colores.
+- **La repisa** junta archivos de varias carpetas para moverlos de una vez.
+
+### Sistema nuevo
+- **Diez sistemas.** Cambian fondo, colores, barra y ventanas con un clic. Tu aspecto se guarda y vuelve cuando quieras. En Ajustes → Sistema nuevo.
+- **Barra superior** con la app activa, la hora, la música, el volumen y los botones de la ventana.
+- **Ventanas de todas las apps** con borde de tu color y las esquinas que elijas. Al cerrar SurfBar vuelven a la normalidad.
+- **Acomoda ventanas** con Ctrl+Alt y las flechas, o todas a la vez. Guarda escenas con cada app en su lugar.
+- **Lanzador (Ctrl+Alt+A), vista general (Ctrl+Alt+O)**, pantalla de descanso, bienvenida al encender y esquinas activas.
+- **Explorador de Windows a tu gusto:** transparencia, extensiones, vista compacta y menú de clic derecho completo.
+
+### Firefox
+- **Firefox queda solo como tu navegador.** Se retira Marea y lo que dependía de ella: el widget, el panel y las pestañas en la búsqueda. Al actualizar, SurfBar borra lo que dejó en tu PC.
+- Si agregaste Marea a Firefox y todavía aparece, quítala en Firefox → Complementos y temas.
+
+La lista completa está en NOVEDADES-3.0.md.
+
+## 2.2.0
+
+Una galería de fondos para tu escritorio, con 35 hechos para SurfBar y lugar para los tuyos.
+
+- **Galería de fondos.** 35 fondos minimalistas propios (dunas, montañas, papel, seda, planetas, lagos y relieves), dibujados a la medida de tu pantalla, y un botón para agregar tus imágenes. En Ajustes → Fondo y color, o escribiendo «galería», «otro fondo» o «fondo eclipse».
+- **Tus imágenes, en tu PC.** SurfBar guarda su propia copia (4K como máximo); quitarla de la galería no toca tu archivo.
+- **Todo combina.** El vidrio de la barra y «Colores de tu fondo» usan el fondo que elijas. Tu fondo de Windows no cambia.
+- **Arreglos.** «Tu fondo» ya no se queda vacío al apagar y volver a encender el fondo animado, y Ajustes ya no salta al inicio al elegir una opción.
+
+## 2.1.0
+
+Liquid se conecta mejor y no se rinde cuando falla la red, la barra gasta mucho menos mientras suena música y Marea controla lo que escuchas.
+
+- **Liquid sincroniza en segundos.** SurfBar mira el estado real de tu cuenta, reintenta si Liquid falla y te lo dice. Antes esperaba 40 segundos y daba por buenos datos viejos.
+- **Favoritas en los dos sentidos.** El corazón del reproductor guarda la canción en tu cuenta de Liquid. También escribiendo «me gusta».
+- **La música vuelve sola.** Si se corta, reintenta la misma canción en el mismo segundo; sin internet espera a que vuelva, y si el reproductor se cierra, lo abre otra vez.
+- **Sin pausa entre canciones.** La siguiente se prepara antes de que acabe la actual.
+- **Cola de verdad.** Pon una canción para que suene después, quita las que no quieras o salta a cualquiera sin perder el resto. Al apagar el aleatorio vuelve el orden original.
+- **Biblioteca más firme.** Si una de las listas de Liquid no responde, sus canciones se quedan. Las fuentes nuevas y las playlists de la comunidad aparecen solas.
+- **Sigue en la página de Liquid.** El botón de abrir lleva la canción en el segundo en que iba.
+- **Menos consumo.** El icono de música ya no se anima sin parar, y los gadgets reciben solo los datos que muestran.
+- **Marea 1.1.** Lo que suena, con sus botones, en el buscador y en la pestaña nueva. La velocidad de video vale también para los que aparecen después, y tus excepciones cuentan desde la primera página.
+- **Arreglos.** Las playlists de tu cuenta muestran su icono en vez de «ic:heart», respetan las que ocultaste en Liquid, y si Windows se apaga a medias ya no se pierde cómo estaba tu barra de tareas.
+
+## 2.0.0
+**SurfBar y Firefox trabajan juntos: tus pestañas en la barra y Marea, una extensión propia para Firefox.**
+
+### SurfBar
+- **Firefox es el navegador de SurfBar.** Las búsquedas y enlaces que abres desde la barra van a Firefox. Si no está instalado, usa el navegador de Windows. Se cambia en Ajustes → Navegador.
+- **Tus pestañas en la búsqueda y en la barra.** Con Marea conectada, escribe parte del título y salta a esa pestaña. El widget y el panel «Firefox» muestran cuáles suenan o duermen y te dejan silenciarlas o cerrarlas.
+- **Órdenes nuevas:** «pestañas», «cierra pestañas repetidas», «dormir pestañas», «silencia pestañas», «reabrir pestaña», «enfoque web 25» y «navegador».
+- **Ola, un gadget con vida.** Mira tu ratón, baila cuando suena música, suda si la PC trabaja mucho y duerme de noche. También hay un tema de escritorio nuevo, «Con compañía».
+- **Tres fondos animados:** Montañas (el sol y la luna siguen la hora), Nieve y Estrellas.
+- **Tres estilos de visualizador:** Marea, Luces y Anillo.
+
+### Marea, la extensión para Firefox
+- **Espacios** para separar trabajo y lo personal: al cambiar, las demás pestañas se esconden sin cerrarse.
+- **Buscador (Alt+K)** de pestañas, favoritos, historial y acciones.
+- **Pestañas que duermen** para liberar memoria. Nunca las fijas, las que suenan ni las que tienen texto sin enviar.
+- **Menos rastreo:** quita las marcas de los enlaces, detiene una lista corta de rastreadores y pulsa «rechazar» en los avisos de cookies.
+- **Herramientas de página:** modo oscuro por sitio, velocidad de los videos, vista de lectura, captura completa y enlace limpio.
+- **Enfoque:** pausa los sitios que te distraen por un rato.
+- **Pestaña nueva** con un mar en movimiento, tu agenda y tus tareas de SurfBar.
+- La conexión con SurfBar es opcional, la activas tú y no sale de tu PC.
+- **Por ahora se carga como complemento temporal:** Firefox la quita al cerrarse hasta que Mozilla la firme.
+
+## 1.14.1
+**Arreglos: Alt+Tab, el borde de abajo y la barra en otras posiciones.**
+
+- **Los gadgets ya no salen en Alt+Tab.** Aparecían como si fueran apps y se escondían al momento, porque SurfBar confundía el selector de Alt+Tab con un juego a pantalla completa. Al salir de un juego o un video, los gadgets vuelven detrás de tus ventanas, no encima.
+- **Sin franja abajo.** Con «Ocultar el dock automáticamente», las ventanas maximizadas llegan hasta el borde de la pantalla; antes quedaba una línea de 2 píxeles.
+- **Barra arriba o a los lados.** Al cambiarla de lado, la barra, su ventana y el panel abierto se mueven a la vez. Los paneles que se llenan después de abrirse (como Claude Code) ya no se salen de la pantalla, y Ajustes cabe aunque la barra sea grande.
+- **Barra a los lados:** la bandeja, la fecha, la batería, la luna y el progreso del día ya no salen como cuadros vacíos, y los iconos quedan centrados.
+- 5 pruebas automáticas nuevas.
+
+## 1.14.0
+**Tu uso de Claude Code en la barra, temas de escritorio en un clic, buscar en Ajustes y SurfBar desde la línea de comandos.**
+
+### Nuevo
+- **Widget de Claude Code.** Muestra cuántos tokens llevas hoy. Al pasar el ratón ves también las últimas 5 horas y cuántas respuestas fueron. Con un clic se abre un panel con la semana en barras y los modelos que usaste. Lo lee de los registros que Claude Code ya guarda en tu PC (`~/.claude/projects`): no inicia sesión, no usa tu cuenta y no envía nada. También con «uso de claude».
+- **Widget «Más memoria».** Dice qué app usa más memoria ahora (por ejemplo, «2.1 GB · chrome») y se actualiza cada 30 segundos. Un clic abre Optimizar → Procesos.
+- **Temas de escritorio.** Acomodan varios gadgets de una vez, en las esquinas, sin encimarse y ajustados a tu pantalla: Mínimo, Panel, Estación de música, Monitor del sistema, Reloj de escritorio y Enfoque. En Ajustes → Gadgets o escribiendo «escritorio enfoque». Tus notas y fotos se quedan, y el aviso trae un botón para deshacer.
+- **Buscar en Ajustes (Ctrl+K).** Escribe «opacidad», «perfiles» o «visualizador» y SurfBar te muestra en qué pestaña está. Un clic te lleva al ajuste y lo resalta.
+- **SurfBar desde la línea de comandos.** `SurfBar.exe --run "perfil noche"` hace lo mismo que escribirlo en la búsqueda. Sirve para accesos directos, el Programador de tareas o tus scripts. Si SurfBar ya está abierto, lo hace ahí mismo.
+- 8 pruebas automáticas nuevas.
+
+## 1.13.0
+**Perfiles, la rueda sobre la barra y una red de seguridad si SurfBar se cierra de golpe.**
+
+### Nuevo
+- **Perfiles.** Guarda cómo se ve SurfBar (colores, barra, widgets y fondo animado) con un nombre, y vuelve a él en un paso. En Ajustes → Fondo y color → Perfiles, o escribiendo «guarda perfil trabajo», «perfil trabajo» (o solo «trabajo») y «borra perfil trabajo». Hasta 8 perfiles.
+- **La rueda sobre la barra sube y baja el volumen**, en cualquier parte que no use la rueda para otra cosa (el reloj, el clima, los huecos). **Con Ctrl, el brillo** de la pantalla. Sobre los iconos de apps no pasa nada, para que un roce de la rueda no cambie el volumen.
+
+### Arreglado
+- **Si SurfBar se cerraba de golpe** (un fallo o cerrarlo desde el Administrador de tareas), la barra de Windows se quedaba escondida y las ventanas movidas con el escritorio infinito quedaban fuera de la pantalla. Ahora el ayudante de Windows lo nota y deja todo como estaba: la barra de Windows vuelve, el espacio del escritorio también y las ventanas regresan al centro.
+- 7 pruebas automáticas nuevas.
+
+### Cambiado
+- El instalador ya no pone un acceso directo de SurfBar en el escritorio; sigue en el menú Inicio.
+
+## 1.12.1
+**Arreglos del escritorio infinito y de la barra.**
+
+- **El fondo se mueve contigo.** Al girar la rueda sobre el escritorio, el fondo animado (o tu foto) se desliza junto con las ventanas, así se nota que te moviste.
+- **El aviso de centrar ya no estorba.** Sale unos segundos mientras te mueves y se va solo. El botón del mapa queda marcado con un punto mientras estás fuera del centro.
+- **Una app abierta ya no sale dos veces.** Las apps de la Tienda (Claude, Spotify…) se juntan con su icono anclado en vez de aparecer aparte.
+- **Barra arriba o a los lados:** los avisos ya no se repiten ni tapan el panel abierto.
+
+## 1.12.0
+**Escritorio infinito: tu escritorio ya no se acaba en el borde de la pantalla.**
+
+### Nuevo
+- **Muévete con la rueda.** La rueda del ratón sobre el escritorio vacío desliza tus ventanas a los lados, como si el escritorio siguiera más allá de la pantalla. Con Mayús, arriba y abajo. Las ventanas maximizadas también se mueven; las minimizadas y las de SurfBar se quedan quietas.
+- **Mapa del escritorio.** Muestra tu pantalla y dónde quedó cada ventana. Haz clic en una ventana para traerla al centro, o en **Centrar** para que cada ventana vuelva a donde estaba antes de moverte.
+- **Nunca te pierdes.** Mientras estés fuera del centro aparece el aviso «Estás fuera del centro», con su botón Centrar. Al cerrar SurfBar, todo vuelve solo a su lugar.
+- Lo encuentras en Ajustes → Fondo y color (ahí también se apaga), con el widget «Mapa del escritorio» o buscando «mapa» o «centrar».
+
+## 1.11.0
+**El fondo animado por fin se ve en Windows 11 nuevo, y Ajustes a un clic.**
+
+### Arreglado
+- **El fondo animado no se veía** en Windows 11 24H2 y posteriores: el visualizador, «Tu fondo», el reloj grande y los estilos animados se dibujaban en una capa que Windows ya no muestra. Ahora van justo debajo de los iconos del escritorio, donde sí se ven.
+- **El selector «Estilo de las barras» no hacía nada:** guardaba el cambio con un nombre vacío. Ahora Barras, Espejo y Onda cambian al momento, y el ajuste roto se borra solo.
+- **El visualizador solo se movía a la izquierda:** las barras ahora usan todo el ancho, también con los agudos.
+
+### Nuevo
+- **Engrane de Ajustes en el dock:** un clic y estás en Ajustes. Se agrega solo una vez; si lo quitas, no vuelve.
+- **Ajustes abre en «Inicio»** desde el clic derecho del dock, con lo nuevo a la vista.
+- 5 pruebas automáticas nuevas.
+
+## 1.10.0
+**Tu escritorio con ritmo: visualizador de audio, colores de tu fondo y Ajustes renovados. Y menos fallos.**
+
+### Arreglado
+- **Clics en el dock que a veces no hacían nada.** Todo lo de Windows pasaba por un solo proceso que atendía un pedido a la vez: si estaba leyendo tus apps, el Wi-Fi o los dispositivos (hasta 60 s), cambiar de ventana esperaba y fallaba. Ahora lo lento y los iconos van por carriles aparte, y los clics responden al momento.
+- **SurfBar podía cerrarse solo** («EPIPE») si el ayudante de Windows se caía justo mientras le pedía algo. Ahora esa petición falla con calma y el ayudante se vuelve a abrir.
+- **Los botones del reproductor fallaban** con «An object could not be cloned» al pausar o cambiar de canción en otra app.
+- La pestaña elegida en Ajustes ahora se distingue siempre de la que tiene el foco del teclado.
+- Los títulos largos de canciones se desvanecen al final en vez de cortarse a media letra.
+
+### Nuevo
+- **Visualizador de audio.** Barras que bailan con lo que suena en tu PC (Liquid, Spotify, YouTube…), en tres estilos: barras, espejo y onda. Puedes ponerlas a lo largo de la parte de abajo del escritorio o en el nuevo gadget «Visualizador». Se pausa cuando una ventana tapa el escritorio y no graba nada.
+- **«Tu fondo» como fondo animado:** tu fondo de pantalla de siempre, con el visualizador y el reloj grande encima.
+- **Colores de tu fondo.** El color de acento sale de tu fondo de pantalla, y la barra, los paneles y los gadgets toman un tono oscuro de ese color. Cambia solo cuando cambias de fondo. Si eliges un color a mano, se desactiva.
+- **Ajustes renovados:** más grandes, con una página de **Inicio** (saludo, tu equipo de un vistazo, accesos rápidos) y una pestaña **Fondo y color** con todo lo visual en un solo lugar.
+- **Paneles con el mismo acabado que la barra:** vidrio, un toque de tu color arriba y bordes teñidos.
+- 9 pruebas automáticas nuevas (colores del fondo, bandas del visualizador, carriles del ayudante y los tres fallos de arriba).
+
 ## 1.9.0
 **La barra donde quieras, sin cortes, y un escritorio a tu medida.**
 

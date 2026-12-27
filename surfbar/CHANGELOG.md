@@ -1,5 +1,35 @@
 # SurfBar — cambios
 
+## 3.1.0
+**Archivos crece y trae su propia consola: PowershellSurf.**
+
+### PowershellSurf
+- **PowerShell dentro de Archivos (Ctrl+J).** Abre en la carpeta que estás viendo, con una portada y 33 utilidades en español: equipo, procesos, puertos, discos, archivos grandes, red, batería, programas y más. Escribe «surf» para ver qué hace cada una.
+- **«Limpiar consola»** quita la portada y deja un PowerShell normal.
+- **Conectada con tus archivos.** Lleva la consola a la carpeta de arriba, escribe la ruta de lo elegido o suelta archivos encima.
+- Lo que cierra apps o borra algo pregunta antes. No cambia la configuración de PowerShell.
+
+### Archivos
+- **Ctrl+K hace todo.** Escribe parte de una acción, un lugar, un archivo o una ruta.
+- **Fichas por tipo.** Deja a la vista solo las imágenes, los videos o los documentos de la carpeta.
+- **Ordenar por tipo** guarda los archivos sueltos en carpetas. Lo ves antes y se deshace de una vez.
+- **Comparar los dos paneles** elige lo que falta o es distinto en el otro.
+- **Medir las carpetas** muestra en la lista cuánto ocupa cada una.
+- **Pegar capturas y textos** los guarda como archivo.
+- **También:** carpeta nueva con lo elegido, archivos nuevos de seis tipos, accesos directos, huella SHA-256, reabrir pestañas (Ctrl+Mayús+T) e invertir lo elegido (Ctrl+I).
+- **Se actualiza sola.** Una descarga que termina aparece sin que hagas nada.
+
+### Arreglos
+- Mover entre discos ya no puede perder archivos si el original está en uso, y deshacer a medias conserva los nombres.
+- Supr ya no alcanza archivos que el filtro esconde ni los que están detrás de un cuadro.
+- Convertir imágenes acepta WebP, BMP y AVIF, y respeta la orientación de las fotos del celular.
+- Los textos antiguos de Windows muestran sus acentos.
+- Los menús y la selección con el ratón funcionan bien con el texto agrandado.
+- Volver a tu aspecto ya no borra otros ajustes que hayas cambiado.
+- La barra superior y la pantalla de descanso muestran bien la hora de 12 horas.
+
+Esta versión se descarga completa, porque trae piezas nuevas. Las siguientes volverán a ser ligeras.
+
 ## 3.0.0
 **Windows con otra cara: un explorador de archivos propio, diez sistemas completos y una barra superior.**
 

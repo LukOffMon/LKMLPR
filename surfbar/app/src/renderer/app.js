@@ -1138,7 +1138,7 @@
     const keys = [
       ['En cualquier lugar', [[hk, 'Abrir la búsqueda'], ['Ctrl+Alt+1…9', 'Abrir la app anclada 1…9'], ['Ctrl+Alt+G', 'Mostrar u ocultar los gadgets'], ['Ctrl+Alt+H', 'Mostrar u ocultar el dock'], ['Ctrl+Alt+M', 'Silenciar el micrófono'], ['Ctrl+Alt+Shift+R', 'Devolver la barra de Windows'], ['Windows', 'Inicio de SurfBar (si reemplaza la barra)']]],
       ['Ventanas y vistas', [['Ctrl+Alt+F', 'Archivos'], ['Ctrl+Alt+A', 'Lanzador'], ['Ctrl+Alt+O', 'Vista general'], ['Ctrl+Alt+← →', 'Mitad, tercio y dos tercios'], ['Ctrl+Alt+↑ ↓', 'Llenar o centrar'], ['Ctrl+Alt+Retroceso', 'Deshacer el acomodo'], ['Ctrl+Alt+T', 'Fijar encima']]],
-      ['En Archivos', [['Espacio', 'Vista rápida'], ['Ctrl+1…4', 'Cuadrícula, lista, columnas, galería'], ['F2', 'Renombrar uno o varios'], ['F6', 'Dos paneles'], ['Ctrl+T / Ctrl+W', 'Abrir o cerrar pestaña'], ['Ctrl+L', 'Escribir una ruta'], ['Ctrl+Z', 'Deshacer']]],
+      ['En Archivos', [['Ctrl+K', 'Hacer cualquier cosa escribiéndola'], ['Ctrl+J', 'PowershellSurf'], ['Espacio', 'Vista rápida'], ['Ctrl+1…4', 'Cuadrícula, lista, columnas, galería'], ['F2', 'Renombrar uno o varios'], ['F6', 'Dos paneles'], ['Ctrl+T / Ctrl+W', 'Abrir o cerrar pestaña'], ['Ctrl+Mayús+T', 'Reabrir la pestaña cerrada'], ['Ctrl+I', 'Invertir lo elegido'], ['Ctrl+L', 'Escribir una ruta'], ['Ctrl+Z', 'Deshacer']]],
       ['En la búsqueda', [['↑ ↓', 'Moverte por los resultados'], ['Enter', 'Ejecutar el resultado'], ['Ctrl+1…9', 'Ejecutar el resultado 1…9'], ['↑ con la caja vacía', 'Repetir lo último'], ['Esc', 'Cerrar']]],
       ['En el Inicio', [['Flechas', 'Moverte por las apps'], ['Enter', 'Abrir'], ['Escribir', 'Buscar directo']]],
       ['En los gadgets', [['Arrastrar', 'Moverlo (se alinea solo)'], ['Clic derecho', 'Tamaño, siempre visible, colores, quitar'], ['Doble clic', 'Abrir el panel completo (sistema, tiempo en pantalla)'], ['Teclas', 'La calculadora acepta el teclado y Ctrl+C']]],
@@ -2732,7 +2732,7 @@
         pane.innerHTML = `<div class="sect">Elige un sistema · cambia fondo, colores, barra y ventanas de una vez</div><div class="oslooks">${Object.entries(SurfOS.LOOKS).map(([id, l]) => `<button class="osl${o.look === id ? ' sel' : ''}" data-l="${id}"><canvas data-pic="${l.pic.slice(4)}"></canvas><i style="background:${l.s.accent}"></i><b>${esc(l.name)}</b><span>${esc(l.desc)}</span></button>`).join('')}</div>
           ${osState && osState.canUndoLook ? row('Volver a mi aspecto', 'Como estaba antes de elegir un sistema', `<button class="btn sm osundo">${I('undo')}Volver</button>`) : ''}
           <div class="sect">Barra superior</div>
-          ${row('Barra superior', S.hideTaskbar ? 'App activa, hora, música y volumen, arriba de la pantalla' : 'También oculta la barra de Windows', osw('topbar'))}
+          ${row('Barra superior', S.position === 'top' ? 'No se muestra mientras SurfBar esté arriba' : S.hideTaskbar ? 'App activa, hora, música y volumen, arriba de la pantalla' : 'También oculta la barra de Windows', osw('topbar'))}
           ${row('Material', '', osg('bar', [['glass', 'Cristal'], ['solid', 'Sólida'], ['clear', 'Transparente']]))}
           ${row('Título de la ventana', '', osw('barTitle'))}${row('Lo que suena', '', osw('barMusic'))}${row('CPU y memoria', '', osw('barStats'))}${row('Botones de la ventana', 'Minimizar, maximizar y cerrar, siempre en el mismo sitio', osw('barButtons'))}
           <div class="sect">Ventanas de todas las apps</div>
@@ -2756,13 +2756,14 @@
         const here = () => tab === 'os' && pane.isConnected, set = (p) => setSettings({ os: { ...S.os, ...p } }), op = (n, a1, a2) => api.os(n, a1, a2).catch((x) => toast(osErr(x), { error: true }));
         const cvs = $$('.osl canvas', pane), paint = () => { if (!pane.isConnected) return; const c = cvs.shift(); if (c) { SurfGallery.draw(c, c.dataset.pic, 260, 150); requestAnimationFrame(paint); } }; requestAnimationFrame(paint);
         const again = () => api.os('state').then((s) => { osState = s; if (here()) draw(); }).catch(() => {});
-        $$('.osl', pane).forEach((b) => { b.onclick = async () => { await op('look', b.dataset.l); toast(`Sistema «${SurfOS.LOOKS[b.dataset.l].name}»`); again(); }; });
+        $$('.osl', pane).forEach((b) => { b.onclick = async () => { if ((await op('look', b.dataset.l)) === true) toast(`Sistema «${SurfOS.LOOKS[b.dataset.l].name}»`); again(); }; });
         const un = $('.osundo', pane); if (un) un.onclick = async () => { await op('lookUndo'); again(); };
+        $$('.osw, .osx', pane).forEach((b) => { b.setAttribute('aria-label', $('.t', b.closest('.srow')).textContent); b.setAttribute('aria-pressed', b.classList.contains('on')); });
         $$('.osw', pane).forEach((b) => { b.onclick = () => set({ [b.dataset.o]: !S.os[b.dataset.o] }).then(draw); });
         $$('.osg', pane).forEach((g) => $$('button', g).forEach((b) => { b.onclick = () => set({ [g.dataset.o]: g.dataset.o === 'rest' ? +b.dataset.v : b.dataset.v }).then(draw); }));
         $$('input[data-o]', pane).forEach((r) => { const send = debounce((v) => set({ [r.dataset.o]: v }), 60); r.oninput = () => { r.style.setProperty('--p', `${((r.value - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = r.value + r.dataset.u; send(+r.value); }; });
         $$('select[data-c]', pane).forEach((s) => { s.onchange = () => set({ corner: { ...S.os.corner, [s.dataset.c]: s.value } }); });
-        $$('.osx', pane).forEach((b) => { b.onclick = async () => { const v = !exTw[b.dataset.x]; await op('exTweak', b.dataset.x, v); exTw[b.dataset.x] = v; if (here()) draw(); }; });
+        $$('.osx', pane).forEach((b) => { b.onclick = async () => { const v = !exTw[b.dataset.x]; await op('exTweak', b.dataset.x, v); exTw = await api.os('exTweaks').catch(() => exTw); if (here()) draw(); }; });
         $$('[data-op]', pane).forEach((b) => { b.onclick = () => { closePanel(); op(b.dataset.op); }; });
         $('.osfiles', pane).onclick = () => { closePanel(); op('files'); }; $('.ostiles', pane).onclick = () => openPanel('tiles', null, { force: true }); $('.osre', pane).onclick = () => api.sys.restartExplorer().then(() => toast('Explorador reiniciado')).catch((x) => toast(osErr(x), { error: true }));
         if (!osState) again(); if (!exTw && pane.isConnected) api.os('exTweaks').then((t) => { exTw = t || null; if (t && here()) draw(); }).catch(() => {});
