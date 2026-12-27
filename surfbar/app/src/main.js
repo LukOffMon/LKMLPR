@@ -20,7 +20,7 @@ const { createLiquidPlayer } = require('./liquid-player');
 const { createLiquidAccount, PARTITION: LIQUID_PARTITION } = require('./liquid-account');
 const { createClaudeUsage } = require('./claude-usage');
 const claudeUsage = createClaudeUsage();
-const { createFirefox } = require('./firefox');
+const { createBrowser } = require('./browser');
 let updating = false;
 
 const REPO = 'LukOffMon/LKMLPR';
@@ -34,7 +34,7 @@ let prevVersion = ''; // the version that ran before this one (for the "what's n
 app.setAppUserModelId('com.lkmr.surfbar');
 if (!isWin) app.commandLine.appendSwitch('enable-transparent-visuals');
 
-let firefox = null;
+let browser = null;
 let store, platform, win, tray, files, web, gadgets, liquid, player, account, liquidWin = null;
 let quitting = false;
 let awakeId = null;
@@ -234,7 +234,6 @@ function updateSettings(patch, opts = {}) {
   if (patch.wallColors === true) setTimeout(() => applyWallColors(true, true), 0);
   const s = store.setSettings(patch);
   if ('hotkey' in patch) registerHotkey();
-  if ('accent' in patch && firefox) firefox.push();
   if ('launchAtLogin' in patch) applyLoginItem();
   if (patch.liquid === false && player) player.cmd('pause').catch(() => {});
   if ('winKey' in patch || 'winNumbers' in patch) applyWinKey();
@@ -357,12 +356,12 @@ let manualHidden = false;
 
 let mediaSig = '';
 async function mediaTick() {
-  const wanted = store.settings.widgets.includes('media') || (gadgets && gadgets.list().some((g) => g.type === 'media' || g.type === 'buddy')) || (firefox && firefox.state().connected);
+  const wanted = store.settings.widgets.includes('media') || (gadgets && gadgets.list().some((g) => g.type === 'media' || g.type === 'buddy'));
   if (screenLocked || suspended || !wanted) return;
   try { lastMedia = await platform.media(); } catch { lastMedia = null; }
   // the same answer as last time (nothing playing, or paused) is not sent again
   const sig = JSON.stringify(lastMedia); if (sig === mediaSig) return;
-  mediaSig = sig; send('media', lastMedia); pushMusic();
+  mediaSig = sig; send('media', lastMedia);
 }
 
 // screen time: count active (non-idle, unlocked) seconds per day and per hour
@@ -587,7 +586,6 @@ function ipc() {
     const payload = { key, value: store.data[key] };
     if (win && !win.isDestroyed() && e.sender !== win.webContents) win.webContents.send('data', payload);
     if (gadgets) gadgets.broadcast('data', payload);
-    if (key === 'todos' || key === 'events') firefox.push();
     return true;
   });
   ipcMain.on('mouse:ignore', (_e, ignore) => { if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(!!ignore, { forward: true }); });
@@ -928,11 +926,7 @@ function ipc() {
     return null;
   });
   h('open:url', (url) => { if (typeof url === 'string' && /^(https?:|ms-settings:|ms-settings-[a-z-]+:|ms-availablenetworks:|ms-windows-store:)/.test(url)) return openWeb(url); return false; });
-  // 2.0: Firefox and Marea
-  h('firefox:state', () => firefox.state());
-  h('firefox:cmd', (cmd, args) => firefox.command(String(cmd), args));
-  h('firefox:setup', async () => { const st = await firefox.setup(); updateSettings({ marea: true }); return st; });
-  h('firefox:install', () => { const r = firefox.install(); if (r.manifest) shell.showItemInFolder(r.manifest); return r; });
+  h('browser:found', () => !!browser.find());
   h('clip:write', (text) => { clipboard.writeText(String(text)); return true; });
   h('notify', (title, body) => { if (Notification.isSupported()) new Notification({ title, body, icon: path.join(ASSETS, 'icon.png'), silent: false }).show(); return true; });
   h('calendar:import', async () => {
@@ -1200,7 +1194,7 @@ function setupLiquid() {
     liquid,
     data: store.data.liquid,
     save: (now) => store.saveData(now),
-    broadcast: () => { send('liquid', liquidState()); pushMusic(); },
+    broadcast: () => send('liquid', liquidState()),
     online: () => net.isOnline(),
     log: (t) => console.warn('Liquid player:', t),
     createWindow: createLiquidWindow,
@@ -1452,45 +1446,8 @@ function announceUpdate() {
 
 // 2.0: web links open in Firefox when it is chosen and installed; otherwise in the system's default browser
 function openWeb(url) {
-  if (/^https?:/i.test(url) && store.settings.browser === 'firefox' && firefox && firefox.open(url)) return true;
+  if (/^https?:/i.test(url) && store.settings.browser === 'firefox' && browser && browser.open(url)) return true;
   return shell.openExternal(url);
-}
-// The song for Marea's popup and new tab: Liquid, or whatever Windows is playing (same rule as the dock).
-function musicNow() {
-  const l = player ? player.state() : null, m = lastMedia && lastMedia.title && !/surfbar/i.test(String(lastMedia.app || '')) ? lastMedia : null;
-  const who = C.pickPlayer(l, m, store.settings.liquid);
-  if (who === 'liquid') return l && l.track ? { title: l.track.t.slice(0, 160), artist: l.track.a.slice(0, 160), playing: l.playing || l.loading, from: 'Liquid' } : { title: '', artist: '', playing: false, from: 'Liquid' };
-  return m && who === 'system' ? { title: String(m.title).slice(0, 160), artist: String(m.artist || '').slice(0, 160), playing: !!m.playing, from: '' } : null;
-}
-function musicCmd(cmd) {
-  if (musicNow() && musicNow().from === 'Liquid') return player.cmd(cmd).catch(() => {});
-  return platform.mediaCmd(cmd).then(() => setTimeout(mediaTick, 350)).catch(() => {});
-}
-let musicSig = '';
-function pushMusic() { if (!firefox || !store.settings.marea) return; const s = JSON.stringify(musicNow()); if (s !== musicSig) { musicSig = s; firefox.push(); } }
-
-function setupFirefox() {
-  firefox = createFirefox({
-    isWin, userData: app.getPath('userData'), exePath: process.execPath,
-    onChange: (st) => send('firefox', st),
-    onTask: (text, url) => {
-      store.data.todos.unshift({ id: crypto.randomUUID(), text: url ? `${text} · ${url}` : text, done: false, at: Date.now() });
-      store.data.todos.length = Math.min(store.data.todos.length, 500);
-      store.saveData();
-      const payload = { key: 'todos', value: store.data.todos };
-      send('data', payload); if (gadgets) gadgets.broadcast('data', payload);
-      firefox.push();
-    },
-    onMusic: (cmd) => musicCmd(cmd),
-    // what Marea shows: today's events, open tasks and the song that is playing
-    getState: () => ({
-      accent: store.settings.accent,
-      events: store.data.events.filter((e) => e && e.date === todayKey()).sort((a, b) => (a.time || '').localeCompare(b.time || '')).slice(0, 6).map((e) => `${e.time ? e.time + ' · ' : ''}${String(e.title || '').slice(0, 120)}`),
-      music: musicNow(),
-      todos: store.data.todos.filter((t) => t && !t.done).slice(0, 6).map((t) => String(t.text || '').slice(0, 160)),
-    }),
-  });
-  if (store.settings.marea && !selfTestOut) firefox.resume().catch((e) => console.error('marea', e.message));
 }
 
 async function boot() {
@@ -1511,7 +1468,8 @@ async function boot() {
   }
 
   setupLiquid();
-  setupFirefox();
+  browser = createBrowser({ isWin, userData: app.getPath('userData') });
+  if (!selfTestOut) browser.forgetMarea().then((done) => { if (done) console.log('Marea: connection with Firefox removed'); }).catch((e) => console.error('marea', e.message));
 
   if (isWin && app.isPackaged) {
     const left = updater.cleanupStaged(process.resourcesPath);
@@ -1580,7 +1538,6 @@ if (!restoreOnly && !selfTestOut && !app.requestSingleInstanceLock()) {
     try { if (trayOn) await Promise.race([platform.trayStop(), new Promise((r) => setTimeout(r, 2500))]); } catch { /* ignore */ }
     // never leave windows slid off the screen
     try { if (canvasMoved) await Promise.race([platform.canvasCenter(true), new Promise((r) => setTimeout(r, 2500))]); } catch { /* ignore */ }
-    try { if (firefox) firefox.stop(); } catch { /* ignore */ }
     try { if (player) player.destroy(); } catch { /* ignore */ }
     if (store) store.flush();
     if (platform) platform.stop();

@@ -26,19 +26,9 @@ npm run dist:win               # instalador + portable (en Windows)
 - **Instalador**: `.github/workflows/surfbar.yml` compila en Windows real, ejecuta la autoprueba nativa y sube `SurfBar-Setup-<versión>.exe` y `SurfBar-Portable-<versión>.exe` a la Release `surfbar-v<versión>`. Para sacar una versión nueva, sube `version` en `app/package.json`.
 - **Sitio**: `pages.yml` lo publica en https://lukoffmon.github.io/LKMLPR/surfbar/ con cada push a `main`.
 
-## Firefox y Marea
+## Navegador
 
-- `app/src/firefox/marea/` — la extensión (Manifest V2, sin dependencias). `lib.js` es la lógica pura que comparten sus páginas y las pruebas.
-- `app/src/firefox/index.js` — abre enlaces en Firefox y atiende el puente. `host.js` es el programa que Firefox arranca (mensajería nativa); solo pasa mensajes a SurfBar por una tubería local con nombre y clave nuevos en cada inicio.
-- «Preparar la conexión» escribe `%APPDATA%\SurfBar\marea\` y la clave `HKCU\Software\Mozilla\NativeMessagingHosts\com.lkmr.surfbar`. El desinstalador quita la clave.
-
-**Firmar Marea.** Firefox solo instala para siempre extensiones firmadas por Mozilla. Hace falta una cuenta en [addons.mozilla.org](https://addons.mozilla.org/developers/) y sus claves en `WEB_EXT_API_KEY` y `WEB_EXT_API_SECRET` (nunca en el repositorio). Luego:
-
-```bash
-npm run marea:sign             # deja el .xpi firmado en dist/
-```
-
-Copia ese archivo a `app/src/firefox/marea-firmada.xpi`: desde entonces el botón de Ajustes → Navegador la instala de forma permanente. Cada cambio en Marea necesita subir su `version` y firmarla otra vez.
+`app/src/browser.js` abre en Firefox los enlaces de SurfBar; sin Firefox, o si se elige así en Ajustes → Navegador, usa el navegador de Windows. La extensión Marea (2.0 a 2.2) se retiró en la 2.3: al arrancar, SurfBar borra la carpeta `%APPDATA%\SurfBar\marea\` y la clave de registro que usaba.
 
 ## Créditos
 

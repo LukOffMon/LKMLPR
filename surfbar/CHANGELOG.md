@@ -1,5 +1,13 @@
 # SurfBar — cambios
 
+## 2.3.0
+
+Firefox queda solo como tu navegador: SurfBar abre ahí los enlaces y nada más.
+
+- **Sin Marea.** Se retiran la extensión, su conexión con SurfBar y lo que dependía de ella: el widget y el panel «Firefox», las pestañas en la búsqueda y sus órdenes. Al actualizar, SurfBar borra lo que dejó en tu PC.
+- **Los enlaces siguen abriendo en Firefox.** Se cambia en Ajustes → Navegador.
+- Si agregaste Marea a Firefox y todavía aparece, quítala en Firefox → Complementos y temas.
+
 ## 2.2.0
 
 Una galería de fondos para tu escritorio, con 35 hechos para SurfBar y lugar para los tuyos.
