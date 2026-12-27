@@ -34,7 +34,7 @@
   // ---------------------------------------------------------------- settings
   const CORNER_ACTIONS = { '': 'Nada', overview: 'Vista general', launcher: 'Lanzador', files: 'Archivos', desktop: 'Mostrar el escritorio', rest: 'Pantalla de descanso', lock: 'Bloquear' };
   const OS_DEFAULTS = {
-    topbar: false, bar: 'glass', barTitle: true, barMusic: true, barStats: false, barButtons: true,
+    topbar: false, bar: 'glass', barTitle: true, barMusic: true, barStats: false, barButtons: false,
     borders: false, borderQuiet: true, titlebars: false, corners: 'default', gap: 8, exGlass: 100,
     winE: false, filesHere: true, tileKeys: true, corner: { tl: '', tr: '', bl: '', br: '' },
     rest: 0, restMusic: true, splash: false, chime: false, look: '',
@@ -163,6 +163,29 @@
     return { missing, different };
   }
 
-  const API = { familyOf, compareFolders, LOOKS, LOOK_KEYS, lookPatch, lookSnapshot, lookRestore, OS_DEFAULTS, CORNER_ACTIONS, sanitizeOs, TILES, tileRect, rectOf, ARRANGE, arrange, moveToWork, matchScene, colorRef, ink, windowStyle, CORNER_ID, category, CATS: [...CATS.map((c) => c[0]), 'Sistema y más'], commands };
+  // What you type in Archivos' search box: words of the name, plus tipo: mas: menos: desde: dentro:
+  const plain = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const SINCE = { hoy: 1, semana: 7, mes: 31, ano: 366 };
+  function parseSearch(text) {
+    const o = { words: [], type: '', min: 0, max: 0, days: 0, inside: '', any: false };
+    const rest = String(text || '').replace(/(^|\s)(tipo|m[aá]s|menos|desde|dentro):(?:"([^"]*)"?|(\S*))/giu, (_, sp, key, quoted, bare) => {
+      const k = plain(key), raw = (quoted !== undefined ? quoted : bare) || '', v = plain(raw).trim(); if (!v) return ' ';
+      if (k === 'tipo') o.type = v.replace(/^\./, '').replace(/s$/, '');
+      else if (k === 'desde') o.days = SINCE[v] || (/^\d+d?$/.test(v) ? parseInt(v, 10) : 0);
+      else if (k === 'dentro') o.inside = v;
+      else { const m = v.match(/^(\d+(?:[.,]\d+)?)(kb|mb|gb)?$/); if (m) o[k === 'mas' ? 'min' : 'max'] = +m[1].replace(',', '.') * { kb: 1e3, mb: 1e6, gb: 1e9 }[m[2] || 'mb']; }
+      return ' ';
+    });
+    o.words = plain(rest).split(/\s+/).filter(Boolean); o.any = !!(o.words.length || o.type || o.min || o.max || o.days || o.inside); return o;
+  }
+  // everything but «dentro:», which needs the file itself. `i`: { name, kind, dir, size, mtime }
+  function matchesSearch(o, i, now = Date.now()) {
+    const n = plain(i.name); if (!o.words.every((w) => n.includes(w))) return false;
+    if (o.type && !(plain(i.kind).startsWith(o.type) || plain(familyOf(i.kind)).startsWith(o.type) || (!i.dir && n.endsWith('.' + o.type)))) return false;
+    if ((o.min || o.max || o.inside) && i.dir) return false;
+    return !(o.min && i.size < o.min) && !(o.max && i.size > o.max) && !(o.days && now - i.mtime > o.days * 864e5);
+  }
+
+  const API = { parseSearch, matchesSearch, familyOf, compareFolders, LOOKS, LOOK_KEYS, lookPatch, lookSnapshot, lookRestore, OS_DEFAULTS, CORNER_ACTIONS, sanitizeOs, TILES, tileRect, rectOf, ARRANGE, arrange, moveToWork, matchScene, colorRef, ink, windowStyle, CORNER_ID, category, CATS: [...CATS.map((c) => c[0]), 'Sistema y más'], commands };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.SurfOS = API;
 })(this);

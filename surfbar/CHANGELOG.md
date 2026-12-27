@@ -1,5 +1,33 @@
 # SurfBar — cambios
 
+## 3.2.0
+**Tu PC ya no se congela por SurfBar, la barra se acomoda bien y tu navegador entra en la búsqueda.**
+
+### Congelones
+- **El ratón ya no espera a SurfBar.** Cada movimiento del ratón en todo Windows pasaba por SurfBar; si estaba ocupada, el puntero se trababa. Ahora SurfBar solo pregunta dónde está el puntero.
+- **El teclado y la rueda tampoco esperan.** Esos avisos ya no se detienen aunque SurfBar esté trabajando.
+- **Un disco dormido o una unidad de red apagada** ya no paran la barra.
+
+### Barra superior
+- **Los 32 píxeles debajo de la barra vuelven a ser de tus apps.** Una franja invisible se quedaba con los clics de sus títulos y pestañas.
+- **Las ventanas maximizadas siguen a la barra** cuando Windows cambia el espacio disponible, en lugar de quedar debajo.
+- **Al abrir,** primero hace sitio y luego aparece.
+- **La barra transparente se vuelve opaca** sobre una ventana maximizada. Antes asomaban los iconos del escritorio.
+- **Sin botones repetidos.** Minimizar, maximizar y cerrar quedan apagados en la barra; vuelven en Ajustes → Sistema nuevo.
+
+### Navegador
+- **Tus marcadores en la búsqueda,** de Firefox, Chrome, Edge, Brave, Vivaldi u Opera. El historial es opcional y viene apagado. Solo se leen y no salen de tu PC.
+- **Ventana privada y ventana nueva** desde la búsqueda, el dock y la barra. Escribe «ventana privada», «privado recetas» o «github.com en chrome».
+- **Escribe una dirección** y se abre. Con Tab eliges otra ventana u otro navegador.
+- **Más buscadores** y cualquier navegador instalado en Ajustes → Navegador.
+
+### Archivos
+- **La Papelera, dentro de Archivos.** Mira lo borrado y restáuralo a su lugar. Borrar también se deshace con Ctrl+Z.
+- **Busca por tipo, tamaño, fecha o contenido** con el botón junto al filtro, o escribe «tipo:pdf más:100mb desde:semana».
+- **Ctrl+K busca en toda la PC** y abre páginas. También está en Inicio.
+- **De qué página se descargó** cada archivo, con enlace para volver a ella.
+- **Suelta o pega un enlace** en una carpeta y se guarda. Las páginas, los SVG y los PDF se abren en tu navegador.
+
 ## 3.1.0
 **Archivos crece y trae su propia consola: PowershellSurf.**
 

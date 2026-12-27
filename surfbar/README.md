@@ -34,9 +34,13 @@ Desde la 3.0, SurfBar trae su propio explorador de archivos (`src/explorer.js` e
 
 La actualización ligera solo cambia `app.asar` y `helper.ps1`. `scripts/make-update.js` anota la versión de Electron y la de node-pty; si la copia instalada tiene otras, SurfBar baja el instalador completo.
 
+## Ratón y teclado
+
+SurfBar no debe enganchar el ratón de Windows desde Electron: `setIgnoreMouseEvents(true, { forward: true })` hace que cada movimiento espere al hilo principal (hasta 300 ms por movimiento si está ocupado). `main.js` pregunta la posición del puntero (`pollMouse`) y el ayudante engancha la rueda solo mientras el puntero está sobre el escritorio. `tests/v32.test.js` lo vigila.
+
 ## Navegador
 
-`app/src/browser.js` abre en Firefox los enlaces de SurfBar; sin Firefox, o si se elige así en Ajustes → Navegador, usa el navegador de Windows. La extensión Marea (2.0 a 2.2) se retiró en la 2.3: al arrancar, SurfBar borra la carpeta `%APPDATA%\SurfBar\marea\` y la clave de registro que usaba.
+`app/src/browser.js` detecta Firefox, Chrome, Edge, Brave, Vivaldi y Opera, abre los enlaces en el que se elija en Ajustes → Navegador (o en el de Windows) y sabe pedir una ventana nueva o privada. Los marcadores y, si se enciende, el historial se leen de una copia temporal en la carpeta de SurfBar que se borra al terminar; nada se escribe en el navegador ni sale de la PC. La extensión Marea (2.0 a 2.2) se retiró en la 2.3: al arrancar, SurfBar borra la carpeta `%APPDATA%\SurfBar\marea\` y la clave de registro que usaba.
 
 ## Créditos
 

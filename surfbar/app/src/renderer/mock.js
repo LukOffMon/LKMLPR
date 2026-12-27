@@ -23,7 +23,7 @@
     dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
     city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
     autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,
-    os: window.SurfOS.sanitizeOs({}), browser: 'firefox', liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, desktopCanvas: true, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
+    os: window.SurfOS.sanitizeOs({}), browser: 'firefox', webBookmarks: true, webHistory: false, liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, desktopCanvas: true, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
   };
   try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
   if (params.has('reset')) store.settings = { ...defaults };
@@ -52,6 +52,7 @@
     return { windows: running, volume: vol, muted: tog.mute, cpu, mem, memTotal: 16e9, rx, tx, uptime: 3600 * 5 + 1234, history: hist, disk: { total: 512e9, free: 171e9 }, screen: { total: hours.reduce((a, b) => a + b, 0), hours } };
   };
   let media = { title: 'Golden Hour Drive', artist: 'Nova Lane', album: 'Coastline', app: 'Spotify', playing: true, position: 74, duration: 212 };
+  const SITES = [['Bandeja de entrada', 'mail.example.com'], ['Recetas de la abuela', 'recetas.example.org'], ['Documentación', 'docs.example.com']].map(([title, host]) => ({ title, host, url: `https://${host}/`, mark: true }));
   const FILES = [
     ['Vacaciones 2025.mp4', 'Video', 'C:\\Users\\tú\\Videos'], ['Vacaciones en Lisboa.jpg', 'Imagen', 'C:\\Users\\tú\\Pictures'], ['atardecer-vacaciones.png', 'Imagen', 'C:\\Users\\tú\\Pictures\\Viajes'],
     ['fotos-vacaciones', 'Carpeta', 'C:\\Users\\tú\\Pictures'], ['Presupuesto vacaciones.xlsx', 'Hoja de cálculo', 'C:\\Users\\tú\\Documents'], ['boletos-vacaciones.pdf', 'PDF', 'C:\\Users\\tú\\Downloads'],
@@ -130,7 +131,7 @@
     async setData(k, v) { data[k] = v; return true; },
     liquid: liq.api, onLiquid: on('liquid'),
     onSettings: on('settings'), onTick: on('tick'), onMedia: on('media'), onPanel: on('panel'), onPanelToggle: on('panelToggle'), onBlur: on('blur'), onToast: on('toast'), onHotkey: on('hotkey'),
-    ignoreMouse() {}, focus() {}, release() {}, ready() { window.__surfReady = true; }, reportError(m) { console.error('[surf]', m); },
+    onMouseAt(cb) { window.__mouseAt = cb; }, ignoreMouse(v) { window.__ignoring = v; }, focus() {}, release() {}, ready() { window.__surfReady = true; }, reportError(m) { console.error('[surf]', m); },
     apps: {
       async importTaskbar() { return 0; },
       async list() { return APPS.map(({ icon, ...a }) => a); },
@@ -188,7 +189,7 @@
     // 1.14 (demo data): a day of Claude Code use
     claude: { async usage() { return { available: true, today: 1843000, todayCacheRead: 21400000, todayReplies: 212, last5h: 612000, last5hReplies: 71, models: [{ name: 'Opus 5.5', tokens: 1510000 }, { name: 'Sonnet 5.5', tokens: 333000 }], days: [420000, 0, 797000, 1210000, 83000, 960000, 1843000], lastAt: Date.now() - 4 * 60000 }; } },
     onCliRun: on('cli:run'),
-    async browserFound() { return true; },
+    web: { async open(u) { if (u) window.open(u, '_blank', 'noopener'); return true; }, async list() { return { list: [{ id: 'firefox', name: 'Firefox' }, { id: 'chrome', name: 'Chrome' }, { id: 'edge', name: 'Edge' }], system: 'edge' }; }, async search(q) { const t = q.toLowerCase(); return SITES.filter((s) => (s.title + s.host).toLowerCase().includes(t)); } },
     __emit: emit, // demo only: lets the UI walkthrough fire main-process events (cli:run…)
     // 1.6 (demo data)
     tray: { async list() { return []; }, async click() { return true; } }, onTray() {},

@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { PIC } = require('./gallery-store');
 const { sanitizeOs, OS_DEFAULTS } = require('./renderer/os.js');
-const { GADGETS, PROFILE_KEYS, PROFILE_MAX, profileName, norm } = require('./renderer/core.js');
+const { BROWSER_IDS } = require('./browser.js');
+const { ENGINES, GADGETS, PROFILE_KEYS, PROFILE_MAX, profileName, norm } = require('./renderer/core.js');
 
 const DEFAULTS = Object.freeze({
   accent: '#3d8bff',
@@ -30,6 +31,8 @@ const DEFAULTS = Object.freeze({
   showRunning: true,
   searchEngine: 'google',
   browser: 'firefox',
+  webBookmarks: true, // the search also finds your browser's bookmarks
+  webHistory: false, // and the pages you visited, only if you ask for it
   recent: [],
   firstRun: true,
   winKey: true,
@@ -97,7 +100,7 @@ function sanitize(s) {
   o.displayId = typeof o.displayId === 'number' && isFinite(o.displayId) ? o.displayId : 0;
   o.position = ['bottom', 'top', 'left', 'right'].includes(o.position) ? o.position : 'bottom';
   o.units = o.units === 'f' ? 'f' : 'c';
-  for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast', 'trayMigrated', 'settingsMigrated']) o[k] = !!o[k];
+  for (const k of ['webBookmarks', 'webHistory', 'showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast', 'trayMigrated', 'settingsMigrated']) o[k] = !!o[k];
   o.trayHost = o.trayHost !== false;
   o.desktopCanvas = o.desktopCanvas !== false;
   o.os = sanitizeOs(o.os);
@@ -116,6 +119,8 @@ function sanitize(s) {
   }
   // 1.11: a gear on the dock so Settings is one click away. Added once, at the end; removing it sticks.
   if (!o.settingsMigrated) { o.settingsMigrated = true; if (!o.widgets.includes('settings')) o.widgets.push('settings'); }
+  // 3.2: the bar's own minimize/maximize/close sat right above the app's. Off once; turning them back on sticks.
+  if (!o.barButtonsMigrated) { o.barButtonsMigrated = true; o.os.barButtons = false; }
   // keys saved by a broken control (1.10's bar-style picker wrote one named "undefined")
   for (const k of ['undefined', 'null']) Reflect.deleteProperty(o, k);
   o.dockToggles = Array.isArray(o.dockToggles) ? [...new Set(o.dockToggles.filter((w) => typeof w === 'string'))].slice(0, 8) : DEFAULTS.dockToggles.slice();
@@ -123,8 +128,8 @@ function sanitize(s) {
   o.recent = Array.isArray(o.recent) ? o.recent.filter((r) => typeof r === 'string').slice(0, 8) : [];
   if (!o.city || typeof o.city.lat !== 'number' || typeof o.city.lon !== 'number') o.city = { ...DEFAULTS.city };
   o.hotkey = typeof o.hotkey === 'string' && o.hotkey.length < 40 ? o.hotkey : DEFAULTS.hotkey;
-  o.searchEngine = ['google', 'bing', 'duckduckgo'].includes(o.searchEngine) ? o.searchEngine : 'google';
-  o.browser = o.browser === 'system' ? 'system' : 'firefox';
+  o.searchEngine = Object.hasOwn(ENGINES, o.searchEngine) ? o.searchEngine : 'google';
+  o.browser = o.browser === 'system' || BROWSER_IDS.includes(o.browser) ? o.browser : 'firefox';
   delete o.marea; // the Firefox extension, removed in 2.3
   o.profiles = sanitizeProfiles(o.profiles);
   return o;
@@ -142,7 +147,7 @@ function sanitizeProfiles(list) {
     const given = PROFILE_KEYS.filter((k) => p.s[k] !== undefined);
     const picked = {}; for (const k of given) picked[k] = p.s[k];
     // migrations already ran for the live settings: a profile's widgets must come back exactly as saved
-    const clean = sanitize({ ...picked, trayMigrated: true, settingsMigrated: true });
+    const clean = sanitize({ ...picked, trayMigrated: true, settingsMigrated: true, barButtonsMigrated: true });
     const s = {}; for (const k of given) s[k] = clean[k];
     seen.add(norm(name));
     out.push({ name, s });

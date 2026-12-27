@@ -291,7 +291,7 @@ namespace SurfNative {
     static void Broadcast() { lastBroadcast = DateTime.UtcNow; SendNotifyMessage(new IntPtr(0xffff), taskbarCreated, IntPtr.Zero, IntPtr.Zero); }
 
     static void Changed() {
-      if (notifyTimer == null) notifyTimer = new System.Threading.Timer(delegate (object o) { try { Console.Out.WriteLine("{\"event\":\"tray\"}"); Console.Out.Flush(); } catch { } }, null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+      if (notifyTimer == null) notifyTimer = new System.Threading.Timer(delegate (object o) { Out.Send("{\"event\":\"tray\"}"); }, null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
       notifyTimer.Change(250, System.Threading.Timeout.Infinite);
     }
 
@@ -428,7 +428,9 @@ namespace SurfNative {
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
-    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendMessageT(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    // gives up after a second when Explorer is not answering
+    static IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l) { IntPtr r; return SendMessageT(h, msg, w, l, 0x0002, 1000, out r) == IntPtr.Zero ? IntPtr.Zero : r; }
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
@@ -563,7 +565,20 @@ namespace SurfNative {
       if (c[0] == w[0] && c[1] == w[1] && c[2] == w[2] && c[3] == w[3]) return false;
       var r = new RECT { Left = w[0], Top = w[1], Right = w[2], Bottom = w[3] };
       SystemParametersInfo(0x002F, 0, ref r, 0);
+      Refit(c, w);
       return true;
+    }
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    // Windows only moves maximized windows on the loud change, so the ones that filled the wrong area `c` stayed
+    // under SurfBar's bar. Each keeps the frame it hides past the edges (usually 8 px).
+    static void Refit(int[] c, int[] w) {
+      EnumWindows(delegate (IntPtr h, IntPtr l) {
+        RECT q; if (!IsWindowVisible(h) || !Zoomed(h) || !GetWindowRect(h, out q)) return true;
+        int f = c[0] - q.Left;
+        if (f < 0 || f > 24 || q.Top != c[1] - f || q.Right != c[2] + f || q.Bottom != c[3] + f) return true;
+        SetWindowPos(h, IntPtr.Zero, w[0] - f, w[1] - f, w[2] - w[0] + 2 * f, w[3] - w[1] + 2 * f, 0x0004 | 0x0010 | 0x0200 | 0x4000); // nozorder noactivate noownerzorder async
+        return true;
+      }, IntPtr.Zero);
     }
     public static int[] GetWorkArea() { var r = new RECT(); SystemParametersInfo(0x0030, 0, ref r, 0); return new int[] { r.Left, r.Top, r.Right, r.Bottom }; }
 
@@ -708,6 +723,11 @@ namespace SurfNative {
   // canvas and the screen a window onto it (Shift + wheel: up and down). The offset is kept so "center"
   // can always bring everything back. Maximized, minimized, tool and cloaked windows, and SurfBar's own
   // windows, never move. A low-level mouse hook on its own thread; the hook only queues, a worker moves.
+  // Events for SurfBar. Written from the thread pool: a hook that waited for the pipe (SurfBar busy, or a long
+  // answer being written) would hold back the keyboard or the mouse of the whole PC.
+  public static class Out {
+    public static void Send(string json) { System.Threading.ThreadPool.QueueUserWorkItem(delegate (object o) { try { Console.Out.WriteLine(json); Console.Out.Flush(); } catch { } }); }
+  }
   public class CanvasWin { public string t; public int x, y, w, h; }
   public static class Canvas {
     delegate IntPtr LLProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -743,6 +763,20 @@ namespace SurfNative {
     static IntPtr hook = IntPtr.Zero;
     static System.Threading.Thread thread, mover;
     static volatile bool enabled;
+    // The mouse hook sees every movement on the PC, so it is only in place while the pointer is over the bare desktop.
+    const uint HOOK = 0x8001;
+    static volatile uint hookThread;
+    static bool hooked;
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+    [DllImport("user32.dll")] static extern bool PeekMessage(out MSG m, IntPtr h, uint a, uint b, uint remove);
+    [DllImport("user32.dll")] static extern bool PostThreadMessage(uint tid, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out PT p);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    static void Watch() {
+      PT p; if (hookThread == 0 || !GetCursorPos(out p)) return;
+      bool want = enabled && OverDesktop(p);
+      if (want != hooked && PostThreadMessage(hookThread, HOOK, new IntPtr(want ? 1 : 0), IntPtr.Zero)) hooked = want;
+    }
     static uint ownPid;
     static int offX, offY;            // how far the canvas has slid from where it started
     static int wantX, wantY;          // still to move (the worker eases toward 0)
@@ -750,7 +784,7 @@ namespace SurfNative {
     static DateTime lastEmit = DateTime.MinValue;
     static readonly Dictionary<long, int[]> moved = new Dictionary<long, int[]>(); // how far each window was slid
     public static int Step = 240;     // pixels per wheel notch
-    public static bool Active { get { return hook != IntPtr.Zero; } }
+    public static bool Active { get { return enabled && hookThread != 0; } }
     public static int X { get { return offX; } }
     public static int Y { get { return offY; } }
 
@@ -758,11 +792,18 @@ namespace SurfNative {
       enabled = on; ownPid = (uint)pid;
       if (!on || thread != null) return;
       thread = new System.Threading.Thread(delegate () {
-        hook = SetWindowsHookEx(14, proc, GetModuleHandle(null), 0);
         MSG m;
-        while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
+        PeekMessage(out m, IntPtr.Zero, 0, 0, 0); // creates this thread's message queue
+        hookThread = GetCurrentThreadId();
+        while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
+          if (m.message != HOOK) continue;
+          bool want = m.w != IntPtr.Zero;
+          if (want && hook == IntPtr.Zero) hook = SetWindowsHookEx(14, proc, GetModuleHandle(null), 0);
+          else if (!want && hook != IntPtr.Zero) { UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
+        }
       });
       thread.IsBackground = true;
+      thread.Priority = System.Threading.ThreadPriority.Highest;
       thread.Start();
       mover = new System.Threading.Thread(Mover);
       mover.IsBackground = true;
@@ -808,10 +849,10 @@ namespace SurfNative {
           try { Move(dx, dy); } catch { }
           if ((DateTime.Now - lastEmit).TotalMilliseconds > 90 || (wantX == 0 && wantY == 0)) {
             lastEmit = DateTime.Now;
-            try { Console.Out.WriteLine("{\"event\":\"canvas\",\"x\":" + offX + ",\"y\":" + offY + "}"); Console.Out.Flush(); } catch { }
+            Out.Send("{\"event\":\"canvas\",\"x\":" + offX + ",\"y\":" + offY + "}");
           }
           System.Threading.Thread.Sleep(14);
-        } else System.Threading.Thread.Sleep(30);
+        } else { Watch(); System.Threading.Thread.Sleep(60); }
       }
     }
     static bool Movable(IntPtr h) {
@@ -868,7 +909,7 @@ namespace SurfNative {
         }
         if (frames > 1) System.Threading.Thread.Sleep(14);
       }
-      try { Console.Out.WriteLine("{\"event\":\"canvas\",\"x\":0,\"y\":0}"); Console.Out.Flush(); } catch { }
+      Out.Send("{\"event\":\"canvas\",\"x\":0,\"y\":0}");
     }
     // put a canvas point at the middle of the screen: (x, y) in screen pixels as the map shows them
     public static void Go(int dx, int dy) { lock (gate) { wantX += dx; wantY += dy; } }
@@ -917,6 +958,7 @@ namespace SurfNative {
         while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
       });
       thread.IsBackground = true;
+      thread.Priority = System.Threading.ThreadPriority.Highest; // every key press on the PC passes through here
       thread.Start();
     }
     static IntPtr Hook(int n, IntPtr w, IntPtr l) {
@@ -932,18 +974,18 @@ namespace SurfNative {
               winDown = false;
               // a lone press, or one whose other key SurfBar swallowed, would open the Start menu: block it
               if (lone || swallowed) { keybd_event(0xFF, 0, 0, UIntPtr.Zero); keybd_event(0xFF, 0, 2, UIntPtr.Zero); }
-              if (lone) { try { Console.Out.WriteLine("{\"event\":\"winkey\"}"); Console.Out.Flush(); } catch { } }
+              if (lone) { Out.Send("{\"event\":\"winkey\"}"); }
               swallowed = false;
             }
           } else if (winDown && down) {
             other = true;
             if (combo != 0 && k.vk == combo && GetAsyncKeyState(0x11) >= 0 && GetAsyncKeyState(0x12) >= 0 && GetAsyncKeyState(0x10) >= 0) {
-              if (swallowUp != k.vk) { try { Console.Out.WriteLine("{\"event\":\"wincombo\"}"); Console.Out.Flush(); } catch { } } // once, not on every repeat
+              if (swallowUp != k.vk) { Out.Send("{\"event\":\"wincombo\"}"); } // once, not on every repeat
               swallowed = true; swallowUp = k.vk; return new IntPtr(1);
             }
             if (numbers && k.vk >= 0x31 && k.vk <= 0x39) {
               swallowed = true; swallowUp = k.vk;
-              try { Console.Out.WriteLine("{\"event\":\"winnum\",\"n\":" + (k.vk - 0x30) + "}"); Console.Out.Flush(); } catch { }
+              Out.Send("{\"event\":\"winnum\",\"n\":" + (k.vk - 0x30) + "}");
               return new IntPtr(1);
             }
           } else if (up && swallowUp != 0 && k.vk == swallowUp) { swallowUp = 0; return new IntPtr(1); }
@@ -1003,6 +1045,38 @@ namespace SurfNative {
           }
         }
       } finally { DeleteObject(hbm); }
+    }
+  }
+  // ---------- 3.2: reads a database with the SQLite that comes with Windows (bookmarks and history, always a copy) ----------
+  public static class Db {
+    const string L = "winsqlite3.dll";
+    [DllImport(L)] static extern int sqlite3_open_v2(byte[] file, out IntPtr db, int flags, IntPtr vfs);
+    [DllImport(L)] static extern int sqlite3_close(IntPtr db);
+    [DllImport(L)] static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr st, IntPtr tail);
+    [DllImport(L)] static extern int sqlite3_step(IntPtr st);
+    [DllImport(L)] static extern int sqlite3_finalize(IntPtr st);
+    [DllImport(L)] static extern int sqlite3_column_count(IntPtr st);
+    [DllImport(L)] static extern IntPtr sqlite3_column_text(IntPtr st, int i);
+    [DllImport(L)] static extern int sqlite3_column_bytes(IntPtr st, int i);
+    static byte[] Z(string s) { return Encoding.UTF8.GetBytes(s + "\0"); }
+    // one string: rows end in U+001E and columns in U+001F
+    public static string Read(string file, string sql) {
+      IntPtr db, st = IntPtr.Zero; int rc = sqlite3_open_v2(Z(file), out db, 2, IntPtr.Zero); // read-write: a copy with its own -wal
+      try {
+        if (rc != 0) throw new Exception("sqlite open " + rc);
+        rc = sqlite3_prepare_v2(db, Z(sql), -1, out st, IntPtr.Zero); if (rc != 0) throw new Exception("sqlite " + rc);
+        var o = new StringBuilder(); int n = sqlite3_column_count(st);
+        while ((rc = sqlite3_step(st)) == 100) {
+          for (int i = 0; i < n; i++) {
+            IntPtr p = sqlite3_column_text(st, i); int len = sqlite3_column_bytes(st, i);
+            if (p != IntPtr.Zero && len > 0) { var b = new byte[len]; Marshal.Copy(p, b, 0, len); o.Append(Encoding.UTF8.GetString(b).Replace('\u001e', ' ').Replace('\u001f', ' ')); }
+            o.Append('\u001f');
+          }
+          o.Append('\u001e');
+        }
+        if (rc != 101) throw new Exception("sqlite step " + rc);
+        return o.ToString();
+      } finally { if (st != IntPtr.Zero) sqlite3_finalize(st); if (db != IntPtr.Zero) sqlite3_close(db); }
     }
   }
 // ---------- 3.0: other apps' windows: where they are, how they look ----------
@@ -1500,6 +1574,7 @@ function Invoke-Cmd($cmd, $a) {
     'mute.set' { [SurfNative.Audio]::SetMute(0, [bool]$a.value); return $true }
     'apps' { return (Get-Apps) }
     'icon' { return [SurfNative.Thumbs]::Png([string]$a.path, [int]$a.size, [int]$a.flags) }
+    'db.read' { return [SurfNative.Db]::Read([string]$a.path, [string]$a.sql) }
     'win.bottom' { foreach ($h in @($a.hwnds)) { [SurfNative.Win]::ToBottom([long]$h) }; return $true }
     'focus' { return [SurfNative.Win]::Focus([long]$a.hwnd, [bool]$a.toggle) }
     'close' { [SurfNative.Win]::Close([long]$a.hwnd); return $true }

@@ -52,6 +52,12 @@
     setIgnore(!e.target.closest('#dock, .panel, .toast'));
   });
   document.addEventListener('mouseleave', () => { if (!dragLock && !current) setIgnore(true); });
+  // while clicks go through, the main process says where the pointer is; everything else keeps listening to mousemove
+  api.onMouseAt((p) => {
+    if (!ignoring) return;
+    if (!p) { document.dispatchEvent(new MouseEvent('mouseleave')); return; }
+    (document.elementFromPoint(p.x, p.y) || document.documentElement).dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: p.x, clientY: p.y }));
+  });
 
   // ------------------------------------------------------------------ toasts
   function toast(text, opts = {}) {
@@ -1956,7 +1962,19 @@
   const recentAdd = (q) => { const r = [q, ...S.recent.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 6); setSettings({ recent: r }); };
   const rateCache = new Map();
   const netCache = new Map();
-  function engineUrl(q) { const e = encodeURIComponent(q); return S.searchEngine === 'bing' ? `https://www.bing.com/search?q=${e}` : S.searchEngine === 'duckduckgo' ? `https://duckduckgo.com/?q=${e}` : `https://www.google.com/search?q=${e}`; }
+  const engineUrl = (q) => C.engineUrl(S.searchEngine, q);
+  let WEB = { list: [], system: null }; // installed browsers and Windows' default
+  const loadWeb = () => api.web.list().then((r) => { WEB = r; }).catch(() => {});
+  const webName = (id) => (WEB.list.find((b) => b.id === id) || {}).name || '';
+  const browserName = () => webName(S.browser) || webName(WEB.system) || 'el navegador de Windows';
+  const openWeb = (url, o) => { closePanel(); return api.web.open(url, o).catch((err) => toast(osErr(err), { error: true, icon: 'globe' })); };
+  // what else can be done with an address: the Tab menu of the search
+  function webMore(url) {
+    const mine = webName(S.browser) ? S.browser : WEB.system;
+    return [['Abrir', 'external', () => openWeb(url, {})], ['Ventana privada', 'lock', () => openWeb(url, { mode: 'private' })], ['Ventana nueva', 'desktop', () => openWeb(url, { mode: 'window' })],
+      ...WEB.list.filter((b) => b.id !== mine).map((b) => [`Abrir con ${b.name}`, 'globe', () => openWeb(url, { id: b.id })]),
+      ['Copiar enlace', 'copy', () => { api.copy(url); toast('Enlace copiado', { icon: 'copy' }); }]];
+  }
 
   const osErr = (err) => String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   async function runAction(a, q) {
@@ -1988,6 +2006,7 @@
       case 'panel': openPanel(a.panel, segs[a.panel] && segs[a.panel].el, { force: true, ...(a.opts || {}) }); return 'panel';
       case 'timer': startTimer(a.seconds, a.label || (a.pomodoro ? 'Pomodoro' : 'Temporizador')); break;
       case 'url': closePanel(); await api.openUrl(a.url); break;
+      case 'web': closePanel(); try { await api.web.open(a.url || '', { mode: a.mode, id: a.id }); } catch (err) { toast(osErr(err), { error: true, icon: 'globe' }); return true; } if (a.mode === 'private') return true; break; // a private search is not remembered here either
       case 'power': closePanel(); holdBlur++; try { await api.sys.power(a.cmd); } finally { setTimeout(() => holdBlur--, 300); } return true;
       case 'peek': closePanel(); await api.sys.peekTaskbar(); break;
       case 'importpins': { const n = await api.apps.importTaskbar(); toast(n ? `${n} apps importadas de la barra de Windows` : 'No hay apps nuevas que importar', { icon: 'pin' }); break; }
@@ -2029,9 +2048,10 @@
   function SearchPanel(opts) {
     const e = el('section', 'search', `<div class="results"></div><div class="inputbox"><input type="text" spellcheck="false" placeholder="Apps, archivos, widgets, cuentas… o dile al dock qué hacer"><div class="foot"><div class="hints"></div><button class="btn pri sm go"></button></div></div>`);
     const input = $('input', e), list = $('.results', e), hints = $('.hints', e), go = $('.go', e);
-    let histIdx = -1, userMoved = false, rows = [], sel = 0, q = '', seq = 0, filesRes = [], filesFor = '', moreEl = null, confirm = '';
+    let histIdx = -1, userMoved = false, rows = [], sel = 0, q = '', seq = 0, filesRes = [], filesFor = '', sitesRes = [], moreEl = null, confirm = '';
 
-    const ctx = () => ({ settings: S, toggles: TOG, volume: T.volume });
+    const ctx = () => ({ settings: S, toggles: TOG, volume: T.volume, browsers: WEB.list });
+    loadWeb(); api.web.search('').catch(() => {}); // bookmarks are ready by the time you type
     function appRows(query) {
       const boost = (a) => Math.min(0.15, Math.log2((USAGE[a.name] || 0) + 1) * 0.04);
       const scored = APPS.map((a) => { const s = C.fuzzyTypo(query, a.name); return [s, a, s ? s + boost(a) : 0]; }).filter(([s]) => s >= 0.5).sort((x, y) => y[2] - x[2]).slice(0, 5);
@@ -2071,7 +2091,16 @@
         ],
       }));
     }
+    function siteRows() {
+      return sitesRes.map((s) => ({
+        key: 'site:' + s.url, kind: 'site', primary: 'Abrir',
+        html: () => `<div class="ico">${I(s.mark ? 'star' : 'history')}</div><div class="tx"><div class="t">${esc(s.title)}</div><div class="s">${s.mark ? 'Marcador' : 'Historial'} · ${esc(s.host)}</div></div>`,
+        run: () => { openWeb(s.url, {}); return true; },
+        hints: [['↵', 'Abrir'], ['Tab', 'Más']], more: webMore(s.url),
+      }));
+    }
     function actionRow(a) {
+      const site = (a.type === 'url' && /^https?:/.test(a.url)) || (a.type === 'web' && a.url);
       return {
         key: 'act:' + a.key, kind: 'action', primary: a.primary || 'Ejecutar',
         html: () => `<div class="ico">${I(a.icon === 'toggle' ? 'toggle' : a.icon || 'spark')}</div><div class="tx"><div class="t">${esc(a.title)}</div><div class="s">${esc(a.sub || '')}</div></div>${a.swatch ? `<span class="sw" style="background:${a.swatch}"></span>` : ''}`,
@@ -2081,7 +2110,7 @@
           else if (r === true && a.type !== 'system') closePanel();
           return r;
         },
-        hints: [['↵', a.primary || 'Ejecutar'], ['↑↓', 'Elegir']],
+        hints: [['↵', a.primary || 'Ejecutar'], site ? ['Tab', 'Más'] : ['↑↓', 'Elegir']], more: site ? webMore(a.url) : undefined,
       };
     }
     function answerRow(ans) {
@@ -2151,13 +2180,14 @@
       if (it.actions.length) sections.push(['Acciones', it.actions.slice(0, 6).map(actionRow)]);
       if (it.widget) sections.push(['Widgets', widgetCards(it.widget)]);
       if (apps.length && !(apps[0].score >= 0.9 && !it.actions.length)) sections.push(['Apps', apps]);
+      if (sitesRes.length) sections.push([`En ${browserName()}`, siteRows()]);
       const fr = fileRows();
       if (fr.length) sections.push(['Archivos', fr]);
       sections.push(['', [{
         key: 'web', kind: 'web', primary: 'Buscar',
-        html: () => `<div class="ico">${I('globe')}</div><div class="tx"><div class="t">Buscar «${esc(q)}» en la web</div><div class="s">${S.searchEngine === 'bing' ? 'Bing' : S.searchEngine === 'duckduckgo' ? 'DuckDuckGo' : 'Google'} · Ctrl + ↵ desde cualquier resultado</div></div>`,
+        html: () => `<div class="ico">${I('globe')}</div><div class="tx"><div class="t">Buscar «${esc(q)}» en la web</div><div class="s">${esc(C.engineOf(S.searchEngine)[0])} · Ctrl + ↵ desde cualquier resultado</div></div>`,
         run: () => { closePanel(); recentAdd(q); api.openUrl(engineUrl(q)); return true; },
-        hints: [['↵', 'Buscar']],
+        hints: [['↵', 'Buscar'], ['Tab', 'Más']], more: webMore(engineUrl(q)),
       }]]);
       return sections;
     }
@@ -2255,13 +2285,18 @@
       if (my !== seq) return;
       filesRes = res; filesFor = query; draw(true);
     }, 110);
+    const fetchSites = debounce(async (query, my) => {
+      const res = await api.web.search(query).catch(() => []);
+      if (my !== seq || (!res.length && !sitesRes.length)) return;
+      sitesRes = res; draw(true);
+    }, 90);
     function onInput(fromHistory) {
       if (fromHistory !== true) histIdx = -1;
       q = input.value.trim(); confirm = ''; userMoved = false;
       const my = ++seq;
       if (filesFor && !q.toLowerCase().startsWith(filesFor.toLowerCase())) filesRes = [];
       draw();
-      if (q.length >= 2 && !C.looksLikeMath(q)) fetchFiles(q, my); else { filesRes = []; filesFor = ''; }
+      if (q.length >= 2 && !C.looksLikeMath(q)) { fetchFiles(q, my); fetchSites(q, my); } else { filesRes = []; filesFor = ''; sitesRes = []; }
     }
     input.addEventListener('input', onInput);
     input.addEventListener('keydown', (ev) => {
@@ -2604,7 +2639,7 @@
   // ---------- settings
   const ACCENTS = ['#3d8bff', '#ff3d7f', '#ff3b3b', '#ff8a1f', '#ffcc1f', '#22c55e', '#14b8a6', '#22d3ee', '#8b5cf6', '#e8edf5'];
   function SettingsPanel(opts) {
-    let exTw = null, osState = null; let tab = opts.tab || 'home', mineAsked = false, fxFound = null; // fxFound: is Firefox installed? asked when the tab opens
+    let exTw = null, osState = null; let tab = opts.tab || 'home', mineAsked = false, webOk = false; // webOk: the installed browsers are known, asked when the tab opens
     const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabpane"></div></div>`);
     wireClose(e);
     const previews = [];
@@ -2857,11 +2892,15 @@
         $('.sr', pane).onclick = () => openPanel('search', segs.search && segs.search.el, { force: true });
       } else if (tab === 'browser') {
         pane.innerHTML =
-          row('Abrir los enlaces en', S.browser === 'firefox' && fxFound === false ? 'No encontré Firefox en esta PC: por ahora uso el navegador de Windows' : 'Lo que abres desde SurfBar: búsquedas, sitios y enlaces', segc('browser', [['firefox', 'Firefox'], ['system', 'El de Windows']], S.browser)) +
-          row('Buscador', 'Para lo que buscas en la web desde SurfBar', segc('searchEngine', [['google', 'Google'], ['bing', 'Bing'], ['duckduckgo', 'DuckDuckGo']], S.searchEngine)) +
-          row('Predeterminado de Windows', 'Para los enlaces de tus otras apps. Windows pide que lo elijas tú: busca Firefox y pulsa «Establecer valor predeterminado».', '<button class="btn sm fxdef">Abrir en Windows</button>');
+          row('Abrir los enlaces en', S.browser !== 'system' && webOk && !webName(S.browser) ? `Ese navegador no está en esta PC: por ahora uso ${esc(browserName())}` : 'Lo que abres desde SurfBar: búsquedas, sitios y enlaces', `<select class="field webb" style="width:200px">${[...WEB.list.map((b) => [b.id, b.name]), ...(S.browser !== 'system' && !webName(S.browser) ? [[S.browser, S.browser[0].toUpperCase() + S.browser.slice(1)]] : []), ['system', `El de Windows${webName(WEB.system) ? ` (${webName(WEB.system)})` : ''}`]].map(([v, l]) => `<option value="${v}"${v === S.browser ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`) +
+          row('Buscador', 'Para lo que buscas en la web desde SurfBar', `<select class="field webe" style="width:200px">${Object.entries(C.ENGINES).map(([v, [l]]) => `<option value="${v}"${v === S.searchEngine ? ' selected' : ''}>${l}</option>`).join('')}</select>`) +
+          row('Buscar en tus marcadores', `Los de ${esc(browserName())}, al escribir en la búsqueda. Solo se leen y no salen de tu PC.`, sw('webBookmarks', S.webBookmarks)) +
+          row('Buscar en tu historial', 'También las páginas que has visitado. Apagado, SurfBar no lo lee.', sw('webHistory', S.webHistory)) +
+          row('Predeterminado de Windows', 'Para los enlaces de tus otras apps. Windows pide que lo elijas tú: busca tu navegador y pulsa «Establecer valor predeterminado».', '<button class="btn sm fxdef">Abrir en Windows</button>');
+        $('.webb', pane).onchange = (ev) => setSettings({ browser: ev.target.value }).then(draw);
+        $('.webe', pane).onchange = (ev) => setSettings({ searchEngine: ev.target.value });
         $('.fxdef', pane).onclick = () => api.openUrl('ms-settings:defaultapps');
-        if (fxFound === null) api.browserFound().then((v) => { fxFound = !!v; if (!v && tab === 'browser' && pane.isConnected) draw(); }).catch(() => {});
+        if (!webOk) loadWeb().then(() => { webOk = true; if (tab === 'browser' && pane.isConnected) draw(); });
       } else if (tab === 'system') {
         pane.innerHTML =
           row('Ocultar la barra de Windows', P.isWin ? 'SurfBar ocupa su lugar. Se restaura al salir.' : 'Solo en Windows', `<button class="sw2${S.hideTaskbar ? ' on' : ''}" data-k="hideTaskbar"${P.isWin ? '' : ' disabled style="opacity:.4"'}></button>`) +
