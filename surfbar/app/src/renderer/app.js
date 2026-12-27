@@ -1111,6 +1111,8 @@
     const groups = [
       ['Ajustes del dock', ['ponlo rosa', 'radio de esquinas 100', 'dock size 70', 'lupa 2.5x', 'opacidad 60', 'tema claro', 'dock arriba', 'reset']],
       ['Perfiles (1.13)', ['guarda perfil trabajo', 'perfil trabajo', 'perfiles', 'borra perfil trabajo']],
+      ['Sistema nuevo (3.0)', ['sistemas', 'sistema violeta', 'sistema lino', 'mi aspecto', 'barra superior', 'archivos', 'lanzador', 'vista general', 'pantalla de descanso']],
+      ['Ventanas (3.0)', ['ventanas', 'mitad izquierda', 'dos tercios', 'columna de lectura', 'acomodar ventanas', 'deshacer ventanas', 'solo esta ventana', 'siempre encima', 'transparencia ventana 80', 'guarda ventanas como trabajo', 'escena trabajo']],
       ['Escritorio y Claude (1.14)', ['escritorio enfoque', 'tema de escritorio panel', 'temas de escritorio', 'uso de claude']],
       ['Sistema', ['brillo 60', 'volumen 30', 'wifi off', 'apaga el bluetooth', 'mute', 'modo oscuro', 'bloquear', 'captura', 'apagar', 'reiniciar', 'suspender', 'bandeja', 'importar barra']],
       ['Configuración de Windows', ['pantalla', 'sonido', 'windows update', 'fondo de pantalla', 'impresoras', 'almacenamiento', 'apps de inicio', 'privacidad']],
@@ -1135,6 +1137,8 @@
     const hk = (P.hotkey || S.hotkey || 'Alt+Space').replace('Control', 'Ctrl');
     const keys = [
       ['En cualquier lugar', [[hk, 'Abrir la búsqueda'], ['Ctrl+Alt+1…9', 'Abrir la app anclada 1…9'], ['Ctrl+Alt+G', 'Mostrar u ocultar los gadgets'], ['Ctrl+Alt+H', 'Mostrar u ocultar el dock'], ['Ctrl+Alt+M', 'Silenciar el micrófono'], ['Ctrl+Alt+Shift+R', 'Devolver la barra de Windows'], ['Windows', 'Inicio de SurfBar (si reemplaza la barra)']]],
+      ['Ventanas y vistas', [['Ctrl+Alt+F', 'Archivos'], ['Ctrl+Alt+A', 'Lanzador'], ['Ctrl+Alt+O', 'Vista general'], ['Ctrl+Alt+← →', 'Mitad, tercio y dos tercios'], ['Ctrl+Alt+↑ ↓', 'Llenar o centrar'], ['Ctrl+Alt+Retroceso', 'Deshacer el acomodo'], ['Ctrl+Alt+T', 'Fijar encima']]],
+      ['En Archivos', [['Espacio', 'Vista rápida'], ['Ctrl+1…4', 'Cuadrícula, lista, columnas, galería'], ['F2', 'Renombrar uno o varios'], ['F6', 'Dos paneles'], ['Ctrl+T / Ctrl+W', 'Abrir o cerrar pestaña'], ['Ctrl+L', 'Escribir una ruta'], ['Ctrl+Z', 'Deshacer']]],
       ['En la búsqueda', [['↑ ↓', 'Moverte por los resultados'], ['Enter', 'Ejecutar el resultado'], ['Ctrl+1…9', 'Ejecutar el resultado 1…9'], ['↑ con la caja vacía', 'Repetir lo último'], ['Esc', 'Cerrar']]],
       ['En el Inicio', [['Flechas', 'Moverte por las apps'], ['Enter', 'Abrir'], ['Escribir', 'Buscar directo']]],
       ['En los gadgets', [['Arrastrar', 'Moverlo (se alinea solo)'], ['Clic derecho', 'Tamaño, siempre visible, colores, quitar'], ['Doble clic', 'Abrir el panel completo (sistema, tiempo en pantalla)'], ['Teclas', 'La calculadora acepta el teclado y Ctrl+C']]],
@@ -1639,6 +1643,22 @@
   }
 
   // ---------- what's new after an update
+  // 3.0: windows, one by one or all at once, and the scenes you saved
+  function TilesPanel() {
+    const e = el('section', 'settings', head('Acomodar ventanas', 'La última ventana que usaste, o todas a la vez') + '<div class="pbody" style="padding:4px 16px 16px"></div>'), body = $('.pbody', e); wireClose(e);
+    const op = (n, x, keep) => { if (!keep) closePanel(); return api.os(n, x).catch((er) => toast(osErr(er), { error: true })); }, mini = (f) => `<span class="tmini">${f.map((r) => `<i style="left:${r[0] * 100}%;top:${r[1] * 100}%;width:${r[2] * 100}%;height:${r[3] * 100}%"></i>`).join('')}</span>`;
+    const ALL = { grid: [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]], main: [[0, 0, .6, 1], [.6, 0, .4, .5], [.6, .5, .4, .5]], cols: [[0, 0, .333, 1], [.333, 0, .333, 1], [.666, 0, .334, 1]] };
+    async function draw() {
+      const st = await api.os('state').catch(() => ({ scenes: [], displays: 1 }));
+      body.innerHTML = `<div class="sect">Esta ventana</div><div class="tgrid">${Object.entries(SurfOS.TILES).map(([id, [l, f]]) => `<button data-t="${id}" title="${l}" aria-label="${l}">${mini([f])}</button>`).join('')}</div><div class="chips" style="margin-top:10px"><button class="chip-btn" data-op="pin">Fijar o soltar encima</button><button class="chip-btn" data-op="only">Dejar solo esta</button>${st.displays > 1 ? '<button class="chip-btn" data-op="monitor">A la otra pantalla</button>' : ''}<button class="chip-btn" data-op="untile">Deshacer</button></div>
+        <div class="sect">Todas las de esta pantalla</div><div class="tgrid big">${Object.entries(SurfOS.ARRANGE).map(([k, l]) => `<button data-a="${k}">${mini(ALL[k])}<b>${l}</b></button>`).join('')}</div>
+        <div class="sect">Escenas · qué app va en cada lugar</div><div class="srow"><div class="tx"><input class="field scn" maxlength="30" placeholder="Trabajo, Clases, Edición…" aria-label="Nombre de la escena"></div><button class="btn sm scs">${I('import')}Guardar</button></div>${st.scenes.map((s, i) => `<div class="srow"><div class="tx"><div class="t">${esc(s.name)}</div><div class="s">${s.n} ${s.n === 1 ? 'ventana' : 'ventanas'}</div></div><button class="btn sm" data-s="${i}">Restaurar</button><button class="iconbtn" data-d="${i}" title="Borrar" aria-label="Borrar ${esc(s.name)}">${I('trash')}</button></div>`).join('')}`;
+      $$('[data-t]', body).forEach((b) => { b.onclick = () => op('tile', b.dataset.t); }); $$('[data-op]', body).forEach((b) => { b.onclick = () => op(b.dataset.op); }); $$('[data-a]', body).forEach((b) => { b.onclick = () => op('arrange', b.dataset.a); });
+      const n = $('.scn', body), save = async () => { if (!n.value.trim()) { n.focus(); return; } await op('sceneSave', n.value.trim(), true); draw(); }; $('.scs', body).onclick = save; n.onkeydown = (ev) => { if (ev.key === 'Enter') save(); };
+      $$('[data-s]', body).forEach((b) => { b.onclick = () => op('sceneApply', st.scenes[+b.dataset.s].name); }); $$('[data-d]', body).forEach((b) => { b.onclick = async () => { await op('sceneDelete', st.scenes[+b.dataset.d].name, true); draw(); }; });
+    }
+    draw(); return { el: e };
+  }
   function WhatsNewPanel() {
     const e = el('section', 'data', head(`Novedades de SurfBar ${P.version || ''}`, 'Lo que cambió en esta versión') + '<div class="pbody"><div class="empty">Cargando…</div></div>');
     wireClose(e);
@@ -1646,7 +1666,8 @@
       const sub = $('.phead .sub', e); if (sub && c.since) sub.textContent = `Todo lo nuevo desde la ${c.since}, la versión que tenías`;
       const lines = String(c.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
       const html = lines.map((l) => l.startsWith('### ') ? `<div class="sect">${esc(l.slice(4))}</div>` : /^[-*]\s/.test(l) ? `<div class="trow" style="align-items:flex-start"><span style="color:var(--accent)">${I('check')}</span><div class="tx"><div class="s" style="color:var(--text);font-size:12.5px">${esc(l.slice(2)).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</div></div></div>` : `<p class="muted" style="margin:6px 8px">${esc(l)}</p>`).join('');
-      $('.pbody', e).innerHTML = html || '<div class="empty">Esta versión trae mejoras y correcciones.</div>';
+      $('.pbody', e).innerHTML = (/^3\./.test(P.version || '') ? `<div class="srow"><div class="tx"><div class="t">Cambia todo Windows de una vez</div><div class="s">10 sistemas: fondo, colores, barra superior y ventanas. Puedes volver al tuyo</div></div><button class="btn sm pri nwos">${I('brush')}Elegir</button></div>` : '') + (html || '<div class="empty">Esta versión trae mejoras y correcciones.</div>');
+      const nw = $('.nwos', e); if (nw) nw.onclick = () => openPanel('settings', null, { force: true, tab: 'os' });
     }).catch(() => {});
     return { el: e };
   }
@@ -1937,9 +1958,11 @@
   const netCache = new Map();
   function engineUrl(q) { const e = encodeURIComponent(q); return S.searchEngine === 'bing' ? `https://www.bing.com/search?q=${e}` : S.searchEngine === 'duckduckgo' ? `https://duckduckgo.com/?q=${e}` : `https://www.google.com/search?q=${e}`; }
 
+  const osErr = (err) => String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   async function runAction(a, q) {
     switch (a.type) {
       case 'setting': await setSettings({ [a.setting]: a.value }); break;
+      case 'os': closePanel(); try { const r = await api.os(a.op, a.arg); if (r === false) return false; } catch (err) { toast(osErr(err), { error: true }); return true; } if (a.done) toast(a.done); if (q) recentAdd(q); return true;
       case 'deskTheme': if (!(await applyDeskTheme(a.theme))) return false; if (q) recentAdd(q); return true;
       case 'profileSave': await setSettings({ profiles: C.saveProfile(S.profiles, a.name, S) }); break;
       case 'profileApply': { const p = C.findProfile(S.profiles, a.name); if (!p) return false; await setSettings({ ...p.s }); break; }
@@ -2581,11 +2604,11 @@
   // ---------- settings
   const ACCENTS = ['#3d8bff', '#ff3d7f', '#ff3b3b', '#ff8a1f', '#ffcc1f', '#22c55e', '#14b8a6', '#22d3ee', '#8b5cf6', '#e8edf5'];
   function SettingsPanel(opts) {
-    let tab = opts.tab || 'home', mineAsked = false, fxFound = null; // fxFound: is Firefox installed? asked when the tab opens
+    let exTw = null, osState = null; let tab = opts.tab || 'home', mineAsked = false, fxFound = null; // fxFound: is Firefox installed? asked when the tab opens
     const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabpane"></div></div>`);
     wireClose(e);
     const previews = [];
-    const tabs = [['home', 'Inicio', 'star'], ['look', 'Fondo y color', 'image'], ['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['browser', 'Navegador', 'globe'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
+    const tabs = [['home', 'Inicio', 'star'], ['look', 'Fondo y color', 'image'], ['os', 'Sistema nuevo', 'brush'], ['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['browser', 'Navegador', 'globe'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
     const nav = $('.tabs', e);
     let pane = $('.tabpane', e);
     tabs.forEach(([k, l, ic]) => { const b = el('button', k === tab ? 'sel' : '', `${I(ic)}${l}`); b.dataset.k = k; b.onclick = () => { tab = k; $$('button', nav).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; nav.append(b); });
@@ -2700,6 +2723,49 @@
         $('.lgad', pane).onclick = async () => { await api.gadgets.add('visualizer'); toast('Gadget «Visualizador» en tu escritorio', { icon: 'wave' }); };
         $('.ldesk', pane).onclick = () => openPanel('desktop', null, { force: true });
         $('.lmap', pane).onclick = () => openPanel('map', null, { force: true });
+      } else if (tab === 'os') {
+        const o = S.os, act = SurfOS.CORNER_ACTIONS, osw = (k) => `<button class="sw2 osw${o[k] ? ' on' : ''}" data-o="${k}" aria-label="${k}"></button>`;
+        const osg = (k, l) => `<div class="segctl osg" data-o="${k}">${l.map(([v, t]) => `<button data-v="${v}" class="${String(o[k]) === String(v) ? 'sel' : ''}">${t}</button>`).join('')}</div>`;
+        const oss = (k, min, max, step, u) => `<div class="slider"><input type="range" data-o="${k}" data-u="${u}" min="${min}" max="${max}" step="${step}" value="${o[k]}" style="--p:${((o[k] - min) / (max - min)) * 100}%"><span class="v">${o[k]}${u}</span></div>`;
+        const corner = (k, t) => `<label class="oscorner">${t}<select class="field" data-c="${k}">${Object.entries(act).map(([v, l]) => `<option value="${v}"${o.corner[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+        const ext = [['ext', 'Mostrar las extensiones', 'portada.png en vez de portada'], ['hidden', 'Mostrar archivos ocultos', ''], ['thispc', 'Abrir en «Este equipo»', 'En vez de Inicio'], ['compact', 'Vista compacta', 'Menos espacio entre renglones'], ['checks', 'Casillas para elegir', ''], ['fullpath', 'Ruta completa en el título', ''], ['recent', 'Archivos recientes en Inicio', ''], ['frequent', 'Carpetas frecuentes en Inicio', ''], ['classicmenu', 'Menú de clic derecho completo', 'Sin «Mostrar más opciones». Se aplica al reiniciar el Explorador']];
+        pane.innerHTML = `<div class="sect">Elige un sistema · cambia fondo, colores, barra y ventanas de una vez</div><div class="oslooks">${Object.entries(SurfOS.LOOKS).map(([id, l]) => `<button class="osl${o.look === id ? ' sel' : ''}" data-l="${id}"><canvas data-pic="${l.pic.slice(4)}"></canvas><i style="background:${l.s.accent}"></i><b>${esc(l.name)}</b><span>${esc(l.desc)}</span></button>`).join('')}</div>
+          ${osState && osState.canUndoLook ? row('Volver a mi aspecto', 'Como estaba antes de elegir un sistema', `<button class="btn sm osundo">${I('undo')}Volver</button>`) : ''}
+          <div class="sect">Barra superior</div>
+          ${row('Barra superior', S.hideTaskbar ? 'App activa, hora, música y volumen, arriba de la pantalla' : 'También oculta la barra de Windows', osw('topbar'))}
+          ${row('Material', '', osg('bar', [['glass', 'Cristal'], ['solid', 'Sólida'], ['clear', 'Transparente']]))}
+          ${row('Título de la ventana', '', osw('barTitle'))}${row('Lo que suena', '', osw('barMusic'))}${row('CPU y memoria', '', osw('barStats'))}${row('Botones de la ventana', 'Minimizar, maximizar y cerrar, siempre en el mismo sitio', osw('barButtons'))}
+          <div class="sect">Ventanas de todas las apps</div>
+          ${row('Borde con tu color', 'En la ventana activa. Al cerrar SurfBar todo vuelve a la normalidad', osw('borders'))}${row('Borde discreto en las demás', '', osw('borderQuiet'))}${row('Barra de título con tu color', 'En las apps que usan la de Windows', osw('titlebars'))}
+          ${row('Esquinas', '', osg('corners', [['default', 'De Windows'], ['round', 'Redondas'], ['small', 'Suaves'], ['square', 'Rectas']]))}
+          ${row('Espacio entre ventanas', 'Al acomodarlas', oss('gap', 0, 40, 2, ' px'))}
+          ${row('Atajos para acomodar', 'Ctrl+Alt con las flechas, Retroceso para deshacer, T para fijar encima', osw('tileKeys'))}
+          ${row('Acomodar ventanas', 'Mitades, tercios, cuadrícula y escenas', `<button class="btn sm ostiles">${I('widget')}Abrir</button>`)}
+          <div class="sect">Archivos</div>
+          ${row('Archivos', 'El explorador de SurfBar · Ctrl+Alt+F', `<button class="btn sm osfiles">${I('folder')}Abrir</button>`)}
+          ${row('Win+E abre Archivos', 'En vez del Explorador de Windows', osw('winE'))}${row('Carpetas de SurfBar en Archivos', 'Las que abres desde la barra, la búsqueda y los paneles', osw('filesHere'))}
+          <div class="sect">Explorador de Windows</div>
+          ${row('Transparencia de sus ventanas', '100 % es opaca, como siempre', oss('exGlass', 60, 100, 2, ' %'))}
+          ${ext.map(([k, t, s]) => row(t, s, `<button class="sw2 osx${exTw && exTw[k] ? ' on' : ''}" data-x="${k}"${exTw ? '' : ' disabled'} aria-label="${t}"></button>`)).join('')}
+          ${row('Reiniciar el Explorador', 'Aplica los cambios de arriba. Cierra sus ventanas un momento', `<button class="btn sm osre">${I('repeat')}Reiniciar</button>`)}
+          <div class="sect">Vistas a pantalla completa</div>
+          ${row('Lanzador', 'Todas tus apps por tipo · Ctrl+Alt+A', `<button class="btn sm" data-op="launcher">${I('icons')}Abrir</button>`)}${row('Vista general', 'Todas tus ventanas a la vista · Ctrl+Alt+O', `<button class="btn sm" data-op="overview">${I('desktop')}Abrir</button>`)}${row('Pantalla de descanso', 'La hora sobre tu fondo', `<button class="btn sm" data-op="rest">${I('moon')}Ver</button>`)}
+          ${row('Descanso automático', 'Sin tocar el equipo. No aparece con juegos o videos a pantalla completa', osg('rest', [[0, 'Nunca'], [3, '3 min'], [10, '10 min'], [30, '30 min']]))}${row('Mostrar la música en el descanso', '', osw('restMusic'))}
+          ${row('Bienvenida al encender', 'Una animación corta cuando inicia SurfBar', osw('splash'))}${row('Sonido de bienvenida', 'Tres notas suaves', osw('chime'))}
+          <div class="sect">Esquinas activas · lleva el ratón a una esquina</div><div class="oscorners">${corner('tl', 'Arriba a la izquierda')}${corner('tr', 'Arriba a la derecha')}${corner('bl', 'Abajo a la izquierda')}${corner('br', 'Abajo a la derecha')}</div>`;
+        const here = () => tab === 'os' && pane.isConnected, set = (p) => setSettings({ os: { ...S.os, ...p } }), op = (n, a1, a2) => api.os(n, a1, a2).catch((x) => toast(osErr(x), { error: true }));
+        const cvs = $$('.osl canvas', pane), paint = () => { if (!pane.isConnected) return; const c = cvs.shift(); if (c) { SurfGallery.draw(c, c.dataset.pic, 260, 150); requestAnimationFrame(paint); } }; requestAnimationFrame(paint);
+        const again = () => api.os('state').then((s) => { osState = s; if (here()) draw(); }).catch(() => {});
+        $$('.osl', pane).forEach((b) => { b.onclick = async () => { await op('look', b.dataset.l); toast(`Sistema «${SurfOS.LOOKS[b.dataset.l].name}»`); again(); }; });
+        const un = $('.osundo', pane); if (un) un.onclick = async () => { await op('lookUndo'); again(); };
+        $$('.osw', pane).forEach((b) => { b.onclick = () => set({ [b.dataset.o]: !S.os[b.dataset.o] }).then(draw); });
+        $$('.osg', pane).forEach((g) => $$('button', g).forEach((b) => { b.onclick = () => set({ [g.dataset.o]: g.dataset.o === 'rest' ? +b.dataset.v : b.dataset.v }).then(draw); }));
+        $$('input[data-o]', pane).forEach((r) => { const send = debounce((v) => set({ [r.dataset.o]: v }), 60); r.oninput = () => { r.style.setProperty('--p', `${((r.value - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = r.value + r.dataset.u; send(+r.value); }; });
+        $$('select[data-c]', pane).forEach((s) => { s.onchange = () => set({ corner: { ...S.os.corner, [s.dataset.c]: s.value } }); });
+        $$('.osx', pane).forEach((b) => { b.onclick = async () => { const v = !exTw[b.dataset.x]; await op('exTweak', b.dataset.x, v); exTw[b.dataset.x] = v; if (here()) draw(); }; });
+        $$('[data-op]', pane).forEach((b) => { b.onclick = () => { closePanel(); op(b.dataset.op); }; });
+        $('.osfiles', pane).onclick = () => { closePanel(); op('files'); }; $('.ostiles', pane).onclick = () => openPanel('tiles', null, { force: true }); $('.osre', pane).onclick = () => api.sys.restartExplorer().then(() => toast('Explorador reiniciado')).catch((x) => toast(osErr(x), { error: true }));
+        if (!osState) again(); if (!exTw && pane.isConnected) api.os('exTweaks').then((t) => { exTw = t || null; if (t && here()) draw(); }).catch(() => {});
       } else if (tab === 'appearance') {
         pane.innerHTML =
           row('Color de acento', 'O dilo: «ponlo rosa» · <a href="#" class="wacc">usar el de Windows</a>', `<div class="swatches">${ACCENTS.map((c) => `<button data-c="${c}" class="${c === S.accent ? 'sel' : ''}" style="background:${c};color:${c}"></button>`).join('')}<input type="color" value="${S.accent}" title="Otro color"></div>`, 'accent') +
@@ -3023,7 +3089,7 @@
   }
   if (api.onCanvas) api.onCanvas(onCanvasMove);
 
-  const PANELS = { claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
+  const PANELS = { claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, tiles: TilesPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));

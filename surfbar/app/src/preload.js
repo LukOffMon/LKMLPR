@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('surf', {
   gadgets: { list: inv('gadgets:list'), add: inv('gadget:add'), remove: inv('gadget:remove'), clear: inv('gadget:clear'), resize: inv('gadget:resize'), theme: inv('gadgets:theme'), replace: inv('gadgets:replace') }, onData: on('data'),
   claude: { usage: inv('claude:usage') }, onCliRun: on('cli:run'),
   browserFound: inv('browser:found'),
+  os: inv('os:do'), // 3.0: Archivos, full-screen views, tiling, looks (os.js)
   desk: { plan: inv('desk:plan'), organize: inv('desk:organize'), undo: inv('desk:undo'), canUndo: inv('desk:canUndo'), view: inv('desk:view'), setView: inv('desk:setView'), resetView: inv('desk:resetView') },
   canvas: { list: inv('canvas:list'), center: inv('canvas:center'), go: inv('canvas:go') }, onCanvas: on('canvas'),
   usageBump: inv('usage:bump'), usageGet: inv('usage:get'), snippetsSet: inv('snippets:set'), onPinnedActivate: on('pinned:activate'),

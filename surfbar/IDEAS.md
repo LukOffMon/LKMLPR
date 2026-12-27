@@ -450,6 +450,7 @@ Lo último en importancia, pero lo que hace crecer a SurfBar a largo plazo.
 
 Revisé glass-dock (Nixouuu), Familiar (familiardesktop.com), Norbanner (NobodyNot543), Lucent (Ayoub-Yone) y Serpantinum (ilyamiro). SurfBar ya tenía la mayoría de lo que ofrecen (dock de vidrio, gadgets, visualizador, reproductor, brillo y volumen, buscador con comandos, actualizaciones propias). Lo que faltaba:
 
+✅ Hechas en 3.0: el estante (Lucent), archivos recientes (Lucent) y la pantalla con reloj grande por inactividad, sin bloquear (Serpantinum).
 ✅ Hechas en 1.14: uso de Claude Code (Norbanner, Lucent), la app con más memoria (Lucent), temas de escritorio (Norbanner, Serpantinum), buscar en Ajustes con Ctrl+K (Norbanner) y `SurfBar.exe --run` (Norbanner).
 ✅ Ya hechas en 1.13: perfiles (Norbanner), la rueda sobre la barra (glass-dock) y la red de seguridad si SurfBar se cierra de golpe (Norbanner).
 
@@ -458,8 +459,6 @@ Pendientes, con su origen:
 2. ⚡ Widget de distribución del teclado (ES/EN) con clic para cambiarla (Lucent).
 3. ⚡ Modo comando con `>` en la búsqueda: solo acciones, sin apps ni archivos (Norbanner).
 4. ◆ Temperatura y uso de la GPU (Lucent). Necesita leer sensores desde el ayudante de Windows.
-5. ◆ Archivos recientes y carpetas rápidas en un panel (Lucent).
-6. ◆ Estante: arrastra archivos a la barra para tenerlos a mano y soltarlos después (Lucent).
 7. ◆ Widget de escritorios virtuales con cambio de un clic (Lucent).
 8. ◆ Reproductor flotante: separar el widget de música en una ventanita (Lucent).
 9. ◆ Centro de notificaciones propio con historial (Serpantinum).
@@ -470,5 +469,4 @@ Pendientes, con su origen:
 14. ◆ Escenas del visualizador y arrastre con Mayús/Ctrl para alinear (Familiar).
 15. ⬢ Letra de la canción sincronizada (Norbanner). Necesita un servicio de letras con licencia.
 16. ⬢ Animación al minimizar ventanas hacia su icono (Lucent).
-17. ⬢ Bloqueo por inactividad con reloj grande (Serpantinum).
 18. ⚡ Publicar la huella SHA-256 de cada instalador junto a la descarga (Lucent).

@@ -15,9 +15,10 @@ function windowRect(position, area) {
   return { x: area.x, y: position === 'top' ? area.y : area.y + area.height - h, width: area.width, height: h };
 }
 
-// The Windows work area (physical pixels) that leaves room for a docked bar of `reserve` px on its side.
-function workArea(position, phys, reserve) {
-  const L = phys.x, T = phys.y, R = phys.x + phys.width, B = phys.y + phys.height;
+// The Windows work area (physical pixels) that leaves room for a docked bar of `reserve` px on its side
+// and, above, for SurfBar's top bar.
+function workArea(position, phys, reserve, topBar) {
+  const L = phys.x, T = phys.y + Math.max(0, Math.round(topBar || 0)), R = phys.x + phys.width, B = phys.y + phys.height;
   const r = Math.max(0, Math.round(reserve || 0));
   if (position === 'top') return [L, T + r, R, B];
   if (position === 'left') return [L + r, T, R, B];

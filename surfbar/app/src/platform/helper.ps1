@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 Add-Type -AssemblyName System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing, System.Core -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -459,6 +459,7 @@ namespace SurfNative {
     }
 
     // Top-level app windows, as the taskbar would show them.
+    public static readonly HashSet<long> Own = new HashSet<long>(); // SurfBar's own app windows (Archivos)
     public static List<WinInfo> List(int selfPid) {
       var list = new List<WinInfo>();
       IntPtr fg = GetForegroundWindow();
@@ -476,7 +477,7 @@ namespace SurfNative {
         string c = cls.ToString();
         if (c == "Progman" || c == "Shell_TrayWnd" || c == "WorkerW" || c == "Windows.UI.Core.CoreWindow") return true;
         int pid; GetWindowThreadProcessId(h, out pid);
-        if (pid == selfPid) return true;
+        if (pid == selfPid && !Own.Contains(h.ToInt64())) return true;
         // Store apps live in ApplicationFrameHost: the real app is its CoreWindow child (for the right icon)
         int appPid = pid;
         if (c == "ApplicationFrameWindow") {
@@ -898,17 +899,18 @@ namespace SurfNative {
     [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
     static readonly LLProc proc = Hook; // keep the delegate alive
     static IntPtr hook = IntPtr.Zero;
     static System.Threading.Thread thread;
-    static volatile bool enabled, numbers;
+    static volatile bool enabled, numbers, lonely; static volatile int combo; // combo: a letter SurfBar answers (E: Archivos)
     static bool winDown, other, swallowed;
     static uint swallowUp;
     public static bool Active { get { return hook != IntPtr.Zero; } }
     // numbers: Win+1..9 open SurfBar's pinned apps (Explorer's hidden taskbar would open its own pins)
-    public static void Enable(bool on, bool nums) {
-      enabled = on; numbers = on && nums;
-      if (!on || thread != null) return;
+    public static void Enable(bool on, bool nums, int key) {
+      lonely = on; numbers = on && nums; combo = key; enabled = on || key != 0;
+      if (!enabled || thread != null) return;
       thread = new System.Threading.Thread(delegate () {
         hook = SetWindowsHookEx(13, proc, GetModuleHandle(null), 0);
         MSG m;
@@ -926,7 +928,7 @@ namespace SurfNative {
           if (k.vk == 0x5B || k.vk == 0x5C) {
             if (down && !winDown) { winDown = true; other = false; swallowed = false; }
             else if (up) {
-              bool lone = winDown && !other;
+              bool lone = lonely && winDown && !other;
               winDown = false;
               // a lone press, or one whose other key SurfBar swallowed, would open the Start menu: block it
               if (lone || swallowed) { keybd_event(0xFF, 0, 0, UIntPtr.Zero); keybd_event(0xFF, 0, 2, UIntPtr.Zero); }
@@ -935,6 +937,10 @@ namespace SurfNative {
             }
           } else if (winDown && down) {
             other = true;
+            if (combo != 0 && k.vk == combo && GetAsyncKeyState(0x11) >= 0 && GetAsyncKeyState(0x12) >= 0 && GetAsyncKeyState(0x10) >= 0) {
+              if (swallowUp != k.vk) { try { Console.Out.WriteLine("{\"event\":\"wincombo\"}"); Console.Out.Flush(); } catch { } } // once, not on every repeat
+              swallowed = true; swallowUp = k.vk; return new IntPtr(1);
+            }
             if (numbers && k.vk >= 0x31 && k.vk <= 0x39) {
               swallowed = true; swallowUp = k.vk;
               try { Console.Out.WriteLine("{\"event\":\"winnum\",\"n\":" + (k.vk - 0x30) + "}"); Console.Out.Flush(); } catch { }
@@ -998,6 +1004,83 @@ namespace SurfNative {
         }
       } finally { DeleteObject(hbm); }
     }
+  }
+// ---------- 3.0: other apps' windows: where they are, how they look ----------
+  public class WinRect { public long hwnd; public string title; public string path; public int x, y, w, h, wx, wy, ww, wh; public bool min, max, active, top; }
+  public static class WinX {
+    [StructLayout(LayoutKind.Sequential)] struct R { public int L, T, Rr, B; }
+    [StructLayout(LayoutKind.Sequential)] struct MI { public int cb; public R mon; public R work; public uint f; }
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MI mi);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetLong(IntPtr h, int i);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetLong(IntPtr h, int i, int v);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out R v, int size);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern void SHChangeNotify(int ev, uint flags, string a, IntPtr b);
+    [DllImport("shell32.dll")] static extern void SHChangeNotify(int ev, uint flags, IntPtr a, IntPtr b);
+    // real pixels, whatever scaling each window uses
+    static IntPtr Px() { try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { return IntPtr.Zero; } }
+    static void Back(IntPtr c) { if (c != IntPtr.Zero) try { SetThreadDpiAwarenessContext(c); } catch { } }
+    static R Frame(IntPtr h) { R r; if (DwmGetWindowAttribute(h, 9, out r, 16) != 0) GetWindowRect(h, out r); return r; }
+    public static List<WinRect> List(int selfPid) {
+      var c = Px(); var o = new List<WinRect>();
+      try {
+        foreach (var w in Win.List(selfPid)) {
+          var h = new IntPtr(w.hwnd); var r = Frame(h);
+          var mi = new MI(); mi.cb = Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromWindow(h, 2), ref mi);
+          o.Add(new WinRect { hwnd = w.hwnd, title = w.title, path = w.path, x = r.L, y = r.T, w = r.Rr - r.L, h = r.B - r.T, min = IsIconic(h), max = IsZoomed(h), active = w.active, top = (GetLong(h, -20) & 8) != 0,
+            wx = mi.work.L, wy = mi.work.T, ww = mi.work.Rr - mi.work.L, wh = mi.work.B - mi.work.T });
+        }
+      } finally { Back(c); }
+      return o;
+    }
+    // The visible frame lands exactly on x,y,w,h: the invisible resize border around it is added back.
+    public static bool Place(long hwnd, int x, int y, int w, int h) {
+      var p = new IntPtr(hwnd); if (!IsWindow(p) || w < 50 || h < 50) return false;
+      var c = Px();
+      try {
+        if (IsZoomed(p) || IsIconic(p)) ShowWindow(p, 9);
+        for (int i = 0; i < 2; i++) { // twice: a window that changes monitor also changes its border
+          R f = Frame(p), g; GetWindowRect(p, out g);
+          if (!SetWindowPos(p, IntPtr.Zero, x - (f.L - g.L), y - (f.T - g.T), w + (f.L - g.L) + (g.Rr - f.Rr), h + (f.T - g.T) + (g.B - f.B), 0x0004 | 0x0010 | 0x4000)) return false;
+          if (i == 0) System.Threading.Thread.Sleep(20);
+        }
+        return true;
+      } finally { Back(c); }
+    }
+    public static void Show(long hwnd, int cmd) { ShowWindow(new IntPtr(hwnd), cmd); }
+    public static bool Top(long hwnd, bool on) { return SetWindowPos(new IntPtr(hwnd), new IntPtr(on ? -1 : -2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); }
+    // What SurfBar changed, so it can all be put back (also when SurfBar is killed: see the end of the script)
+    static readonly HashSet<long> styled = new HashSet<long>();
+    static readonly HashSet<long> pinned = new HashSet<long>();
+    static readonly Dictionary<long, bool> faded = new Dictionary<long, bool>(); // was it layered before?
+    static int Set(long h, int a, int v) { return DwmSetWindowAttribute(new IntPtr(h), a, ref v, 4); }
+    // border, caption and text: 0x00BBGGRR or -1 (Windows' own color). corner: 0 own, 1 square, 2 round, 3 small.
+    public static int Style(long h, int border, int caption, int text, int corner) {
+      styled.Add(h); int hr = Set(h, 34, border); Set(h, 35, caption); Set(h, 36, text); Set(h, 33, corner); return hr;
+    }
+    public static void Unstyle(long h) { Set(h, 34, -1); Set(h, 35, -1); Set(h, 36, -1); Set(h, 33, 0); styled.Remove(h); }
+    public static void Pin(long h, bool on) { Top(h, on); if (on) pinned.Add(h); else pinned.Remove(h); }
+    public static bool Fade(long h, int pct) {
+      var p = new IntPtr(h); if (!IsWindow(p)) return false; int ex = GetLong(p, -20);
+      if (pct >= 100) { bool was; if (!faded.TryGetValue(h, out was)) return true; SetLayeredWindowAttributes(p, 0, 255, 2); if (!was) SetLong(p, -20, ex & ~0x80000); faded.Remove(h); return true; }
+      if (!faded.ContainsKey(h)) { if ((ex & 0x80000) != 0) return false; faded[h] = false; SetLong(p, -20, ex | 0x80000); } // an app that already fades itself is left alone
+      return SetLayeredWindowAttributes(p, 0, (byte)(255 * Math.Max(30, pct) / 100), 2);
+    }
+    public static void RestoreAll() {
+      foreach (var h in new List<long>(styled)) Unstyle(h);
+      foreach (var h in new List<long>(faded.Keys)) Fade(h, 100);
+      foreach (var h in new List<long>(pinned)) Pin(h, false);
+    }
+    public static void Changed(string path) { if (path == null) SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); else SHChangeNotify(0x00001000, 0x0005, path, IntPtr.Zero); }
   }
 }
 '@
@@ -1353,11 +1436,43 @@ $selfPid = [int]$env:SURFBAR_PID
 # What Windows looked like before SurfBar hid its taskbar ({ state, work }). Set while the taskbar is hidden, so
 # that if SurfBar dies without quitting (crash, Task Manager) the helper can give the taskbar back (see the end).
 $script:guard = $null
+function Set-Own($list) { [SurfNative.Win]::Own.Clear(); foreach ($h in @($list)) { if ($h) { [void][SurfNative.Win]::Own.Add([long]$h) } } }
+
+# Windows' own Explorer: the options people look for, each one the same value its Options window writes
+$script:exAdv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+$script:exCab = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\CabinetState'
+$script:exMain = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer'
+$script:exMenu = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'
+# id = path, value name, value when on, value when off, value Windows assumes when it is missing
+$script:exTweaks = @{
+  ext = @($script:exAdv, 'HideFileExt', 0, 1, 1); hidden = @($script:exAdv, 'Hidden', 1, 2, 2); thispc = @($script:exAdv, 'LaunchTo', 1, 2, 2)
+  compact = @($script:exAdv, 'UseCompactMode', 1, 0, 0); checks = @($script:exAdv, 'AutoCheckSelect', 1, 0, 0); fullpath = @($script:exCab, 'FullPath', 1, 0, 0)
+  recent = @($script:exMain, 'ShowRecent', 1, 0, 1); frequent = @($script:exMain, 'ShowFrequent', 1, 0, 1)
+}
+function Get-ExTweaks {
+  $o = @{ classicmenu = (Test-Path "$($script:exMenu)\InprocServer32") }
+  foreach ($k in $script:exTweaks.Keys) { $t = $script:exTweaks[$k]; $v = $null; try { $v = (Get-ItemProperty $t[0] -Name $t[1] -ErrorAction Stop).($t[1]) } catch {}; if ($null -eq $v) { $v = $t[4] }; $o[$k] = ($v -eq $t[2]) }
+  return $o
+}
+function Set-ExTweak([string]$id, [bool]$on) {
+  if ($id -eq 'classicmenu') {
+    if ($on) { New-Item "$($script:exMenu)\InprocServer32" -Force -Value '' | Out-Null } elseif (Test-Path $script:exMenu) { Remove-Item $script:exMenu -Recurse -Force }
+  } else {
+    $t = $script:exTweaks[$id]; if (-not $t) { throw "unknown tweak $id" }
+    if (-not (Test-Path $t[0])) { New-Item $t[0] -Force | Out-Null }
+    Set-ItemProperty $t[0] -Name $t[1] -Value $(if ($on) { $t[2] } else { $t[3] }) -Type DWord
+  }
+  [SurfNative.WinX]::Changed($null)
+  # open Explorer windows redraw with the new option
+  try { foreach ($w in @((New-Object -ComObject Shell.Application).Windows())) { $w.Refresh() } } catch {}
+  return $true
+}
+
 function Invoke-Cmd($cmd, $a) {
   switch ($cmd) {
     'ping' { return 'pong' }
     'tick' {
-      $o = @{ windows = [SurfNative.Win]::List($selfPid); fullscreen = [SurfNative.Win]::ForegroundFullscreen(); covered = [SurfNative.Desk]::Covered(); net = (Get-NetBytes) }
+      $o = @{ windows = $(Set-Own $a.own; [SurfNative.Win]::List($selfPid)); fullscreen = [SurfNative.Win]::ForegroundFullscreen(); covered = [SurfNative.Desk]::Covered(); net = (Get-NetBytes) }
       try { $o.volume = [math]::Round([SurfNative.Audio]::GetVolume() * 100); $o.muted = [SurfNative.Audio]::GetMute(0) } catch { $o.volume = $null }
       if ($a.taskbar) {
         if ([SurfNative.Win]::TaskbarVisible()) { [SurfNative.Win]::ShowTaskbar($false) }
@@ -1447,7 +1562,7 @@ function Invoke-Cmd($cmd, $a) {
       if ($null -ne $a.grid -and [bool]$a.grid -ne ($p[2] -eq '1')) { [void][SurfNative.Win]::DeskViewCmd(0x7074) }
       return $true
     }
-    'winkey' { [SurfNative.WinKey]::Enable([bool]$a.on, [bool]$a.numbers); Start-Sleep -Milliseconds 150; return [SurfNative.WinKey]::Active }
+    'winkey' { [SurfNative.WinKey]::Enable([bool]$a.on, [bool]$a.numbers, [int]$a.combo); Start-Sleep -Milliseconds 150; return [SurfNative.WinKey]::Active }
     'canvas.enable' { if ($null -ne $a.x) { [SurfNative.Canvas]::SetOffset([int]$a.x, [int]$a.y) }; [SurfNative.Canvas]::Enable([bool]$a.on, [long]$a.pid); Start-Sleep -Milliseconds 150; return [SurfNative.Canvas]::Active }
     'canvas.list' { return @{ x = [SurfNative.Canvas]::X; y = [SurfNative.Canvas]::Y; wins = @([SurfNative.Canvas]::List() | ForEach-Object { @{ t = $_.t; x = $_.x; y = $_.y; w = $_.w; h = $_.h } }) } }
     'canvas.center' { if ($a.now) { [SurfNative.Canvas]::CenterNow() } else { [SurfNative.Canvas]::Center() }; return $true }
@@ -1529,6 +1644,34 @@ function Invoke-Cmd($cmd, $a) {
       Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]1; Brightness = $v } -ErrorAction Stop | Out-Null
       return $true
     }
+    # 3.0: windows
+    'winx.list' { Set-Own $a.own; return , @([SurfNative.WinX]::List($selfPid)) }
+    'winx.place' { $n = 0; foreach ($r in @($a.rects)) { if ([SurfNative.WinX]::Place([long]$r.hwnd, [int]$r.x, [int]$r.y, [int]$r.w, [int]$r.h)) { $n++ } }; return $n }
+    'winx.show' { foreach ($h in @($a.hwnds)) { [SurfNative.WinX]::Show([long]$h, [int]$a.cmd) }; return $true }
+    'winx.pin' { [SurfNative.WinX]::Pin([long]$a.hwnd, [bool]$a.on); return $true }
+    'winx.fade' { $n = 0; foreach ($h in @($a.hwnds)) { if ([SurfNative.WinX]::Fade([long]$h, [int]$a.pct)) { $n++ } }; return $n }
+    'winx.style' { $bad = 0; foreach ($w in @($a.wins)) { if ([SurfNative.WinX]::Style([long]$w.hwnd, [int]$w.border, [int]$w.caption, [int]$w.text, [int]$a.corner) -ne 0) { $bad++ } }; return $bad }
+    'winx.restore' { [SurfNative.WinX]::RestoreAll(); return $true }
+    'explorer.tweaks' { return (Get-ExTweaks) }
+    'explorer.tweak' { return (Set-ExTweak ([string]$a.id) ([bool]$a.value)) }
+    'shell.changed' { [SurfNative.WinX]::Changed([string]$a.path); return $true }
+    'drives' { return , @([IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady } | ForEach-Object { @{ path = $_.Name; label = $_.VolumeLabel; type = [string]$_.DriveType; total = $_.TotalSize; free = $_.AvailableFreeSpace } }) }
+    # the same file clipboard Explorer uses, so copy here and paste there works both ways
+    'clip.files' {
+      Add-Type -AssemblyName System.Windows.Forms
+      if (-not [Windows.Forms.Clipboard]::ContainsFileDropList()) { return @{ files = @(); cut = $false } }
+      $cut = $false; try { $m = [Windows.Forms.Clipboard]::GetDataObject().GetData('Preferred DropEffect'); if ($m) { $cut = (($m.ReadByte() -band 2) -ne 0) } } catch {}
+      return @{ files = @([Windows.Forms.Clipboard]::GetFileDropList()); cut = $cut }
+    }
+    'clip.setfiles' {
+      Add-Type -AssemblyName System.Windows.Forms
+      $d = New-Object Windows.Forms.DataObject; $l = New-Object System.Collections.Specialized.StringCollection
+      foreach ($f in @($a.files)) { [void]$l.Add([string]$f) }
+      $d.SetFileDropList($l); $e = if ($a.cut) { 2 } else { 5 }
+      $d.SetData('Preferred DropEffect', (New-Object IO.MemoryStream (, [byte[]]($e, 0, 0, 0))))
+      [Windows.Forms.Clipboard]::SetDataObject($d, $true); return $true
+    }
+    'file.props' { $i = Get-Item -LiteralPath $a.path -Force; $sh = New-Object -ComObject Shell.Application; $sh.Namespace([IO.Path]::GetDirectoryName($i.FullName)).ParseName($i.Name).InvokeVerb('properties'); return $true }
     'taskbar.get' { return @{ state = [SurfNative.Win]::GetTaskbarState(); visible = [SurfNative.Win]::TaskbarVisible(); work = [SurfNative.Win]::GetWorkArea() } }
     'taskbar.hide' {
       if ($a.saved) { $script:guard = $a.saved }
@@ -1570,6 +1713,7 @@ while ($true) {
 # stdin closed. A normal quit gives everything back first and then kills this process, so it never gets here.
 # Reaching this line means SurfBar ended without quitting (crash, Task Manager, killed): undo what it leaves
 # behind, or the user is stuck without a taskbar and with windows slid off the screen.
+try { [SurfNative.WinX]::RestoreAll() } catch { }
 try { [SurfNative.Canvas]::CenterNow() } catch { }
 try { if ([SurfNative.Tray]::Running) { [SurfNative.Tray]::Stop() } } catch { }
 if ($script:guard) {

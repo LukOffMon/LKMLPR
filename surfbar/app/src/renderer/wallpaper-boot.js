@@ -3,7 +3,7 @@
   const q = new URLSearchParams(location.search);
   const photo = document.getElementById('photo');
   const vc = document.getElementById('v');
-  let cur = { style: q.get('style') || 'waves', clock: q.get('clock') !== '0', accent: q.get('accent') || '#3d8bff', viz: q.has('viz'), vizStyle: q.get('vizStyle') || 'bars' };
+  let cur = { speed: 1, style: q.get('style') || 'waves', clock: q.get('clock') !== '0', accent: q.get('accent') || '#3d8bff', viz: q.has('viz'), vizStyle: q.get('vizStyle') || 'bars' };
   let paused = false, unsub = null;
   const w = SurfWall.create(document.getElementById('c'), cur);
 

@@ -1234,6 +1234,8 @@
     moreCommands(raw, q, push, ans, now);
     profileCommands(raw, q, push, (ctx && ctx.settings) || {});
     deskCommands(raw, q, push);
+    const osx = typeof SurfOS !== 'undefined' ? SurfOS : typeof require === 'function' ? require('./os.js') : null; // 3.0: Archivos, ventanas y sistemas
+    if (osx) osx.commands(raw, q, push, ctx || {});
   }
 
   // ---------- 1.5: desktop gadgets + more answers ----------

@@ -1,12 +1,27 @@
 # SurfBar — cambios
 
-## 2.3.0
+## 3.0.0
+**Windows con otra cara: un explorador de archivos propio, diez sistemas completos y una barra superior.**
 
-Firefox queda solo como tu navegador: SurfBar abre ahí los enlaces y nada más.
+### Archivos, el explorador de SurfBar
+- **Un explorador nuevo (Ctrl+Alt+F).** Pestañas, dos paneles, cuatro vistas, etiquetas de color, vista rápida con Espacio y una página de inicio con tus discos y lo último que abriste.
+- **Cuida tus archivos.** Nunca sobrescribe, lo borrado va a la papelera y casi todo se deshace con Ctrl+Z.
+- **Herramientas incluidas.** Renombrar varios con vista previa, qué ocupa espacio, archivos repetidos, ZIP, convertir imágenes y pintar carpetas de colores.
+- **La repisa** junta archivos de varias carpetas para moverlos de una vez.
 
-- **Sin Marea.** Se retiran la extensión, su conexión con SurfBar y lo que dependía de ella: el widget y el panel «Firefox», las pestañas en la búsqueda y sus órdenes. Al actualizar, SurfBar borra lo que dejó en tu PC.
-- **Los enlaces siguen abriendo en Firefox.** Se cambia en Ajustes → Navegador.
+### Sistema nuevo
+- **Diez sistemas.** Cambian fondo, colores, barra y ventanas con un clic. Tu aspecto se guarda y vuelve cuando quieras. En Ajustes → Sistema nuevo.
+- **Barra superior** con la app activa, la hora, la música, el volumen y los botones de la ventana.
+- **Ventanas de todas las apps** con borde de tu color y las esquinas que elijas. Al cerrar SurfBar vuelven a la normalidad.
+- **Acomoda ventanas** con Ctrl+Alt y las flechas, o todas a la vez. Guarda escenas con cada app en su lugar.
+- **Lanzador (Ctrl+Alt+A), vista general (Ctrl+Alt+O)**, pantalla de descanso, bienvenida al encender y esquinas activas.
+- **Explorador de Windows a tu gusto:** transparencia, extensiones, vista compacta y menú de clic derecho completo.
+
+### Firefox
+- **Firefox queda solo como tu navegador.** Se retira Marea y lo que dependía de ella: el widget, el panel y las pestañas en la búsqueda. Al actualizar, SurfBar borra lo que dejó en tu PC.
 - Si agregaste Marea a Firefox y todavía aparece, quítala en Firefox → Complementos y temas.
+
+La lista completa está en NOVEDADES-3.0.md.
 
 ## 2.2.0
 

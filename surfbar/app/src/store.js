@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { PIC } = require('./gallery-store');
+const { sanitizeOs, OS_DEFAULTS } = require('./renderer/os.js');
 const { GADGETS, PROFILE_KEYS, PROFILE_MAX, profileName, norm } = require('./renderer/core.js');
 
 const DEFAULTS = Object.freeze({
@@ -66,6 +67,7 @@ const DEFAULTS = Object.freeze({
   settingsMigrated: false,
   profiles: [],
   desktopCanvas: true,
+  os: OS_DEFAULTS,
 });
 
 const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
@@ -98,6 +100,7 @@ function sanitize(s) {
   for (const k of ['showSeconds', 'clock24', 'hideTaskbar', 'launchAtLogin', 'autoHideFullscreen', 'showRunning', 'pinnedSeeded', 'firstRun', 'winKey', 'taskbarAsked', 'pinsImported', 'clipboardHistory', 'remindWater', 'remindBreaks', 'autoHideDock', 'reduceMotion', 'compact', 'accentFromWindows', 'shortcuts', 'gadgetLock', 'highContrast', 'trayMigrated', 'settingsMigrated']) o[k] = !!o[k];
   o.trayHost = o.trayHost !== false;
   o.desktopCanvas = o.desktopCanvas !== false;
+  o.os = sanitizeOs(o.os);
   o.winNumbers = o.winNumbers !== false;
   o.liquid = o.liquid !== false;
   o.countdown = o.countdown && typeof o.countdown.title === 'string' ? { title: o.countdown.title.slice(0, 40), date: /^\d{4}-\d{2}-\d{2}$/.test(o.countdown.date) ? o.countdown.date : '' } : { ...DEFAULTS.countdown };

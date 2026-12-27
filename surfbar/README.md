@@ -26,6 +26,10 @@ npm run dist:win               # instalador + portable (en Windows)
 - **Instalador**: `.github/workflows/surfbar.yml` compila en Windows real, ejecuta la autoprueba nativa y sube `SurfBar-Setup-<versión>.exe` y `SurfBar-Portable-<versión>.exe` a la Release `surfbar-v<versión>`. Para sacar una versión nueva, sube `version` en `app/package.json`.
 - **Sitio**: `pages.yml` lo publica en https://lukoffmon.github.io/LKMLPR/surfbar/ con cada push a `main`.
 
+## Archivos y «Sistema nuevo»
+
+Desde la 3.0, SurfBar trae su propio explorador de archivos (`src/explorer.js` es el motor; `src/renderer/files.*`, la ventana) y puede cambiar el aspecto de todo Windows (`src/os.js`). Todo lo que altera Windows viene apagado y las ventanas se restauran al cerrar SurfBar. Lista completa en [NOVEDADES-3.0.md](NOVEDADES-3.0.md).
+
 ## Navegador
 
 `app/src/browser.js` abre en Firefox los enlaces de SurfBar; sin Firefox, o si se elige así en Ajustes → Navegador, usa el navegador de Windows. La extensión Marea (2.0 a 2.2) se retiró en la 2.3: al arrancar, SurfBar borra la carpeta `%APPDATA%\SurfBar\marea\` y la clave de registro que usaba.

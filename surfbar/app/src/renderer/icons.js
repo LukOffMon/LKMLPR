@@ -87,6 +87,19 @@
     target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/>',
     heart: '<path d="M12 19.6 4.9 12.7a4.4 4.4 0 0 1 6.2-6.2l.9.9.9-.9a4.4 4.4 0 0 1 6.2 6.2z"/>',
     star: '<path d="m12 3.8 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z"/>',
+    // 3.0
+    edit: '<path d="m4.5 19.500 .9-4L16 4.900a1.800 1.800 0 0 1 2.600 0l.5.5a1.800 1.800 0 0 1 0 2.600L8.500 18.600z"/><path d="m14.200 6.700 3.100 3.100"/>',
+    tag: '<path d="M3.500 11.500V5a1.500 1.500 0 0 1 1.500-1.500h6.500l8.500 8.500a1.500 1.500 0 0 1 0 2.100L14.100 20a1.500 1.500 0 0 1-2.100 0z"/><circle cx="8" cy="8" r="1.300"/>',
+    shelf: '<path d="M3.500 14h4l1.500 2.500h6l1.500-2.500h4"/><path d="M5.800 5h12.400l2.300 9v4a1.500 1.500 0 0 1-1.500 1.500H5A1.500 1.500 0 0 1 3.500 18v-4z"/>',
+    dots: '<circle cx="5.500" cy="12" r="1.500" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.500" fill="currentColor" stroke="none"/><circle cx="18.500" cy="12" r="1.500" fill="currentColor" stroke="none"/>',
+    paste: '<rect x="5" y="4.500" width="14" height="16" rx="2.500"/><path d="M9 4.500V3.500h6v2.500H9z"/><path d="M9 11h6M9 15h4"/>',
+    cut: '<circle cx="6.500" cy="17.500" r="2.700"/><circle cx="17.500" cy="17.500" r="2.700"/><path d="M8.200 15.400 16 4M15.800 15.400 8 4"/>',
+    dual: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><path d="M12 5v14"/>',
+    eye: '<path d="M2.500 12s3.500-6.500 9.500-6.500 9.500 6.500 9.500 6.500-3.500 6.500-9.500 6.500S2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
+    zip: '<path d="M14 3.500H7.500a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M10 4v2M12 6v2M10 8v2M12 10v2"/><rect x="9.700" y="13" width="3" height="3.500" rx="1"/>',
+    brush: '<path d="M19.500 4.500c-4 1.500-8 5-9.800 8.200l2.100 2.100C15 13 18.200 8.500 19.500 4.500z"/><path d="M9 14c-2 0-3 1.200-3 3s-1 2.500-2 2.700c3 1 7 0 7-3.200A2.500 2.500 0 0 0 9 14z"/>',
+    term: '<rect x="3" y="4.500" width="18" height="15" rx="2.500"/><path d="m7 9.500 3 2.500-3 2.500M12.500 15H17"/>',
+    min: '<path d="M5 12h14"/>', max: '<rect x="5" y="5" width="14" height="14" rx="1.500"/>',
   };
   window.ICON = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.spark}</svg>`;
 })();

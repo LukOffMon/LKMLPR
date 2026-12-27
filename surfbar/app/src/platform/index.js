@@ -86,7 +86,7 @@ class WinHelper {
 // icon requests at start-up get their own helper process, so a click on the dock never waits behind them.
 // Only stateless commands go to the side lanes; hooks, tray, taskbar and audio stay on the main helper.
 const LANES = {
-  slow: new Set(['apps', 'taskbar.pins', 'recycle.size', 'startup.list', 'procs.top', 'usb.list', 'usb.eject', 'devices.list', 'device.props', 'bt.list', 'gpu.list', 'printers.list', 'printer.default', 'wifi.list', 'dns.flush']),
+  slow: new Set(['apps', 'taskbar.pins', 'recycle.size', 'startup.list', 'procs.top', 'usb.list', 'usb.eject', 'devices.list', 'device.props', 'bt.list', 'gpu.list', 'printers.list', 'printer.default', 'wifi.list', 'dns.flush', 'drives']),
   icon: new Set(['icon']),
 };
 function laneOf(cmd) { for (const [k, set] of Object.entries(LANES)) if (set.has(cmd)) return k; return 'main'; }
@@ -183,7 +183,7 @@ function createPlatform() {
     async deskView() { return helper ? call('desk.view.get', {}, 6000) : null; },
     async setDeskView(v) { return helper ? call('desk.view.set', v || {}, 6000) : false; },
     onEvent(fn) { if (helper) helper.onEvent = fn; },
-    async winKey(on, numbers) { return helper ? call('winkey', { on: !!on, numbers: !!numbers }) : false; },
+    async winKey(on, numbers, combo) { return helper ? call('winkey', { on: !!on, numbers: !!numbers, combo: combo || 0 }) : false; },
     // infinite desktop: the wheel over the empty desktop slides the windows; center brings them back
     async canvas(on, pid) { return helper ? call('canvas.enable', { on: !!on, pid }) : false; },
     async canvasList() { return helper ? call('canvas.list', {}) : null; },
@@ -227,6 +227,21 @@ function createPlatform() {
     async wifiList() { if (!helper) throw new Error('Solo en Windows'); return arr(await call('wifi.list', {}, 30000)); },
     async wifiConnect(ssid, password) { if (!helper) throw new Error('Solo en Windows'); return call('wifi.connect', { ssid: String(ssid), password: password ? String(password) : '' }, 45000); },
     async wifiDisconnect() { if (!helper) throw new Error('Solo en Windows'); return call('wifi.disconnect', {}, 10000); },
+    // 3.0: other apps' windows, Windows' own Explorer and the file clipboard
+    async winList(own) { return helper ? arr(await call('winx.list', { own: own || [] })) : []; },
+    async winPlace(rects) { return helper ? call('winx.place', { rects }) : 0; },
+    async winShow(hwnds, cmd) { return helper ? call('winx.show', { hwnds, cmd }) : false; },
+    async winPin(hwnd, on) { return helper ? call('winx.pin', { hwnd, on: !!on }) : false; },
+    async winFade(hwnds, pct) { return helper ? call('winx.fade', { hwnds, pct }) : 0; },
+    async winStyle(wins, corner) { return helper ? call('winx.style', { wins, corner }) : 0; },
+    async winRestore() { return helper ? call('winx.restore', {}, 4000) : false; },
+    async explorerTweaks() { return helper ? call('explorer.tweaks', {}) : null; },
+    async setExplorerTweak(id, value) { if (!helper) throw new Error('Solo en Windows'); return call('explorer.tweak', { id: String(id), value: !!value }, 12000); },
+    async shellChanged(p) { return helper ? call('shell.changed', { path: p }) : false; },
+    async drives() { return helper ? arr(await call('drives', {}, 15000)) : []; },
+    async clipFiles() { const r = helper ? (await call('clip.files', {})) || {} : {}; return { files: arr(r.files).map(String), cut: !!r.cut }; },
+    async setClipFiles(files, cut) { return helper ? call('clip.setfiles', { files, cut: !!cut }) : false; },
+    async fileProps(p) { return helper ? call('file.props', { path: p }) : false; },
     async taskbarGet() { return helper ? call('taskbar.get') : null; },
     async taskbarHide(work, saved) { return helper ? call('taskbar.hide', { work, saved: saved || null }) : false; },
     async taskbarRestore(state, work) { return helper ? call('taskbar.restore', { state, work }) : false; },
