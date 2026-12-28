@@ -47,10 +47,10 @@
     cur = { ...cur, ...s };
     const isPhoto = cur.style === 'photo' || cur.style === 'gallery';
     w.pause(stopped());
-    w.set({ style: cur.style, clock: cur.clock && !still(), speed: cur.speed, accent: cur.accent, still: still() });
+    w.set({ style: cur.style, speed: cur.speed, accent: cur.accent, still: still() });
     photo.classList.toggle('on', isPhoto);
     canvas.classList.toggle('off', isPhoto);
-    const htmlClock = (isPhoto || still()) && cur.clock;
+    const htmlClock = cur.clock;
     clock.classList.toggle('on', htmlClock);
     clearTimeout(clockTimer);
     if (htmlClock && !stopped()) tickClock();

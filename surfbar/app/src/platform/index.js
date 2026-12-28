@@ -88,6 +88,7 @@ class WinHelper {
 const LANES = {
   slow: new Set(['apps', 'taskbar.pins', 'recycle.size', 'file.details', 'file.verb', 'startup.list', 'procs.top', 'procs.names', 'usb.list', 'usb.eject', 'devices.list', 'device.props', 'bt.list', 'gpu.list', 'printers.list', 'printer.default', 'wifi.list', 'dns.flush', 'drives', 'db.read']),
   icon: new Set(['icon']),
+  menu: new Set(['shell.menu', 'shell.busy']), // other programs' menu entries run inside it: alone, so a bad one can't take the dock's helper down
 };
 function laneOf(cmd) { for (const [k, set] of Object.entries(LANES)) if (set.has(cmd)) return k; return 'main'; }
 
@@ -103,7 +104,7 @@ class HelperPool {
     const h = this.side[lane] || (this.side[lane] = new WinHelper());
     // a side helper that sits idle for 2 minutes is closed; the next request starts it again
     clearTimeout(this.idle[lane]);
-    const done = () => { clearTimeout(this.idle[lane]); this.idle[lane] = setTimeout(() => { if (!h.pending.size) h.stop(); }, 120000); };
+    const done = () => { clearTimeout(this.idle[lane]); this.idle[lane] = setTimeout(async () => { if (h.pending.size) return; if (lane === 'menu' && await h.call('shell.busy').catch(() => false)) return done(); h.stop(); }, 120000); };
     return h.call(cmd, args, timeoutMs).finally(done);
   }
   stop() { this.main.stop(); for (const h of Object.values(this.side)) h.stop(); for (const t of Object.values(this.idle)) clearTimeout(t); }
@@ -244,6 +245,7 @@ function createPlatform() {
     async clipFiles() { const r = helper ? (await call('clip.files', {})) || {} : {}; return { files: arr(r.files).map(String), cut: !!r.cut }; },
     async setClipFiles(files, cut) { return helper ? call('clip.setfiles', { files, cut: !!cut }) : false; },
     async fileVerb(path, verb) { return helper ? call('file.verb', { path, verb }, 60000) : false; },
+    async shellMenu(paths, o = {}) { return helper ? call('shell.menu', { paths, ...o }, 600000) : ''; },
     async fileDetails(paths) { return helper ? call('file.details', { paths }, 60000) : {}; },
     async fileVolume(path, label) { return helper ? call('file.volume', { path, label }) : false; },
     async fileProps(p) { return helper ? call('file.props', { path: p }) : false; },

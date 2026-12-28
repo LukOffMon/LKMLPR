@@ -670,7 +670,7 @@ function createExplorer(deps) {
   function label(paths, color) { for (const p of paths) { if (LABELS.includes(color)) state.labels[p] = color; else delete state.labels[p]; } save(); return true; }
   async function labeled(color) { return many(Object.keys(state.labels).filter((p) => state.labels[p] === color)); }
   function favorite(p, on) { state.favorites = state.favorites.filter((x) => x !== p); if (on) state.favorites.push(p); save(); return state.favorites; }
-  function shelf(op, paths = []) { if (op === 'add') state.shelf = [...new Set([...state.shelf, ...paths])].slice(0, 200); else if (op === 'remove') state.shelf = state.shelf.filter((x) => !paths.includes(x)); else if (op === 'clear') state.shelf = []; save(); return many(state.shelf); }
+  function shelf(op, paths = []) { if (op === 'add') state.shelf = [...new Set([...state.shelf, ...paths])].slice(0, 200); else if (op === 'remove') state.shelf = state.shelf.filter((x) => !paths.includes(x)); else if (op === 'clear') state.shelf = []; if (op) { save(); emit('shelf', state.shelf); } return many(state.shelf); }
   function setView(dir, v, all) {
     const o = { view: VIEWS.includes(v.view) ? v.view : 'grid', size: Math.min(220, Math.max(64, +v.size || 104)), sort: SORTS.includes(v.sort) ? v.sort : 'name', desc: !!v.desc, group: GROUPS.includes(v.group) ? v.group : 'none' };
     if (Array.isArray(v.columns)) o.columns = [...new Set(['name', ...v.columns.filter((k) => SORTS.includes(k))])];

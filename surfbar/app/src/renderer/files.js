@@ -60,12 +60,18 @@
   const fail = (e) => { toast(clean(e), { error: true }); };
   const undoable = (text) => toast(text, { action: 'Deshacer', run: undo });
   function closeMenu() { if (busyMenu) { busyMenu.remove(); busyMenu = null; } }
-  // items: [label, icon, fn, {kbd, sel}] | '-' | Element
-  function menu(x, y, items) {
-    closeMenu(); const m = busyMenu = el('div', 'menu'); m.setAttribute('role', 'menu');
-    for (const it of items) { if (!it) continue; if (it === '-') { if (m.lastChild && m.lastChild.tagName !== 'HR') m.append(el('hr')); continue; } if (it instanceof Element) { m.append(it); continue; } const [l, ic, fn, o = {}] = it; const b = el('button', o.sel ? 'sel' : '', `${I(o.sel ? 'check' : ic || 'chevron')}<span>${esc(l)}</span>${o.kbd ? `<kbd>${o.kbd}</kbd>` : ''}`); b.setAttribute('role', 'menuitem'); b.onclick = () => { closeMenu(); fn(); }; m.append(b); }
+  // items: [label, icon, fn or more items, {kbd, sel}] | '-' | Element
+  function menu(x, y, items, up) {
+    closeMenu(); const m = busyMenu = el('div', 'menu' + (up ? ' in' : '')); m.setAttribute('role', 'menu');
+    const again = up && up !== 1 ? () => menu(x, y, up, 1) : null; if (again) { const b = el('button', 'back', `${I('chevronL')}<span>Atrás</span>`); b.setAttribute('role', 'menuitem'); b.onclick = again; m.append(b, el('hr')); }
+    for (const it of items) {
+      if (!it) continue; if (it === '-') { if (m.lastChild && m.lastChild.tagName !== 'HR') m.append(el('hr')); continue; } if (it instanceof Element) { m.append(it); continue; }
+      const [l, ic, fn, o = {}] = it, sub = Array.isArray(fn); if (sub && !fn.some(Boolean)) continue;
+      const b = el('button', o.sel ? 'sel' : '', `${I(o.sel ? 'check' : ic || 'chevron')}<span>${esc(l)}</span>${sub ? I('chevron', 'go') : o.kbd ? `<kbd>${o.kbd}</kbd>` : ''}`); b.setAttribute('role', 'menuitem'); if (sub) b.setAttribute('aria-haspopup', 'menu');
+      b.onclick = () => { if (sub) return menu(x, y, fn, items); closeMenu(); fn(); }; m.append(b);
+    }
     document.body.append(m); const z = Z(); m.style.left = Math.max(8, Math.min(x / z, innerWidth / z - m.offsetWidth - 8)) + 'px'; m.style.top = Math.max(8, Math.min(y / z, innerHeight / z - m.offsetHeight - 8)) + 'px'; // offset*: the opening animation shrinks the other measure
-    m.addEventListener('keydown', (e) => { const bs = $$('button', m), i = bs.indexOf(document.activeElement); if (e.key === 'ArrowDown') bs[(i + 1) % bs.length].focus(); else if (e.key === 'ArrowUp') bs[(i - 1 + bs.length) % bs.length].focus(); else return; e.preventDefault(); e.stopPropagation(); });
+    m.addEventListener('keydown', (e) => { const bs = $$('button', m), i = bs.indexOf(document.activeElement); if (e.key === 'ArrowDown') bs[(i + 1) % bs.length].focus(); else if (e.key === 'ArrowUp') bs[(i - 1 + bs.length) % bs.length].focus(); else if (e.key === 'ArrowRight' && bs[i]?.hasAttribute('aria-haspopup')) bs[i].click(); else if (e.key === 'ArrowLeft' && again) again(); else return; e.preventDefault(); e.stopPropagation(); });
     const f = $('button', m); if (f) f.focus({ focusVisible: false });
   }
   addEventListener('pointerdown', (e) => { if (busyMenu && !busyMenu.contains(e.target)) closeMenu(); }, true); addEventListener('blur', closeMenu);
@@ -217,7 +223,7 @@
   }
   function drawTabs() {
     const n = $('#tabs'); n.replaceChildren();
-    for (const t of tabs) { const p = t.panes[0].dir, b = el('button', 'tab' + (t === tab ? ' sel' : ''), `${I(p === HOME ? 'star' : 'folder')}<span>${esc(titleOf(p))}${t.panes[1] ? ' · ' + esc(titleOf(t.panes[1].dir)) : ''}</span><i title="Cerrar">${I('x')}</i>`); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', t === tab); b.onclick = (e) => { if (e.target.closest('i')) closeTab(t); else if (t !== tab) { tab = t; render(); } }; b.onauxclick = (e) => { if (e.button === 1) closeTab(t); }; b.ondragover = (e) => { if (t !== tab && hasFiles(e)) { clearTimeout(b._t); b._t = setTimeout(() => { tab = t; render(); }, 500); } }; b.ondragleave = () => clearTimeout(b._t); tabActions(b, t); n.append(b); }
+    for (const t of tabs) { const p = t.panes[0].dir, b = el('button', 'tab' + (t === tab ? ' sel' : ''), `${I(p === HOME ? 'star' : 'folder')}<span>${esc(titleOf(p))}${t.panes[1] ? ' · ' + esc(titleOf(t.panes[1].dir)) : ''}</span><i title="Cerrar">${I('x')}</i>`); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', t === tab); b.onclick = (e) => { if (e.target.closest('i')) closeTab(t); else if (t !== tab) { tab = t; render(); } }; b.onauxclick = (e) => { if (e.button === 1) closeTab(t); }; b.ondragover = (e) => { if (t !== tab && hasFiles(e)) b._t ||= setTimeout(() => { tab = t; render(); }, 500); }; b.ondragleave = () => { clearTimeout(b._t); b._t = 0; }; tabActions(b, t); n.append(b); }
     const on = $('.tab.sel', n); if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     document.title = `${titleOf(tab.panes[0].dir)} - Archivos`;
   }
@@ -322,12 +328,18 @@
     fi.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') q.dir === HOME ? palette() : deep(q); else if (e.key === 'Escape') { stopSearch(q); q.filter = ''; q.found = null; drawPane(q); } else if (e.key === 'ArrowDown') { fi.blur(); move(1); } };
     const search = el('label', 'search', I('search')); search.append(fi); bar.append(crumbs(q), search); $('#nav').replaceChildren(bar);
   }
+  // A folder comes in from where it is: deeper from the right, back or up from the left. Nothing waits for it to end.
+  function arrive(q, body) {
+    const from = q.was || '', deeper = q.dir.length >= from.length; q.was = q.dir;
+    if (!from || document.body.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    body.animate([{ opacity: 0, transform: from === q.dir ? 'none' : `translateX(${deeper ? 14 : -14}px)` }, { opacity: 1, transform: 'none' }], { duration: 150, easing: 'cubic-bezier(.22,.8,.2,1)' });
+  }
   function drawPane(q) {
-    const e = q.el; if (!e?.isConnected) return; const old = $('.bodyv', e), at = old && !q.fresh ? old.scrollTop : 0; q.fresh = false;
+    const e = q.el; if (!e?.isConnected) return; const old = $('.bodyv', e), fresh = q.fresh, at = old && !fresh ? old.scrollTop : 0; q.fresh = false;
     e.classList.toggle('on', q === pane()); if (q === pane()) navigation(q); q.observer?.disconnect();
     if (q.dir === HOME) { q.list = []; e.replaceChildren(homeView(q)); e.firstChild.scrollTop = at; if (q === pane()) status(q); return; }
     const body = el('div', 'bodyv'); body.tabIndex = 0; body.setAttribute('aria-label', titleOf(q.dir));
-    e.replaceChildren(el('div', 'chips'), body); drawBody(q); body.scrollTop = at;
+    e.replaceChildren(el('div', 'chips'), body); drawBody(q); body.scrollTop = at; if (fresh) arrive(q, body);
   }
   function filterMenu(q, b) {
     const put = (t) => { const fi = $('#nav .filter'), k = t.split(':')[0]; q.filter = [fi.value.replace(new RegExp(`(^|\\s)${k}:("[^"]*"?|\\S*)`, 'gi'), ' ').trim(), t].filter(Boolean).join(' '); q.found = null; fi.value = q.filter; drawBody(q); fi.focus(); const at = t.endsWith('""') ? fi.value.length - 1 : fi.value.length; fi.setSelectionRange(at, at); };
@@ -383,7 +395,7 @@
       for (const end = Math.min(list.length, i + 300); i < end; i++) {
         const it = list[i];
         if (q.view.group !== 'none' && v !== 'gallery' && it.g !== g) {
-          g = it.g; const b = el('button', 'grp', (q.fold.has(g) ? '› ' : '⌄ ') + esc(g)); b.setAttribute('aria-expanded', !q.fold.has(g));
+          g = it.g; const b = el('button', 'grp', I(q.fold.has(g) ? 'chevron' : 'chevronD') + esc(g)); b.setAttribute('aria-expanded', !q.fold.has(g));
           b.onclick = () => { if (q.fold.has(it.g)) q.fold.delete(it.g); else q.fold.add(it.g); drawBody(q); }; f.append(b);
         }
         if (v === 'gallery' || !q.fold.has(it.g)) f.append(itemEl(q, it, v));
@@ -430,7 +442,7 @@
     const a = itemsOf(q), d = DRIVES.find((v) => under(q.dir, v.path));
     $('#status span').textContent = count(q.list?.length || 0, 'elemento', 'elementos') + (a.length ? '  ·  ' + count(a.length, 'elegido', 'elegidos') + (a.some((i) => !i.dir) && !a.some((i) => i.lazy) ? '  ·  ' + bytes(a.reduce((n, i) => n + i.size, 0)) : '') : '');
     $('#status small').textContent = d ? bytes(d.free) + ' libres' : '';
-    $$('#status button').forEach((b) => b.setAttribute('aria-pressed', mode(q) === b.dataset.mode)); $('#status input').value = q.view.size;
+    $$('#status button').forEach((b) => b.setAttribute('aria-pressed', mode(q) === b.dataset.mode)); const zoom = $('#status input'); zoom.value = q.view.size; zoom.style.setProperty('--p', (zoom.value - zoom.min) / (zoom.max - zoom.min) * 100 + '%');
   }
   for (const b of $$('#status button')) { b.innerHTML = I(b.dataset.mode === 'grid' ? 'icons' : 'list'); b.onclick = () => setView({ view: b.dataset.mode }); }
   $('#status input').oninput = (e) => setView({ view: 'grid', size: +e.target.value });
@@ -459,7 +471,7 @@
     B('dots', 'Más', (b) => menuAt(b, [
       ...($('button.secondary', c)?.offsetWidth === 0 ? [['Ordenar', 'repeat', () => sortMenu(b)], ['Ver', 'icons', () => viewMenu(b)], q.dir !== HOME && ['Filtrar', 'toggle', () => filterMenu(q, b)], '-'] : []),
       ...(q.dir === SHELF ? [['Copiar todo a…', 'copy', () => shelfTo(false)], ['Mover todo a…', 'external', () => shelfTo(true)], ['Vaciar repisa', 'x', () => shelf('clear')]] : []),
-      ...(n ? itemMenu() : []), '-', ...folderMenu(), ['Dos paneles', 'dual', toggleDual, { sel: P().dual }], ['Atajos', 'note', shortcuts]
+      ...(n ? itemMenu() : folderMenu()), '-', ['Dos paneles', 'dual', toggleDual, { sel: P().dual }], ['Atajos', 'note', shortcuts]
     ]), 'icon');
     B('eye', 'Vista previa', () => prefs({ preview: !P().preview }), 'preview').setAttribute('aria-pressed', P().preview);
     info(its);
@@ -530,8 +542,9 @@
   async function trash(paths) { if (!paths && binned()) return; const l = paths || selected().map((i) => i.path); if (!l.length) return; const r = await call('x:trash', l); l.forEach((p) => { delete X.labels[p]; }); X.shelf = X.shelf.filter((p) => !l.includes(p)); reload(); if (r.failed.length) toast(`No se pudo mandar «${r.failed[0]}» a la papelera. Puede estar en uso.`, { error: true }); else undoable(`${count(r.n, 'elemento', 'elementos')} en la papelera`); }
   async function undo() { try { const r = await call('x:undo'); if (!r) return toast('No hay nada que deshacer'); toast(r.op === 'move' || r.op === 'trash' ? 'Deshecho: todo volvió a su lugar' : 'Deshecho: lo nuevo está en la papelera'); reload(); } catch (e) { fail(e); } }
   // inline name box over an item; `done` gets the new name
-  function nameBox(e, value, pick, done) { const n = $('.nm', e), i = el('input', 'ren'); i.value = value; i.setAttribute('aria-label', 'Nombre'); n.replaceWith(i); e.draggable = false; i.focus(); i.setSelectionRange(0, pick); let over = false; const end = (ok) => { if (over) return; over = true; if (ok && i.value.trim() && i.value.trim() !== value) done(i.value.trim()); else drawPane(pane()); }; i.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') end(true); else if (ev.key === 'Escape') end(false); }; i.onblur = () => end(true); i.onpointerdown = i.ondblclick = i.onclick = (ev) => ev.stopPropagation(); }
-  function renameUI(it) { if (binned()) return; const q = pane(); reveal(q, it.path); const e = $$('.it', q.el).find((x) => x.dataset.p === it.path); if (!e || !$('.nm', e) || mode(q) === 'gallery') return batch(); const x = extOf(it.name); nameBox(e, it.name, it.dir || !x ? it.name.length : it.name.length - x.length - 1, async (n) => { try { const r = await call('x:rename', it.path, n); await load(q, { select: r.path }); moved(it.path, r.path); } catch (er) { fail(er); drawPane(q); } }); }
+  function nameBox(e, value, pick, done, step) { const n = $('.nm', e), i = el('input', 'ren'); i.value = value; i.setAttribute('aria-label', 'Nombre'); n.replaceWith(i); e.draggable = false; i.focus(); i.setSelectionRange(0, pick); let over = false; const end = (ok) => { if (over) return; over = true; if (ok && i.value.trim() && i.value.trim() !== value) return done(i.value.trim()); drawPane(pane()); }; i.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') end(true); else if (ev.key === 'Escape') end(false); else if (ev.key === 'Tab' && step) { ev.preventDefault(); Promise.resolve(end(true)).then((r) => { if (r !== false) step(ev.shiftKey ? -1 : 1); }); } }; i.onblur = () => end(true); i.onpointerdown = i.ondblclick = i.onclick = (ev) => ev.stopPropagation(); }
+  function renameUI(it) { if (binned()) return; const q = pane(), order = (q.list || []).map((i) => i.path); reveal(q, it.path); const e = $$('.it', q.el).find((x) => x.dataset.p === it.path); if (!e || !$('.nm', e) || mode(q) === 'gallery') return batch(); const x = extOf(it.name); nameBox(e, it.name, it.dir || !x ? it.name.length : it.name.length - x.length - 1, async (n) => { try { const r = await call('x:rename', it.path, n); await load(q, { select: r.path }); moved(it.path, r.path); } catch (er) { fail(er); drawPane(q); return false; } },
+    (n) => { const to = order[order.indexOf(it.path) + n], nx = to && pane() === q && q.list.find((i) => i.path === to); if (nx) { setSel(q, [nx.path]); renameUI(nx); } }); } // Tab: the next one, in the order you were seeing
   const moved = (a, b) => { if (X.labels[a]) { X.labels[b] = X.labels[a]; delete X.labels[a]; } X.favorites = X.favorites.map((p) => (p === a ? b : p)); drawSide(); };
   // what a new file starts with, so its app opens it ready to fill in. The mark at the start makes Excel read the accents
   const NEW = [['Texto', 'txt', ''], ['Nota con formato (Markdown)', 'md', '# Título\n\n'], ['Tabla para Excel (CSV)', 'csv', '\ufeffNombre,Cantidad\r\n'], ['Página web', 'html', '<!doctype html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n<title>Página nueva</title>\n</head>\n<body>\n\n</body>\n</html>\n'], ['Datos (JSON)', 'json', '{\n}\n'], ['Script de PowerShell', 'ps1', '\ufeff']];
@@ -540,7 +553,7 @@
   async function setLabel(c, l = selected().map((i) => i.path)) { await call('x:label', l, c); l.forEach((p) => { if (c) X.labels[p] = c; else delete X.labels[p]; }); tab.panes.forEach((q) => { if (q.dir.startsWith('label:')) load(q); else drawPane(q); }); drawSel(); }
   const labelItems = () => [...Object.keys(COLOR).map((c) => { const e = el('button', '', `<i class="lb" style="--c:${COLOR[c]};width:12px;height:12px;margin:0 2px"></i><span>${COLOR_ES[c]}</span>`); e.onclick = () => { closeMenu(); setLabel(c); }; return e; }), '-', ['Sin etiqueta', 'x', () => setLabel('')]];
   async function fav(p, on) { X.favorites = await call('x:favorite', p, on); drawSide(); tab.panes.forEach((q) => { if (q.dir === HOME) drawPane(q); }); }
-  async function shelf(op, l) { if (op === 'add' && l.some((p) => /^[a-z]:\\\$recycle\.bin\\/i.test(p))) return binned(); const r = await call('x:shelf', op, l || []); X.shelf = r.map((i) => i.path); drawSide(); if (pane().dir === SHELF) load(pane()); if (op === 'add') toast(`${count(r.length, 'elemento', 'elementos')} en la repisa`, { action: 'Verla', run: () => go(SHELF) }); }
+  async function shelf(op, l) { if (op === 'add' && l.some((p) => /^[a-z]:\\\$recycle\.bin\\/i.test(p))) return binned(); const r = await call('x:shelf', op, l || []); if (op === 'add') toast(`${count(r.length, 'elemento', 'elementos')} en la repisa`, { action: 'Verla', run: () => go(SHELF) }); }
   // if something stayed behind, the shelf keeps its list
   function shelfTo(mv) { const spots = [...PLACES.map((x) => [x.path, x.name]), ...X.favorites.map((p) => [p, titleOf(p)]), ...tabs.flatMap((t) => t.panes).map((q) => q.dir).filter(isReal).map((p) => [p, titleOf(p)])].filter(([p], i, a) => a.findIndex((y) => y[0] === p) === i); const d = dialog(mv ? 'Mover la repisa a…' : 'Copiar la repisa a…', spots.map(([p, n]) => `<button class="pl" data-p="${esc(p)}">${I('folder')}<span>${esc(n)}</span><em>${esc(p)}</em></button>`).join(''), [['Cancelar', '']]); $$('.pl', d.el).forEach((b) => { b.onclick = async () => { d.close(); const l = X.shelf.slice(); const r = await transfer(l, b.dataset.p, mv); await shelf(r && !r.failed.length && !r.skipped?.length && !r.cancelled && r.items.length ? 'clear' : 'list'); }; }); }
   async function prefs(p) { X.prefs = await call('x:prefs', p); chrome(); if ('dual' in p) { for (const t of tabs) { if (p.dual && !t.panes[1]) { t.panes.push(newPane(t.panes[0].dir)); load(t.panes[1]); } else if (!p.dual) { t.panes = [t.panes[t.active]]; t.active = 0; } } render(); } else { tab.panes.forEach(drawPane); drawSel(); } }
@@ -597,9 +610,9 @@
     const ext = extOf(i.name), verb = (v) => call('x:verb', i.path, v).catch(fail);
     return [/^(exe|bat|cmd|msi|ps1)$/.test(ext) && ['Ejecutar como administrador', 'lock', () => verb('runas')],
       ext === 'lnk' && ['Abrir ubicación del archivo', 'folder', async () => { const p = await call('x:target', i.path); if (p) go(dirOf(p), { select: p }); }],
-      i.print && ['Imprimir', 'file', () => verb('print')],
-      ...(/^(png|jpe?g|webp)$/.test(ext) ? [1, -1].map((n) => ['Girar a la ' + (n > 0 ? 'derecha' : 'izquierda'), 'repeat', () => rotate(i, n)]) : [])];
+      i.print && ['Imprimir', 'file', () => verb('print')]];
   }
+  const turns = (i) => (/^(png|jpe?g|webp)$/.test(extOf(i.name)) ? [1, -1].map((n) => ['Girar a la ' + (n > 0 ? 'derecha' : 'izquierda'), 'repeat', () => rotate(i, n)]) : []);
   async function rotate(i, dir) {
     const im = await createImageBitmap(new Blob([await call('x:bytes', i.path)])), c = el('canvas'); c.width = im.height; c.height = im.width;
     const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate(dir * Math.PI / 2); g.drawImage(im, -im.width / 2, -im.height / 2); im.close();
@@ -644,14 +657,58 @@
     const its = selected(), one = its.length === 1 ? its[0] : null, l = its.map((i) => i.path), q = pane(); if (!its.length) return [];
     if (inZip(q)) return [['Abrir', 'external', openSel], ['Copiar', 'copy', () => copy(false)], ['Copiar a…', 'folder', () => pickTransfer(its, false)], ['Extraer todo…', 'zip', () => extractAll(zipParts(q.dir)[0])]];
     if (q.dir === BIN) return [['Eliminar para siempre…', 'trash', permanent], ['Restaurar', 'undo', restore, { kbd: 'Enter' }], one ? ['Vista rápida', 'eye', () => quick(), { kbd: 'Espacio' }] : null, one ? ['Ir a la carpeta donde estaba', 'folder', () => go(one.from)] : null];
-    const imgs = its.filter((i) => /^(png|jpe?g|jfif|bmp|webp|avif|gif)$/.test(extOf(i.name)));
-    return [['Abrir', 'external', openSel, { kbd: 'Enter' }], one && one.dir ? ['Abrir en otra pestaña', 'plus', () => addTab(one.path)] : null, one && !one.dir ? ['Abrir con…', 'icons', () => call('x:with', one.path).catch(fail)] : null, one && /^(html?|xhtml|svg|pdf|mht|mhtml)$/.test(extOf(one.name)) ? ['Abrir en el navegador', 'globe', () => call('x:webFile', one.path).catch(fail)] : null, one ? ['Vista rápida', 'eye', () => quick(), { kbd: 'Espacio' }] : null, q.found || !isReal(q.dir) ? ['Ir a su carpeta', 'folder', () => go(dirOf(l[0]), { select: l[0] })] : null, '-',
-      ['Copiar a…', 'copy', () => pickTransfer(its, false)], ['Mover a…', 'folder', () => pickTransfer(its, true)], ['Cortar', 'cut', () => copy(true), { kbd: 'Ctrl+X' }], ['Copiar', 'copy', () => copy(false), { kbd: 'Ctrl+C' }], ['Duplicar', 'copy', () => transfer(l, dirOf(l[0]), false), { kbd: 'Ctrl+D' }], tab.panes[1] && isReal(tab.panes[1 - tab.active].dir) ? ['Mover al otro panel', 'chevron', () => transfer(l, tab.panes[1 - tab.active].dir, true)] : null, ['A la repisa', 'shelf', () => shelf('add', l), { kbd: 'Ctrl+R' }], '-',
-      [one ? 'Renombrar' : 'Renombrar varios…', 'edit', () => (one ? renameUI(one) : batch()), { kbd: 'F2' }], ['Etiqueta…', 'tag', () => menu(innerWidth / 2 - 110, innerHeight / 2 - 160, labelItems())], one && one.dir ? (X.favorites.includes(one.path) ? ['Quitar de favoritos', 'heart', () => fav(one.path, false)] : ['Agregar a favoritos', 'heart', () => fav(one.path, true)]) : null, its.every((i) => i.dir) ? ['Pintarla también en Windows…', 'brush', () => paintUI(l)] : null, '-',
-      ['Carpeta nueva con lo elegido', 'folder', gather], one ? ['Crear acceso directo', 'external', () => call('x:shortcut', one.path, dirOf(one.path)).then((r) => { load(q, { select: r.path }); undoable('Acceso directo creado'); }).catch(fail)] : null, ['Comprimir en ZIP…', 'zip', () => compress(its)], one && extOf(one.name) === 'zip' && ['Extraer todo…', 'zip', () => extractAll(one.path)], one && /^(zip|tar|gz|tgz|7z|rar)$/.test(extOf(one.name)) ? ['Extraer aquí', 'external', () => busy('Extrayendo…', call('x:unzip', one.path).then((r) => load(q, { select: r.path })))] : null, imgs.length ? ['Convertir o achicar imagen…', 'image', () => imageUI(imgs)] : null, one && imgs.length ? ['Poner de fondo de pantalla', 'desktop', () => picture(one, 3840, 'jpg').then((r) => call('x:wallpaper', r.bytes)).then(() => toast('Listo, ya es tu fondo'), fail)] : null, one && one.dir ? ['Qué ocupa espacio', 'disk', () => spaceUI(one.path)] : null, one && one.dir ? ['Buscar archivos repetidos', 'copy', () => dupUI(one.path)] : null, '-',
-      ['Copiar la ruta', 'copy', () => call('x:copyText', l.join('\r\n')).then(() => toast('Ruta copiada')), { kbd: 'Ctrl+Mayús+C' }], one && !one.dir ? ['Huella SHA-256', 'lock', () => hashUI(one)] : null, one && one.dir ? ['Abrir PowershellSurf aquí', 'term', () => consoleAt(one.path)] : null, one && one.dir ? ['Abrir en la Terminal de Windows', 'term', () => call('x:terminal', one.path).catch(fail)] : null, one ? ['Ver en el Explorador de Windows', 'desktop', () => call('x:windows', one.path)] : null, ['Propiedades', 'gear', () => properties(its), { kbd: 'Alt+Enter' }], ...windowsMenu(one), '-', ['Mandar a la papelera', 'trash', () => trash(), { kbd: 'Supr' }]];
+    const imgs = its.filter((i) => /^(png|jpe?g|jfif|bmp|webp|avif|gif)$/.test(extOf(i.name))), file = one && !one.dir, dir = one && one.dir, ext = one ? extOf(one.name) : '', other = tab.panes[1] && tab.panes[1 - tab.active].dir;
+    return [['Abrir', 'external', openSel, { kbd: 'Enter' }],
+      dir && ['Abrir en otra pestaña', 'plus', () => addTab(one.path)],
+      file && ['Abrir con…', 'icons', () => call('x:with', one.path).catch(fail)],
+      file && /^(html?|xhtml|svg|pdf|mht|mhtml)$/.test(ext) && ['Abrir en el navegador', 'globe', () => call('x:webFile', one.path).catch(fail)],
+      ...windowsMenu(one),
+      one && ['Vista rápida', 'eye', () => quick(), { kbd: 'Espacio' }],
+      (q.found || !isReal(q.dir)) && ['Ir a su carpeta', 'folder', () => go(dirOf(l[0]), { select: l[0] })], '-',
+      ['Cortar', 'cut', () => copy(true), { kbd: 'Ctrl+X' }], ['Copiar', 'copy', () => copy(false), { kbd: 'Ctrl+C' }],
+      [one ? 'Renombrar' : 'Renombrar varios…', 'edit', () => (one ? renameUI(one) : batch()), { kbd: 'F2' }],
+      ['Mover o copiar', 'folder', [
+        ['Mover a…', 'folder', () => pickTransfer(its, true)], ['Copiar a…', 'copy', () => pickTransfer(its, false)],
+        isReal(other || '') && ['Mover al otro panel', 'chevron', () => transfer(l, other, true)],
+        ['Duplicar', 'copy', () => transfer(l, dirOf(l[0]), false), { kbd: 'Ctrl+D' }],
+        ['Carpeta nueva con lo elegido', 'folder', gather],
+        one && ['Crear acceso directo', 'external', () => call('x:shortcut', one.path, dirOf(one.path)).then((r) => { load(q, { select: r.path }); undoable('Acceso directo creado'); }).catch(fail)],
+        ['Copiar la ruta', 'copy', () => call('x:copyText', l.join('\r\n')).then(() => toast('Ruta copiada')), { kbd: 'Ctrl+Mayús+C' }]]],
+      ['Organizar', 'tag', [
+        ['Etiqueta…', 'tag', () => menu(innerWidth / 2 - 110, innerHeight / 2 - 160, labelItems())], ['A la repisa', 'shelf', () => shelf('add', l), { kbd: 'Ctrl+R' }],
+        dir && [X.favorites.includes(one.path) ? 'Quitar de favoritos' : 'Agregar a favoritos', 'heart', () => fav(one.path, !X.favorites.includes(one.path))],
+        its.every((i) => i.dir) && ['Pintarla también en Windows…', 'brush', () => paintUI(l)]]],
+      ext === 'zip' && ['Extraer todo…', 'zip', () => extractAll(one.path)],
+      /^(zip|tar|gz|tgz|7z|rar)$/.test(ext) && ['Extraer aquí', 'external', () => busy('Extrayendo…', call('x:unzip', one.path).then((r) => load(q, { select: r.path })))],
+      ['Comprimir en ZIP…', 'zip', () => compress(its)],
+      imgs.length && ['Imagen', 'image', [
+        ['Convertir o achicar…', 'image', () => imageUI(imgs)], ...(one ? turns(one) : []),
+        one && ['Poner de fondo de pantalla', 'desktop', () => picture(one, 3840, 'jpg').then((r) => call('x:wallpaper', r.bytes)).then(() => toast('Listo, ya es tu fondo'), fail)]]],
+      dir && ['Analizar y abrir en', 'disk', [
+        ['Qué ocupa espacio', 'disk', () => spaceUI(one.path)], ['Buscar archivos repetidos', 'copy', () => dupUI(one.path)],
+        ['Abrir PowershellSurf aquí', 'term', () => consoleAt(one.path)], ['Abrir en la Terminal de Windows', 'term', () => call('x:terminal', one.path).catch(fail)], ['Ver en el Explorador de Windows', 'desktop', () => call('x:windows', one.path)]]],
+      file && ['Revisar', 'lock', [['Huella SHA-256', 'lock', () => hashUI(one)], ['Ver en el Explorador de Windows', 'desktop', () => call('x:windows', one.path)]]], '-',
+      ['Más opciones de Windows', 'desktop', () => nativeMenu(l), { kbd: 'Mayús+F10' }], ['Propiedades', 'gear', () => properties(its), { kbd: 'Alt+Enter' }], '-',
+      ['Mandar a la papelera', 'trash', () => trash(), { kbd: 'Supr' }]];
   }
-  const folderMenu = () => { const q = pane(), r = isReal(q.dir); return [r ? ['Carpeta nueva', 'folder', () => createUI(true), { kbd: 'Ctrl+Mayús+N' }] : null, r ? ['Archivo nuevo…', 'file', () => menu(innerWidth / 2 - 110, innerHeight / 2 - 110, newItems())] : null, r ? ['Pegar', 'paste', paste, { kbd: 'Ctrl+V' }] : null, r ? ['Pegar acceso directo', 'external', pasteShortcut] : null, ['Deshacer', 'undo', undo, { kbd: 'Ctrl+Z' }], ['Rehacer', 'repeat', redo, { kbd: 'Ctrl+Y' }], '-', ['Elegir todo', 'check', all, { kbd: 'Ctrl+A' }], ['Invertir lo elegido', 'repeat', invert, { kbd: 'Ctrl+I' }], tab.panes[1] ? ['Comparar los dos paneles', 'dual', compare] : null, ['Actualizar', 'repeat', () => reload(), { kbd: 'F5' }], '-', r ? ['Medir las carpetas', 'ruler', measure] : null, r ? ['Ordenar por tipo en carpetas…', 'shelf', sortUI] : null, r ? ['Qué ocupa espacio', 'disk', () => spaceUI(q.dir)] : null, r ? ['Buscar archivos repetidos', 'copy', () => dupUI(q.dir)] : null, r ? [X.favorites.includes(q.dir) ? 'Quitar de favoritos' : 'Agregar a favoritos', 'heart', () => fav(q.dir, !X.favorites.includes(q.dir))] : null, r ? ['Abrir PowershellSurf aquí', 'term', () => consoleAt(q.dir), { kbd: 'Ctrl+J' }] : null, r ? ['Abrir en la Terminal de Windows', 'term', () => call('x:terminal', q.dir).catch(fail)] : null, r ? ['Copiar la ruta', 'copy', () => call('x:copyText', q.dir).then(() => toast('Ruta copiada'))] : null, r ? ['Ver en el Explorador de Windows', 'desktop', () => call('x:windows', q.dir)] : null]; };
+  function folderMenu() {
+    const q = pane(), r = isReal(q.dir), kept = X.favorites.includes(q.dir);
+    return [...(r ? [['Carpeta nueva', 'folder', () => createUI(true), { kbd: 'Ctrl+Mayús+N' }], ['Archivo nuevo…', 'file', () => menu(innerWidth / 2 - 110, innerHeight / 2 - 110, newItems())], ['Pegar', 'paste', paste, { kbd: 'Ctrl+V' }], ['Pegar acceso directo', 'external', pasteShortcut], '-'] : []),
+      ['Deshacer', 'undo', undo, { kbd: 'Ctrl+Z' }], ['Rehacer', 'repeat', redo, { kbd: 'Ctrl+Y' }], ['Actualizar', 'repeat', () => reload(), { kbd: 'F5' }], '-',
+      ['Elegir', 'check', [['Elegir todo', 'check', all, { kbd: 'Ctrl+A' }], ['Invertir lo elegido', 'repeat', invert, { kbd: 'Ctrl+I' }], tab.panes[1] && ['Comparar los dos paneles', 'dual', compare]]],
+      ...(r ? [['Ordenar y analizar', 'ruler', [['Ordenar por tipo en carpetas…', 'shelf', sortUI], ['Medir las carpetas', 'ruler', measure], ['Qué ocupa espacio', 'disk', () => spaceUI(q.dir)], ['Buscar archivos repetidos', 'copy', () => dupUI(q.dir)]]],
+        ['Abrir esta carpeta en', 'external', [['Abrir PowershellSurf aquí', 'term', () => consoleAt(q.dir), { kbd: 'Ctrl+J' }], ['Abrir en la Terminal de Windows', 'term', () => call('x:terminal', q.dir).catch(fail)], ['Ver en el Explorador de Windows', 'desktop', () => call('x:windows', q.dir)]]],
+        [kept ? 'Quitar de favoritos' : 'Agregar a favoritos', 'heart', () => fav(q.dir, !kept)], ['Copiar la ruta', 'copy', () => call('x:copyText', q.dir).then(() => toast('Ruta copiada'))], '-',
+        ['Más opciones de Windows', 'desktop', () => nativeMenu([q.dir], true), { kbd: 'Mayús+F10' }], ['Propiedades', 'gear', () => call('x:props', q.dir).catch(fail)]] : [])];
+  }
+  // The menu Windows itself shows, with what your programs add to it. Deleting, renaming and the clipboard come back here,
+  // so they keep Archivos' trash and undo.
+  async function nativeMenu(l, background, extended) {
+    if (!l.length) return; const its = selected(), one = its.length === 1 && its[0];
+    try { const verb = await call('x:shellMenu', l, !!background, !!extended); const own = !background && { delete: trash, rename: () => (one ? renameUI(one) : batch()), cut: () => copy(true), copy: () => copy(false) }[verb]; if (own) return await own(); if (verb) await reload(); } catch (e) { fail(e); }
+  }
+  const nativeHere = (extended) => { const q = pane(), l = selected().map((i) => i.path); if (inZip(q) || q.dir === BIN) return; if (l.length) nativeMenu(l, false, extended); else if (isReal(q.dir)) nativeMenu([q.dir], true, extended); };
+  const flat = (l) => l.flatMap((x) => (Array.isArray(x) ? Array.isArray(x[2]) ? flat(x[2]) : [x] : []));
   const all = () => { const q = pane(); setSel(q, (q.list || []).map((i) => i.path), q.cur); };
   const invert = () => { const q = pane(); setSel(q, (q.list || []).map((i) => i.path).filter((p) => !q.sel.has(p))); };
   function compare() {
@@ -673,7 +730,7 @@
   }
   // Ctrl+K: everything Archivos can do, a place, a file of this folder or a path, by typing part of it
   function palette() {
-    const q = pane(), its = selected(), list = [], had = new Set(), add = (l) => l.filter(Array.isArray).forEach(([t, ic, fn, o = {}]) => { if (!had.has(t)) { had.add(t); list.push({ t, ic: ic || 'chevron', fn, kbd: o.kbd || '' }); } });
+    const q = pane(), its = selected(), list = [], had = new Set(), add = (l) => flat(l).forEach(([t, ic, fn, o = {}]) => { if (!had.has(t)) { had.add(t); list.push({ t, ic: ic || 'chevron', fn, kbd: o.kbd || '' }); } });
     if (its.length) add(itemMenu()); add(folderMenu()); if (isReal(q.dir)) add(newItems().map(([t, ic, fn, o]) => ['Nuevo: ' + t, ic, fn, o]));
     add([['Cuadrícula', 'icons', () => setView({ view: 'grid' }), { kbd: 'Ctrl+1' }], ['Lista', 'list', () => setView({ view: 'list' }), { kbd: 'Ctrl+2' }], isReal(q.dir) && ['Columnas', 'signal', () => setView({ view: 'columns' }), { kbd: 'Ctrl+3' }], ['Galería', 'image', () => setView({ view: 'gallery' }), { kbd: 'Ctrl+4' }], [P().dual ? 'Un solo panel' : 'Dos paneles', 'dual', toggleDual, { kbd: 'F6' }], ['Vista previa', 'eye', () => prefs({ preview: !P().preview }), { kbd: 'Alt+P' }], ['Barra lateral', 'list', () => prefs({ sidebar: !P().sidebar }), { kbd: 'Ctrl+B' }], ['Archivos ocultos', 'eye', () => prefs({ hidden: !P().hidden }), { kbd: 'Ctrl+H' }], ['Pestaña nueva', 'plus', () => addTab(HOME), { kbd: 'Ctrl+T' }], ['Reabrir la pestaña cerrada', 'history', reopen, { kbd: 'Ctrl+Mayús+T' }], ['Ventana nueva', 'desktop', () => call('x:win', 'new'), { kbd: 'Ctrl+N' }], ['PowershellSurf', 'term', () => con.toggle(), { kbd: 'Ctrl+J' }], ['Limpiar la consola', 'brush', () => con.show().then(con.clean)],
       ...[[HOME, 'Inicio', 'star'], [RECENT, 'Recientes', 'history'], [SHELF, 'Repisa', 'shelf'], [BIN, 'Papelera', 'trash'], ...PLACES.map((x) => [x.path, x.name, x.icon]), ...X.favorites.map((p) => [p, titleOf(p), 'heart']), ...DRIVES.map((x) => [x.path, `${driveName(x)} (${x.path.slice(0, 2)})`, 'disk'])].map(([p, n, ic]) => ['Ir a ' + n, ic, () => go(p)])]);
@@ -797,7 +854,7 @@
   panes.addEventListener('click', (e) => { const n = itAt(e.target), q = paneAt(e.target); if (!n || e.target.closest('input')) return; if (mode(q) === 'columns' && q.dir !== HOME) { const dir = n.parentNode._dir, d = $('.go', n); if (e.ctrlKey || e.shiftKey) return; if (d) go(n.dataset.p, { pane: q }); else if (dir !== q.dir) go(dir, { pane: q, select: n.dataset.p }); return; } if (!e.ctrlKey && !e.shiftKey && q.sel.size > 1) setSel(q, [n.dataset.p]); });
   panes.addEventListener('dblclick', (e) => { const n = itAt(e.target), q = paneAt(e.target); if (!n || e.target.closest('input') || mode(q) === 'columns' && $('.go', n)) return; const it = [...(q.found || q.items), ...(q.home || [])].find((i) => i.path === n.dataset.p); if (it) openIt(it); });
   panes.addEventListener('auxclick', (e) => { const q = paneAt(e.target), d = e.button === 1 && dirItem(itAt(e.target), q); if (d) addTab(d.path); });
-  panes.addEventListener('contextmenu', (e) => { const q = paneAt(e.target); if (!q || e.target.closest('input')) return; e.preventDefault(); act(q); const n = itAt(e.target); if (n && !q.sel.has(n.dataset.p)) setSel(q, [n.dataset.p]); if (!n && q.sel.size) setSel(q, []); menu(e.clientX, e.clientY, n ? itemMenu() : folderMenu()); });
+  panes.addEventListener('contextmenu', (e) => { const q = paneAt(e.target); if (!q || e.target.closest('input')) return; e.preventDefault(); act(q); const n = itAt(e.target); if (n && !q.sel.has(n.dataset.p)) setSel(q, [n.dataset.p]); if (!n && q.sel.size) setSel(q, []); if (e.shiftKey) return nativeHere(true); menu(e.clientX, e.clientY, n ? itemMenu() : folderMenu()); });
   panes.addEventListener('wheel', (e) => {
     if (!e.ctrlKey) return; e.preventDefault(); const q = paneAt(e.target); if (!q) return; act(q);
     const size = mode(q) === 'grid' ? q.view.size : 0;
@@ -807,13 +864,15 @@
 
   // ---------------------------------------------------------------- keyboard
   function shortcuts() {
-    const keys = [['Ruta', 'Alt+D · F4 · Ctrl+L'], ['Buscar', 'Ctrl+E · F3'], ['Acciones', 'Ctrl+K'], ['Expandir árbol', 'Ctrl+Mayús+E'], ['Nueva pestaña', 'Ctrl+T'], ['Cerrar pestaña', 'Ctrl+W'], ['Nueva ventana', 'Ctrl+N'], ['Reabrir pestaña', 'Ctrl+Mayús+T'], ['Deshacer', 'Ctrl+Z'], ['Rehacer', 'Ctrl+Y · Ctrl+Mayús+Z'], ['Eliminar para siempre', 'Mayús+Supr'], ['Propiedades', 'Alt+Enter'], ['Renombrar', 'F2'], ['Vista rápida', 'Espacio'], ['Cambiar vista', 'Ctrl+1 a Ctrl+4'], ['Dos paneles', 'F6'], ['Consola', 'Ctrl+J'], ['Pantalla completa', 'F11']];
+    const keys = [['Ruta', 'Alt+D · F4 · Ctrl+L'], ['Buscar', 'Ctrl+E · F3'], ['Acciones', 'Ctrl+K'], ['Expandir árbol', 'Ctrl+Mayús+E'], ['Nueva pestaña', 'Ctrl+T'], ['Cerrar pestaña', 'Ctrl+W'], ['Nueva ventana', 'Ctrl+N'], ['Reabrir pestaña', 'Ctrl+Mayús+T'], ['Deshacer', 'Ctrl+Z'], ['Rehacer', 'Ctrl+Y · Ctrl+Mayús+Z'], ['Eliminar para siempre', 'Mayús+Supr'], ['Menú de Windows', 'Mayús+F10 · Mayús+clic derecho'], ['Propiedades', 'Alt+Enter'], ['Renombrar', 'F2'], ['Vista rápida', 'Espacio'], ['Cambiar vista', 'Ctrl+1 a Ctrl+4'], ['Dos paneles', 'F6'], ['Consola', 'Ctrl+J'], ['Pantalla completa', 'F11']];
     dialog('Atajos', '<dl class="props">' + keys.map(([t, k]) => '<dt>' + t + '</dt><dd>' + k + '</dd>').join('') + '</dl>', [['Cerrar', 'p']]);
   }
   addEventListener('keydown', (e) => {
     if (dlg || !tab || e.target.closest('#term')) return;
     const k = e.key.toLowerCase(); let fn;
     if (k === 'f11') fn = () => call('x:win', 'full');
+    else if (k === 'f10' && e.shiftKey) fn = () => nativeHere(false);
+    else if (k === 'contextmenu') fn = () => { const n = $('.pane.act .it.on, .it.on'), r = (n || panes).getBoundingClientRect(); menu(r.left + 24, r.top + 24, n ? itemMenu() : folderMenu()); };
     else if (k === 'f1' || k === '?' && !e.target.closest('input')) fn = shortcuts;
     else if (k === 'f4' || e.altKey && k === 'd') fn = () => editPath(pane());
     else if (e.ctrlKey && e.shiftKey && k === 'e') fn = expandHere;
@@ -843,8 +902,9 @@
 
   // ---------------------------------------------------------------- live
   const hex = (h) => { const n = parseInt(h.slice(1), 16); return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`; };
-  function theme(s) { const changed = S.accent && S.accent !== s.accent; S = s; const r = document.documentElement.style; r.setProperty('--accent', s.accent); r.setProperty('--a', hex(s.accent)); r.setProperty('--ink', window.SurfOS.ink(s.accent)); r.setProperty('--r', Math.round(5 + 13 * s.radius / 100) + 'px'); r.setProperty('--z', Z()); document.body.style.zoom = Z(); con.size(); document.body.classList.toggle('light', s.theme === 'light' || (s.theme === 'auto' && !matchMedia('(prefers-color-scheme: dark)').matches)); document.body.classList.toggle('still', !!s.reduceMotion); if (changed && tab) { tab.panes.forEach(drawPane); drawSide(); } }
+  function theme(s) { const changed = S.accent && S.accent !== s.accent; S = s; const r = document.documentElement.style; r.setProperty('--accent', s.accent); r.setProperty('--a', hex(s.accent)); r.setProperty('--ink', window.SurfOS.ink(s.accent)); r.setProperty('--r', Math.round(5 + 13 * s.radius / 100) + 'px'); r.setProperty('--z', Z()); document.body.style.zoom = Z(); con.size(); document.body.classList.toggle('light', s.theme === 'light' || (s.theme === 'auto' && !matchMedia('(prefers-color-scheme: dark)').matches)); document.body.classList.toggle('still', !!s.reduceMotion); document.body.classList.toggle('contrast', !!s.highContrast); if (changed && tab) { tab.panes.forEach(drawPane); drawSide(); } }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => theme(S));
+  api.on('x:shelf', (l) => { X.shelf = l; drawSide(); tabs.flatMap((t) => t.panes).forEach((q) => { if (q.dir === SHELF && q.el?.isConnected) load(q); }); });
   api.on('settings', theme); api.on('x:nav', hist); api.on('x:max', (m) => { $('#wc [data-w=max]').innerHTML = m ? WI.restore : WI.max; }); api.on('x:goto', (g) => { const t = tabs.find((v) => v.panes[0].dir === g.path); if (t) { tab = t; t.active = 0; render(); load(pane(), { select: g.select }); } else if (tabs.length === 1 && pane().dir === HOME) go(g.path, { select: g.select }); else { const n = addTab(g.path); if (g.select) load(n.panes[0], { select: g.select }); } });
   api.on('x:job', (j) => {
     const box = $('#jobs'); let e = box.querySelector('[data-j="' + j.id + '"]');
@@ -877,5 +937,5 @@
     if (p) { const t = addTab(p); if (u.get('select')) await load(t.panes[0], { select: u.get('select') }); } else { X.tabs.forEach((d) => addTab(d, false)); if (tabs.length) { tab = tabs[0]; render(); } else addTab(HOME); }
     await drives(); window.__ready = true;
   })().catch(fail);
-  window.__files = { pane: () => pane(), go, call, quick, batch, spaceUI, dupUI, prefs, setView, setSel, itemMenu: () => itemMenu().filter(Array.isArray).map((x) => x[0]), folderPng, COLOR, transfer, undo, addTab, tabs: () => tabs, deep, webOf, restore, con, consoleAt, palette, compare, measure, gather, sortUI, hashUI, reopen, selected, picture, batchOpen: () => !!dlg };
+  window.__files = { pane: () => pane(), go, call, quick, batch, spaceUI, dupUI, prefs, setView, setSel, itemMenu: () => flat(itemMenu()).map((x) => x[0]), nativeMenu, folderPng, COLOR, transfer, undo, addTab, tabs: () => tabs, deep, webOf, restore, con, consoleAt, palette, compare, measure, gather, sortUI, hashUI, reopen, selected, picture, batchOpen: () => !!dlg };
 })();

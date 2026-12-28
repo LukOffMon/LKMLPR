@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const O = require('./renderer/os.js');
 const { createExplorer, LABELS } = require('./explorer');
+const { PARTIAL, HIDDEN } = require('./downloads');
 const { createTerminals } = require('./terminal');
 
 const BAR_H = 32; // DIP
@@ -23,7 +24,7 @@ function createOs(d) {
   const x = createExplorer({
     userData: app.getPath('userData'), trash: (p) => shell.trashItem(p), execFile: require('child_process').execFile, shellChanged: (p) => platform.shellChanged(p).catch(() => {}),
     paths: Object.fromEntries(['desktop', 'downloads', 'documents', 'pictures', 'music', 'videos'].map((k) => { try { return [k, app.getPath(k)]; } catch { return [k, '']; } })),
-    emit: (ev, v) => files.forEach((w) => alive(w) && w.webContents.send('x:' + ev, v)),
+    emit: (ev, v) => { files.forEach((w) => alive(w) && w.webContents.send('x:' + ev, v)); if (ev === 'shelf') d.send('shelf', v); },
   });
 
   x.zipSweep();
@@ -232,11 +233,18 @@ function createOs(d) {
   const VIEWS = [['Control+Alt+F', () => openFiles()], ['Control+Alt+A', () => openStage('launcher')], ['Control+Alt+O', () => openStage('overview')]];
   const shortcuts = () => (OS().tileKeys ? [...KEYS, ...VIEWS] : VIEWS).map(([k, fn]) => [k, () => Promise.resolve().then(fn).catch((e) => toast(e.message, true))]);
 
+  const strs = (l) => (Array.isArray(l) ? l.filter((p) => typeof p === 'string' && path.isAbsolute(p)) : []);
   const ops = {
     files: (p) => { openFiles(typeof p === 'string' ? p : ''); return true; }, launcher: () => openStage('launcher'), overview: () => openStage('overview'), rest: () => openStage('rest'), boot: () => openStage('boot'),
     look: applyLook, lookUndo: undoLook, set: (p) => { d.updateSettings({ os: { ...OS(), ...p } }); return true; },
     tile, arrange, untile, only, pin, fade, monitor, sceneSave, sceneApply, sceneDelete: (n) => { store.data.scenes = scenes().filter((s) => s.name !== n); store.saveData(); return true; },
     shots,
+    shelf: (op, l) => x.shelf(['add', 'remove', 'clear'].includes(op) ? op : '', strs(l)),
+    // what arrived last in Descargas or the desktop, for the panel in the dock
+    folder: async (key) => {
+      const dir = app.getPath(key === 'desktop' ? 'desktop' : 'downloads'), r = await x.list(dir);
+      return { dir, total: r.items.length, items: r.items.filter((i) => !i.hidden && !HIDDEN.test(i.name) && !PARTIAL.test(i.name)).sort((a, b) => b.mtime - a.mtime).slice(0, 40) };
+    },
     state: () => ({ scenes: scenes().map((s) => ({ name: s.name, n: s.wins.length })), canUndoLook: !!store.data.lookBefore, displays: screen.getAllDisplays().length }),
     exTweaks: () => platform.explorerTweaks(), exTweak: (id, v) => platform.setExplorerTweak(id, v),
   };
@@ -244,7 +252,6 @@ function createOs(d) {
   function ipc(h, ipcMain) {
     h('os:do', (op, ...a) => { if (!Object.prototype.hasOwnProperty.call(ops, op)) throw new Error('acción desconocida'); return ops[op](...a); });
     h('x:do', (op, arg) => { if (!['files', 'launcher', 'overview', 'rest', 'tile', 'arrange', 'untile', 'only', 'pin'].includes(op)) throw new Error('acción desconocida'); return ops[op](arg); });
-    const strs = (l) => (Array.isArray(l) ? l.filter((p) => typeof p === 'string' && path.isAbsolute(p)) : []);
     const one = (p) => { if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('Esa ruta no es válida'); return p; };
     h('x:init', () => ({ settings: S(), places: x.places(), state: { ...x.state, views: undefined }, labels: LABELS, isWin }));
     h('x:drives', () => platform.drives());
@@ -336,16 +343,25 @@ function createOs(d) {
     ipcMain.handle('x:attributes', (e, l, change) => { mine(e); return x.attributes(strs(l), change); });
     ipcMain.handle('x:rotate', (e, p, bytes, stamp) => { mine(e); return x.rotate(one(p), Buffer.from(bytes), stamp); });
     ipcMain.handle('x:verb', (e, p, verb) => { mine(e); return platform.fileVerb(one(p), String(verb)); });
+    // the full Windows menu, at the mouse; returns the action that was chosen so Archivos can do its own ones
+    ipcMain.handle('x:shellMenu', async (e, l, background, extended) => {
+      const w = mine(e), ps = strs(l), p = screen.dipToScreenPoint(screen.getCursorScreenPoint());
+      if (!ps.length || (!background && ps.some((f) => path.dirname(f) !== path.dirname(ps[0])))) throw new Error('Elige archivos de una sola carpeta');
+      const verb = await platform.shellMenu(ps, { background: !!background, extended: !!extended, x: p.x, y: p.y });
+      if (!verb && alive(w)) w.focus();
+      return verb;
+    });
     ipcMain.handle('x:volume', (e, p, label) => { mine(e); return platform.fileVolume(one(p), String(label)); });
     ipcMain.handle('x:eject', (e, p) => { mine(e); return platform.usbEject(one(p).slice(0, 2)); });
     ipcMain.handle('x:termOpen', (e, dir, cols, rows) => { const w = mine(e); return consoles.open(w, typeof dir === 'string' && path.isAbsolute(dir) ? dir : app.getPath('home'), cols, rows, (ev, v) => { if (alive(w)) w.webContents.send(ev === 'data' ? 'x:termData' : 'x:termExit', v); }); });
     ipcMain.handle('x:termWrite', (e, s) => consoles.write(mine(e), s)); ipcMain.handle('x:termSize', (e, c, r) => { consoles.resize(mine(e), c, r); }); ipcMain.handle('x:termSeen', (e, n) => { consoles.seen(mine(e), n); }); ipcMain.handle('x:termClose', (e) => { consoles.close(mine(e)); });
-    ipcMain.on('x:drag', async (e, l) => {
+    const dragOut = async (e, l) => {
       const ps = strs(l).filter((p) => fs.existsSync(p)); if (!ps.length) return;
       let icon = nativeImage.createFromPath(path.join(d.assets, 'icon.png')).resize({ width: 40 });
       try { const i = await app.getFileIcon(ps[0], { size: 'large' }); if (!i.isEmpty()) icon = i; } catch { /* SurfBar's own */ }
       try { e.sender.startDrag({ file: ps[0], files: ps, icon }); } catch (err) { console.warn('drag', err.message); }
-    });
+    };
+    ipcMain.on('x:drag', dragOut); ipcMain.handle('x:dragOut', dragOut); // the second one answers when you let go
     void dialog;
   }
 

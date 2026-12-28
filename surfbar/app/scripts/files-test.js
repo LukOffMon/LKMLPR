@@ -79,10 +79,18 @@ put('Descargas/Lista.txt', 'otra lista'); fs.mkdirSync(path.join(home, 'Escritor
   await F(([f]) => window.__files.go('zip:' + f + '|'), z.path); await p.locator('.it').first().dblclick(); await p.waitForFunction(() => document.querySelector('.it .nm')?.textContent.includes('日本'));
   await shot('f11-zip'); check(await p.locator('#cmds button', { hasText: 'Extraer todo' }).count() === 1, 'a ZIP offers to extract');
 
+  // ---- Tab while renaming goes to the next one; what Windows adds is one entry away
+  const serie = path.join(docs, 'Serie'); fs.mkdirSync(serie); for (const n of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(serie, n), n);
+  await F(([d]) => window.__files.go(d, { force: true, select: d + '\\a.txt' }), serie); await p.keyboard.press('F2'); await p.waitForSelector('.ren'); await p.keyboard.type('uno'); await p.keyboard.press('Tab');
+  await p.waitForFunction(() => document.querySelector('.ren')?.value === 'b.txt'); await p.keyboard.type('dos'); await p.keyboard.press('Tab'); await p.waitForFunction(() => document.querySelector('.ren')?.value === 'c.txt'); await p.keyboard.press('Escape');
+  check(fs.readdirSync(serie).join() === 'c.txt,dos.txt,uno.txt' && fs.readFileSync(path.join(serie, 'uno.txt'), 'utf8') === 'a.txt', 'Tab renames one after another ' + fs.readdirSync(serie));
+  await p.keyboard.press('ContextMenu'); await p.waitForSelector('.menu'); check(await p.locator('.menu button', { hasText: 'Más opciones de Windows' }).count() === 1, 'the Windows menu is offered');
+  await p.locator('.menu button', { hasText: 'Organizar' }).click(); await p.waitForFunction(() => /Etiqueta/.test(document.querySelector('.menu').textContent)); await p.keyboard.press('ArrowLeft'); await p.waitForFunction(() => /Cortar/.test(document.querySelector('.menu').textContent)); await p.keyboard.press('Escape');
+
   // ---- properties, redo, folder chooser
   await F(([d]) => window.__files.go(d, { force: true, select: d + '\\Ideas.md' }), docs); await p.keyboard.press('Alt+Enter'); await p.waitForFunction(() => /bytes\)/.test(document.querySelector('.props')?.textContent)); await shot('f12-propiedades'); await p.keyboard.press('Escape'); await gone();
   await x.rename(path.join(docs, 'Ideas.md'), 'Otra.md'); await x.undoLast(); await p.keyboard.press('Control+y'); await p.waitForFunction(() => /rehecha/.test(document.querySelector('#toast').textContent)); check(fs.existsSync(path.join(docs, 'Otra.md')), 'Ctrl+Y redoes');
-  await F(([d]) => window.__files.go(d, { force: true, select: d + '\\Contrato.pdf' }), docs); await p.locator('.it.on').click({ button: 'right' }); await p.locator('.menu button', { hasText: 'Copiar a…' }).click(); await p.waitForSelector('.picker .pl'); await shot('f13-copiar-a'); await p.keyboard.press('Escape'); await gone();
+  await F(([d]) => window.__files.go(d, { force: true, select: d + '\\Contrato.pdf' }), docs); await p.locator('.it.on').click({ button: 'right' }); await p.locator('.menu button', { hasText: 'Mover o copiar' }).click(); await p.locator('.menu button', { hasText: 'Copiar a…' }).click(); await p.waitForSelector('.picker .pl'); await shot('f13-copiar-a'); await p.keyboard.press('Escape'); await gone();
 
   // ---- small window, big text
   await p.setViewportSize({ width: 620, height: 420 }); await shot('f14-chica'); check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out at 620 px');

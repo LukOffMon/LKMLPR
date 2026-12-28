@@ -23,6 +23,7 @@ const { createClaudeUsage } = require('./claude-usage');
 const claudeUsage = createClaudeUsage();
 const { createBrowser } = require('./browser');
 const { createOs } = require('./os');
+const { watchDownloads } = require('./downloads');
 let updating = false;
 
 const REPO = 'LukOffMon/LKMLPR';
@@ -263,6 +264,7 @@ function updateSettings(patch, opts = {}) {
   if ('perfMode' in patch || 'reduceMotion' in patch) wallSettings();
   if (osx) osx.settingsChanged(patch);
   if ('os' in patch) { if (before.os.winE !== s.os.winE) applyWinKey(); if (before.os.tileKeys !== s.os.tileKeys) registerExtraShortcuts(); if (before.os.topbar !== s.os.topbar && s.hideTaskbar && !('hideTaskbar' in patch)) applyTaskbarSoon(); }
+  if ('downloadNotices' in patch) applyDownloads();
   if ('hotkey' in patch) registerHotkey();
   if ('launchAtLogin' in patch) applyLoginItem();
   if (patch.liquid === false && player) player.cmd('pause').catch(() => {});
@@ -524,7 +526,31 @@ async function findInstalled(a) {
 const stalePath = (a) => { const p = a.lnk || a.target; return !!p && !/^shell:/i.test(p) && !fs.existsSync(p); };
 const storeExe = (a) => !a.lnk && /\\WindowsApps\\/i.test(a.target || '');
 
-async function launchApp(a) {
+// Files dropped on an icon of the dock: that app opens them.
+async function openWith(a, list) {
+  const files = (Array.isArray(list) ? list : []).filter((p) => typeof p === 'string' && path.isAbsolute(p) && fs.existsSync(p)).slice(0, 50);
+  if (!a || typeof a !== 'object' || !files.length) return false;
+  let exe = a.target || '', args = '';
+  if (isWin && a.lnk) { try { const l = shell.readShortcutLink(a.lnk); exe = l.target || exe; args = l.args || ''; } catch { /* the target it was pinned with */ } }
+  if (!exe || (isWin && !/\.exe$/i.test(exe))) throw new Error(`${a.name} no abre archivos desde el dock. Usa «Abrir con…» en Archivos.`);
+  if (!fs.existsSync(exe)) throw new Error(`${a.name} ya no está en esa ubicación.`);
+  // like Windows does with a shortcut: its own arguments first, then the files
+  const line = isWin ? [args, ...files.map((p) => `"${p.replace(/\\$/, '\\\\')}"`)].filter(Boolean) : files;
+  // on Windows it outlives SurfBar anyway, and detached leaves a console program without its console
+  await new Promise((ok, no) => { const c = spawn(exe, line, { detached: !isWin, stdio: 'ignore', cwd: path.dirname(files[0]), windowsVerbatimArguments: isWin }); c.once('error', () => no(new Error(`No se pudo abrir ${a.name}`))); c.once('spawn', () => { c.unref(); ok(); }); });
+  return true;
+}
+let stopDownloads = null;
+function applyDownloads() {
+  if (stopDownloads) { stopDownloads(); stopDownloads = null; }
+  if (!store.settings.downloadNotices) return;
+  stopDownloads = watchDownloads(app.getPath('downloads'), (files) => {
+    const f = BrowserWindow.getFocusedWindow();
+    if (lastTick?.fullscreen || (f && f !== win)) return; // a game or a film, or you are already looking in Archivos
+    send('download', files.slice(0, 20));
+  });
+}
+async function launchApp(a, admin) {
   if (!a || typeof a !== 'object') return false;
   // Store apps (Spotify, WhatsApp...) live in a folder named after their version: after they update, the saved
   // path is gone. Open them through Windows (AppsFolder) and fix the pinned entry so it keeps working.
@@ -539,6 +565,11 @@ async function launchApp(a) {
       send('toast', { text: `${a.name} ya no está instalada en esa ubicación. Quítala del dock y vuelve a anclarla.`, error: true });
       return false;
     }
+  }
+  if (admin && isWin) {
+    let exe = a.target || ''; if (a.lnk) { try { exe = shell.readShortcutLink(a.lnk).target || exe; } catch { /* keep the target */ } }
+    if (/\.(exe|bat|cmd|msi)$/i.test(exe)) return platform.fileVerb(exe, 'runas');
+    send('toast', { text: `${a.name} no se puede abrir como administrador`, error: true }); return false;
   }
   if (a.appId && isWin && !a.lnk) { spawn('explorer.exe', [`shell:AppsFolder\\${a.appId}`], { detached: true, stdio: 'ignore' }).unref(); return true; }
   const p = a.lnk || a.target;
@@ -765,7 +796,8 @@ function ipc() {
   ipcMain.on('win:focus', () => { if (win) { win.focus(); } });
   ipcMain.on('win:release', () => { if (win && win.isFocused() && isWin) win.blur(); });
   h('apps:list', (refresh) => listApps(refresh));
-  h('apps:launch', (a) => launchApp(a));
+  h('apps:launch', (a, admin) => launchApp(a, admin === true));
+  h('apps:openWith', (a, files) => openWith(a, files));
   h('apps:icon', (key) => iconFor(key || {}));
   h('apps:focus', (hwnd, toggle) => platform.focus(hwnd, toggle));
   h('apps:close', (hwnd) => platform.closeWindow(hwnd));
@@ -1702,6 +1734,7 @@ async function boot() {
   setTimeout(() => gadgets.sync(), 1500);
   registerHotkey();
   applyLoginItem();
+  applyDownloads();
   platform.onEvent((ev, msg) => {
     if (ev === 'winkey') onWinKey();
     else if (ev === 'wincombo') osx.openFiles();
