@@ -101,6 +101,6 @@ test('links: a page becomes a file that leads back to it; anything else is refus
 });
 
 test('PC-wide search ignores accents', () => {
-  const w = world(), p = w.put('Menú.pdf'), f = new FileIndex(); f.items = [{ name: 'Menú.pdf', lower: C.norm('Menú.pdf'), path: p, dir: false }, { name: 'menu viejo', lower: 'menu viejo', path: w.at('gone'), dir: false }];
+  const w = world(), p = w.put('Menú.pdf'), f = new FileIndex(); f.items = [{ name: 'Menú.pdf', lower: C.norm('Menú.pdf'), folder: path.dirname(p), dir: false }, { name: 'menu viejo', lower: 'menu viejo', folder: w.files, dir: false }];
   assert.equal(f.search('menu').length, 1); assert.equal(f.search('menú').length, 1); assert.equal(f.search('(').length, 0);
 });

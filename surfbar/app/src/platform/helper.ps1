@@ -411,6 +411,8 @@ namespace SurfNative {
   public class WinInfo { public long hwnd; public int pid; public string title; public string path; public bool minimized; public bool active; }
 
   public static class Win {
+    [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus([Out] byte[] data);
+    public static bool Saver() { byte[] b = new byte[12]; return GetSystemPowerStatus(b) && b[3] == 1; }
     delegate bool EnumProc(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr l);
@@ -1092,6 +1094,27 @@ namespace SurfNative {
   }
 // ---------- 3.0: other apps' windows: where they are, how they look ----------
   public class WinRect { public long hwnd; public string title; public string path; public int x, y, w, h, wx, wy, ww, wh; public bool min, max, active, top; }
+  public static class FileSpace {
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string path,uint access,uint share,IntPtr sa,uint disposition,uint flags,IntPtr template);
+    [DllImport("kernel32.dll")] static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle h,int cls,byte[] data,uint length);
+    public static long Allocated(string p) {
+      try {
+        var flags = System.IO.File.GetAttributes(p);
+        if ((flags & System.IO.FileAttributes.ReparsePoint)!=0) return -1;
+        if ((flags & System.IO.FileAttributes.Directory)!=0) {
+          long total=0;
+          foreach (var child in System.IO.Directory.EnumerateFileSystemEntries(p)) {
+            long n=Allocated(child); if(n<0) return -1; total+=n;
+          }
+          return total;
+        }
+        using(var h=CreateFile(p,0,7,IntPtr.Zero,3,0,IntPtr.Zero)) {
+          var data=new byte[24];
+          return !h.IsInvalid && GetFileInformationByHandleEx(h,1,data,24) ? BitConverter.ToInt64(data,0) : -1;
+        }
+      } catch { return -1; }
+    }
+  }
   public static class WinX {
     [StructLayout(LayoutKind.Sequential)] struct R { public int L, T, Rr, B; }
     [StructLayout(LayoutKind.Sequential)] struct MI { public int cb; public R mon; public R work; public uint f; }
@@ -1467,6 +1490,13 @@ function Set-StartupApp($source, $name, [bool]$enabled) {
   Set-ItemProperty -Path $key -Name $name -Value $bytes -Type Binary
 }
 
+function Test-Protected($p) {
+  $blocked = 'System','Idle','smss','csrss','wininit','winlogon','services','lsass','svchost','dwm','fontdrvhost','Registry','Memory Compression','explorer','SearchHost','ShellExperienceHost','StartMenuExperienceHost','sihost','ctfmon','MsMpEng','powershell','SurfBar','electron','pwsh','SecurityHealthSystray','RuntimeBroker','taskhostw','dllhost','conhost'
+  try {
+    return ($p.Id -eq $selfPid -or $p.Id -eq $PID -or $blocked -contains $p.ProcessName -or $p.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId -or !$p.Path -or $p.Path.StartsWith("$env:windir\", [StringComparison]::OrdinalIgnoreCase))
+  } catch { return $true }
+}
+
 # ---------- network counters ----------
 function Get-NetBytes {
   $rx = 0L; $tx = 0L
@@ -1557,7 +1587,7 @@ function Invoke-Cmd($cmd, $a) {
   switch ($cmd) {
     'ping' { return 'pong' }
     'tick' {
-      $o = @{ windows = $(Set-Own $a.own; [SurfNative.Win]::List($selfPid)); fullscreen = [SurfNative.Win]::ForegroundFullscreen($selfPid); covered = [SurfNative.Desk]::Covered(); net = (Get-NetBytes) }
+      $o = @{ windows = $(Set-Own $a.own; [SurfNative.Win]::List($selfPid)); fullscreen = [SurfNative.Win]::ForegroundFullscreen($selfPid); saver = [SurfNative.Win]::Saver(); covered = [SurfNative.Desk]::Covered(); net = (Get-NetBytes) }
       try { $o.volume = [math]::Round([SurfNative.Audio]::GetVolume() * 100); $o.muted = [SurfNative.Audio]::GetMute(0) } catch { $o.volume = $null }
       if ($a.taskbar) {
         if ([SurfNative.Win]::TaskbarVisible()) { [SurfNative.Win]::ShowTaskbar($false) }
@@ -1700,24 +1730,39 @@ function Invoke-Cmd($cmd, $a) {
       return -not (Test-Path ($a.letter + '\'))
     }
     'startup.set' { Set-StartupApp $a.source $a.name ([bool]$a.enabled); return $true }
+    'procs.names' { return , @([Diagnostics.Process]::GetProcesses() | ForEach-Object { try { $_.ProcessName } finally { $_.Dispose() } }) }
     'procs.top' {
-      $blocked = 'System','Idle','smss','csrss','wininit','winlogon','services','lsass','svchost','dwm','fontdrvhost','Registry','Memory Compression','explorer','SearchHost','ShellExperienceHost','StartMenuExperienceHost','sihost','ctfmon','MsMpEng','powershell','SurfBar'
+      $samples = @{}; $clock = [Diagnostics.Stopwatch]::StartNew()
+      foreach ($p in [Diagnostics.Process]::GetProcesses()) {
+        try { $samples[$p.Id] = @($p.StartTime.Ticks, $p.TotalProcessorTime.TotalSeconds, $clock.Elapsed.TotalSeconds) } catch {} finally { $p.Dispose() }
+      }
+      Start-Sleep -Milliseconds 600
       $list = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $selfPid -and $_.Id -ne $PID } | Group-Object ProcessName | ForEach-Object {
         $ws = ($_.Group | Measure-Object WorkingSet64 -Sum).Sum
-        $cpu = 0.0; foreach ($p in $_.Group) { try { $cpu += $p.CPU } catch {} }
+        $cpu = 0.0; $measured = $false; $protected = $false
+        foreach ($p in $_.Group) {
+          if (Test-Protected $p) { $protected = $true }
+          try {
+            $old = $samples[$p.Id]
+            if ($old -and $old[0] -eq $p.StartTime.Ticks) {
+              $cpu += ($p.TotalProcessorTime.TotalSeconds - $old[1]) / ($clock.Elapsed.TotalSeconds - $old[2])
+              $measured = $true
+            }
+          } catch {}
+        }
         $main = $_.Group | Where-Object { $_.MainWindowTitle } | Select-Object -First 1
         $path = ''; try { $path = ($_.Group | Select-Object -First 1).Path } catch {}
-        @{ name = $_.Name; count = $_.Count; memMB = [math]::Round($ws / 1MB); cpuSec = [math]::Round($cpu); title = $(if ($main) { $main.MainWindowTitle } else { '' }); path = $path; protected = ($blocked -contains $_.Name) }
-      } | Sort-Object { $_.memMB } -Descending | Select-Object -First 12
+        @{ name = $_.Name; count = $_.Count; memMB = [math]::Round($ws / 1MB); cpu = $(if ($measured) { [math]::Round(100 * $cpu / [Environment]::ProcessorCount, 1) }); title = $(if ($main) { $main.MainWindowTitle } else { '' }); path = $path; protected = $protected }
+      } | Sort-Object { $_.memMB } -Descending
       return , @($list)
     }
     'procs.close' {
+      if (!$a.name -or [Management.Automation.WildcardPattern]::ContainsWildcardCharacters($a.name)) { throw 'Nombre no válido' }
       $ps = @(Get-Process -Name $a.name -ErrorAction SilentlyContinue)
-      $blocked = 'System','Idle','smss','csrss','wininit','winlogon','services','lsass','svchost','dwm','explorer','Registry'
-      if ($blocked -contains $a.name) { throw 'Proceso del sistema protegido' }
+      foreach ($p in $ps) { if ($p.ProcessName -ne $a.name -or (Test-Protected $p)) { throw 'Proceso del sistema protegido' } }
       $closed = 0
       foreach ($p in $ps) {
-        if ($a.force) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop; $closed++ } catch {} }
+        if ($a.force) { try { $p.Kill(); $closed++ } catch {} }
         elseif ($p.MainWindowHandle -ne 0) { if ($p.CloseMainWindow()) { $closed++ } }
       }
       return $closed
@@ -1757,6 +1802,35 @@ function Invoke-Cmd($cmd, $a) {
       $d.SetFileDropList($l); $e = if ($a.cut) { 2 } else { 5 }
       $d.SetData('Preferred DropEffect', (New-Object IO.MemoryStream (, [byte[]]($e, 0, 0, 0))))
       [Windows.Forms.Clipboard]::SetDataObject($d, $true); return $true
+    }
+    'file.verb' {
+      $i = Get-Item -LiteralPath $a.path -Force -ErrorAction Stop
+      $psi = New-Object Diagnostics.ProcessStartInfo
+      $psi.FileName = $i.FullName; $psi.UseShellExecute = $true
+      if ($a.verb -eq 'canPrint') { return ($psi.Verbs -contains 'print') }
+      if ($a.verb -eq 'runas' -and $i.Extension -match '^\.(exe|bat|cmd|msi|ps1)$') {
+        if ($i.Extension -eq '.ps1') { $psi.FileName = "$PSHOME\powershell.exe"; $psi.Arguments = '-NoProfile -File "' + $i.FullName + '"' }
+        if ($i.Extension -eq '.msi') { $psi.FileName = "$env:SystemRoot\System32\msiexec.exe"; $psi.Arguments = '/i "' + $i.FullName + '"' }
+        $psi.Verb = 'runas'
+      } elseif ($a.verb -eq 'print' -and $psi.Verbs -contains 'print') { $psi.Verb = 'print' }
+      else { throw 'Acción no disponible' }
+      [void][Diagnostics.Process]::Start($psi); return $true
+    }
+    'file.details' {
+      $total = 0L; $ro = @(); $hid = @()
+      foreach ($p in $a.paths) {
+        $attr = [IO.File]::GetAttributes($p)
+        $ro += [bool]($attr -band [IO.FileAttributes]::ReadOnly); $hid += [bool]($attr -band [IO.FileAttributes]::Hidden)
+        $n = [SurfNative.FileSpace]::Allocated($p)
+        if ($n -lt 0) { $total = -1 } elseif ($total -ge 0) { $total += $n }
+      }
+      return @{ disk = $total; readOnly = $ro; hidden = $hid }
+    }
+    'file.volume' {
+      if ($a.path -notmatch '^[A-Z]:\\$' -or $a.label -notmatch '^[\p{L}\p{N} _-]{1,11}$') { throw 'Nombre de disco no válido' }
+      $drive = New-Object IO.DriveInfo($a.path)
+      if ($drive.DriveType -notin 'Removable','Fixed') { throw 'No puedes cambiar ese disco' }
+      $drive.VolumeLabel = $a.label; return $true
     }
     'file.props' { $i = Get-Item -LiteralPath $a.path -Force; $sh = New-Object -ComObject Shell.Application; $sh.Namespace([IO.Path]::GetDirectoryName($i.FullName)).ParseName($i.Name).InvokeVerb('properties'); return $true }
     'taskbar.get' { return @{ state = [SurfNative.Win]::GetTaskbarState(); visible = [SurfNative.Win]::TaskbarVisible(); work = [SurfNative.Win]::GetWorkArea() } }

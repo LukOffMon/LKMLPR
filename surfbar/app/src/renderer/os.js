@@ -168,19 +168,25 @@
   const SINCE = { hoy: 1, semana: 7, mes: 31, ano: 366 };
   function parseSearch(text) {
     const o = { words: [], type: '', min: 0, max: 0, days: 0, inside: '', any: false };
-    const rest = String(text || '').replace(/(^|\s)(tipo|m[aá]s|menos|desde|dentro):(?:"([^"]*)"?|(\S*))/giu, (_, sp, key, quoted, bare) => {
+    const rest = String(text || '').replace(/(^|\s)(tipo|m[aá]s|menos|desde|dentro|ext|antes|despu[eé]s):(?:"([^"]*)"?|(\S*))/giu, (_, sp, key, quoted, bare) => {
       const k = plain(key), raw = (quoted !== undefined ? quoted : bare) || '', v = plain(raw).trim(); if (!v) return ' ';
       if (k === 'tipo') o.type = v.replace(/^\./, '').replace(/s$/, '');
+      else if (k === 'ext') o.ext = v.replace(/^\./, '');
+      else if (k === 'antes' || k === 'despues') {
+        const date = new Date(v + 'T00:00:00');
+        if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(date)) o[k === 'antes' ? 'before' : 'after'] = +date;
+      }
       else if (k === 'desde') o.days = SINCE[v] || (/^\d+d?$/.test(v) ? parseInt(v, 10) : 0);
       else if (k === 'dentro') o.inside = v;
       else { const m = v.match(/^(\d+(?:[.,]\d+)?)(kb|mb|gb)?$/); if (m) o[k === 'mas' ? 'min' : 'max'] = +m[1].replace(',', '.') * { kb: 1e3, mb: 1e6, gb: 1e9 }[m[2] || 'mb']; }
       return ' ';
     });
-    o.words = plain(rest).split(/\s+/).filter(Boolean); o.any = !!(o.words.length || o.type || o.min || o.max || o.days || o.inside); return o;
+    o.words = plain(rest).split(/\s+/).filter(Boolean); o.any = !!(o.words.length || o.type || o.min || o.max || o.days || o.inside || o.ext || o.before || o.after); return o;
   }
   // everything but «dentro:», which needs the file itself. `i`: { name, kind, dir, size, mtime }
   function matchesSearch(o, i, now = Date.now()) {
     const n = plain(i.name); if (!o.words.every((w) => n.includes(w))) return false;
+    if (o.ext && (i.dir || !n.endsWith('.' + o.ext)) || o.before && i.mtime >= o.before || o.after && i.mtime < o.after) return false;
     if (o.type && !(plain(i.kind).startsWith(o.type) || plain(familyOf(i.kind)).startsWith(o.type) || (!i.dir && n.endsWith('.' + o.type)))) return false;
     if ((o.min || o.max || o.inside) && i.dir) return false;
     return !(o.min && i.size < o.min) && !(o.max && i.size > o.max) && !(o.days && now - i.mtime > o.days * 864e5);

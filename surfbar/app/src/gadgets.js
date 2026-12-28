@@ -11,14 +11,14 @@ const WANTS = { tick: new Set(['system', 'network', 'buddy', 'screentime']), med
 
 function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store, onChange, isWin, toBottom }) {
   const wins = new Map(); // id -> BrowserWindow
-  let hiddenByFullscreen = false;
+  let hiddenByFullscreen = false, paused = false;
   let hiddenOnce = false; // back from a full-screen app: gadgets return behind the open windows
 
   const list = () => store.data.gadgets;
   const find = (id) => list().find((g) => g.id === id);
   const save = () => { store.saveData(); if (onChange) onChange(list()); };
   const areaFor = (x, y) => screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) }).workArea;
-  const visible = () => store.settings.gadgetsShown && !hiddenByFullscreen;
+  const visible = () => store.settings.gadgetsShown && !hiddenByFullscreen && !paused;
 
   function bounds(g) {
     const size = C.gadgetSize(g.type, g.size);
@@ -84,7 +84,7 @@ function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store
     if (!C.GADGETS[type]) throw new Error('Ese gadget no existe');
     if (!C.GADGETS[type].multi) {
       const ex = list().find((g) => g.type === type);
-      if (ex) { const w = wins.get(ex.id); if (w && !w.isDestroyed()) { w.showInactive(); w.flashFrame(false); } if (opts) { ex.opts = { ...ex.opts, ...opts }; save(); send(ex.id); } return ex; }
+      if (ex) { const w = wins.get(ex.id); if (visible() && w && !w.isDestroyed()) { w.showInactive(); w.flashFrame(false); } if (opts) { ex.opts = { ...ex.opts, ...opts }; save(); send(ex.id); } return ex; }
     }
     const size = C.gadgetSize(type, 'm');
     const d = screen.getPrimaryDisplay();
@@ -222,9 +222,25 @@ function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store
     list: () => list().slice(),
     record: (id) => find(id) || null,
     // the once-a-second state goes only to the gadgets that show it
+    setPaused(v) { if (paused !== v) { paused = v; applyVisibility(); } },
+    tick(delta, full) {
+      if (!visible()) return;
+      for (const [id, w] of wins) {
+        const type = find(id)?.type;
+        if (w.isDestroyed() || !WANTS.tick.has(type)) continue;
+        const keys = { system: ['cpu','mem','memTotal','disk','uptime'], network: ['rx','tx'], buddy: ['cpu'], screentime: ['screen'] }[type];
+        const data = {};
+        for (const key of keys) if (key in delta || !w.gotTick) data[key] = full[key];
+        const { cpu, mem, rx, tx } = full.history;
+        if (type === 'system') data.history = { cpu, mem };
+        if (type === 'network') data.history = { rx, tx };
+        if (Object.keys(data).length) w.webContents.send('tick', data);
+        w.gotTick = true;
+      }
+    },
     broadcast(ch, payload) { for (const [id, w] of wins) { if (w.isDestroyed()) continue; const g = WANTS[ch] && find(id); if (g && !WANTS[ch].has(g.type)) continue; w.webContents.send(ch, payload); } },
     windowFor: (sender) => { for (const w of wins.values()) if (!w.isDestroyed() && w.webContents === sender) return w; return null; },
-    setFullscreen(v) { if (v === hiddenByFullscreen) return; hiddenByFullscreen = v; hiddenOnce = !v; applyVisibility(); hiddenOnce = false; },
+    setFullscreen(v) { if (v === hiddenByFullscreen) return; hiddenByFullscreen = v; if (v) for (const w of wins.values()) w.gotTick = false; hiddenOnce = !v; applyVisibility(); hiddenOnce = false; },
     count: () => list().length,
     destroyAll() { for (const w of wins.values()) if (!w.isDestroyed()) w.destroy(); wins.clear(); },
     isWin,

@@ -1,5 +1,32 @@
 # SurfBar — cambios
 
+## 3.4.0
+**Archivos ya hace lo que esperas de un explorador, el optimizador dice la verdad y SurfBar trabaja menos.**
+
+### Archivos
+- **Nombres repetidos.** Si ya existe un archivo, te pregunta: reemplazar, conservar ambos u omitir. Lo reemplazado va a la papelera.
+- **Los ZIP se abren como carpetas.** Saca solo lo que necesitas. Acentos, japonés y emojis se conservan.
+- **Árbol de carpetas** a la izquierda, columnas que eliges y cambias de ancho, y vistas compacta, mosaicos y contenido.
+- **Barra de estado** con lo elegido, su tamaño y el espacio libre.
+- **Propiedades,** «Copiar a…», «Mover a…», rehacer con Ctrl+Y, eliminar para siempre con Mayús+Supr y expulsar memorias.
+- **Copias con pausa** y velocidad. Búsqueda que muestra resultados mientras busca, y búsquedas guardadas.
+- **Carpetas enormes** sin trabarse: solo se dibuja lo que ves.
+
+### Optimizar
+- **Resumen:** analiza, te dice qué encontró y aplicas solo lo que elijas. Lo que cambies se puede deshacer.
+- **Limpieza** más completa, que se puede cancelar. Los instaladores viejos y las cachés de desarrollo nunca vienen elegidos.
+- **Procesos** con uso de procesador, no solo memoria. **Archivos grandes** para saber qué llena tu disco.
+- **Modo turbo** para jugar: pausa lo de SurfBar y al apagarlo todo vuelve a como estaba.
+- **SurfBar,** parte por parte: cuánto procesador y memoria usa.
+
+### Rendimiento
+- El fondo, el visualizador, los gadgets y el dock dejan de trabajar cuando no se ven. El visualizador duerme si no hay sonido.
+- Nuevo **Rendimiento:** automático, ligero o completo.
+
+### Diseño
+- Dock más limpio, sin cajas dentro de cajas, y la hora ya no se corta.
+- Paneles, barra superior y gadgets con el mismo estilo.
+
 ## 3.3.0
 **Mira tus ventanas sin abrirlas, cambia tus iconos y ajusta el sonido.**
 

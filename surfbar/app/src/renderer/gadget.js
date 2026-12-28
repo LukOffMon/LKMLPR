@@ -135,22 +135,26 @@
     };
   };
 
+  function display(node, value, html = false) {
+    if (node._shown === value) return;
+    node._shown = value; node[html ? 'innerHTML' : 'textContent'] = value;
+  }
   GD.system = () => ({
     tick: true,
     mount(r) { r.innerHTML = `<div class="hd">${I('chip')}<span>Sistema</span><span class="sp"></span><span class="up tab"></span></div><div class="rings"></div><div class="sp2"></div>`; root.ondblclick = () => api.openPanel('system'); },
     update() {
       if (!T) return;
       const disk = T.disk ? 1 - T.disk.free / T.disk.total : 0;
-      $('.rings').innerHTML = ring(T.cpu / 100, 'CPU', `${T.cpu}%`) + ring(T.mem / 100, `RAM · ${fmtBytes(T.memTotal * T.mem / 100)}`, `${T.mem}%`) + ring(disk, T.disk ? `${fmtBytes(T.disk.free)} libres` : 'Disco', `${Math.round(disk * 100)}%`);
-      $('.sp2').innerHTML = spark(T.history && T.history.cpu, T.history && T.history.mem, 100);
-      $('.up').textContent = T.uptime ? `encendida ${Math.floor(T.uptime / 3600)} h` : '';
+      display($('.rings'), ring(T.cpu / 100, 'CPU', `${T.cpu}%`) + ring(T.mem / 100, `RAM · ${fmtBytes(T.memTotal * T.mem / 100)}`, `${T.mem}%`) + ring(disk, T.disk ? `${fmtBytes(T.disk.free)} libres` : 'Disco', `${Math.round(disk * 100)}%`), true);
+      display($('.sp2'), spark(T.history && T.history.cpu, T.history && T.history.mem, 100), true);
+      display($('.up'), T.uptime ? `encendida ${Math.floor(T.uptime / 3600)} h` : '');
     },
   });
 
   GD.network = () => ({
     tick: true,
     mount(r) { r.innerHTML = `<div class="hd">${I('netdown')}<span>Red</span></div><div class="kv"><span>${I('netdown')}</span><b class="rx tab grow"></b><span>${I('netup')}</span><b class="tx tab grow"></b></div><div class="sp2 grow"></div>`; },
-    update() { if (!T) return; $('.rx').textContent = fmtBytes(T.rx) + '/s'; $('.tx').textContent = fmtBytes(T.tx) + '/s'; $('.sp2').innerHTML = spark(T.history && T.history.rx, T.history && T.history.tx); },
+    update() { if (!T) return; display($('.rx'), fmtBytes(T.rx) + '/s'); display($('.tx'), fmtBytes(T.tx) + '/s'); display($('.sp2'), spark(T.history && T.history.rx, T.history && T.history.tx), true); },
   });
 
   // 2.0 · Ola: a small wave with a face. It looks at the mouse, dances while music plays, sweats when the PC works
@@ -189,7 +193,7 @@
       drawn = true;
     };
     const calm = () => S.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const loop = (now) => { raf = 0; if (document.hidden) return; raf = requestAnimationFrame(loop); if (now - last < 33 || (calm() && drawn)) return; last = now; paint(now); };
+    const loop = (now) => { raf = 0; if (document.hidden || (calm() && drawn)) return; if (!calm()) raf = requestAnimationFrame(loop); if (now - last < 34 && drawn) return; last = now; paint(now); };
     const run = () => { if (!raf && !document.hidden) raf = requestAnimationFrame(loop); };
     return {
       tick: true, media: true,
@@ -200,34 +204,36 @@
         r.addEventListener('click', () => { jump = performance.now(); });
         document.addEventListener('visibilitychange', run); mood = feel(); run();
       },
-      update() { const m = feel(); if (m !== mood || !cv.getAttribute('aria-label')) { mood = m; drawn = false; cv.setAttribute('aria-label', MOODS[m]); cv.title = MOODS[m]; } },
+      update() { const m = feel(); if (m !== mood || !cv.getAttribute('aria-label')) { mood = m; drawn = false; cv.setAttribute('aria-label', MOODS[m]); cv.title = MOODS[m]; } if (!drawn || !calm()) run(); },
     };
   };
 
   // Audio bars that dance with whatever plays on the PC (Liquid, Spotify, YouTube…)
   GD.visualizer = () => {
     let cv, g, unsub = null, quietSince = 0;
-    const paint = (bands) => {
-      const k = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
-      const W = Math.round(r.width * k), H = Math.round(r.height * k);
+    let W, H, k;
+    const paint = (bands, clear) => {
       if (!W || !H) return;
-      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
       g.clearRect(0, 0, W, H);
+      if (clear) { root.classList.add('quiet'); return; }
       SurfViz.draw(g, bands, { x: 0, y: 0, w: W, h: H }, { color: S.accent, style: G.opts.style || 'bars', scale: k, barWidth: (C.GADGET_SCALE[G.size] || 1) * 7, gap: 3 });
       // a hint when nothing has played for a while
       const loud = bands.some((v) => v > 0.03);
       if (loud) quietSince = 0; else if (!quietSince) quietSince = performance.now();
       root.classList.toggle('quiet', !!quietSince && performance.now() - quietSince > 2500);
     };
-    const run = (on) => { if (on && !unsub) unsub = SurfViz.subscribe(paint); if (!on && unsub) { unsub(); unsub = null; } };
+    const run = (on) => { on = on && S.perfMode !== "light" && !S.reduceMotion && !motion.matches; if (on && !unsub) unsub = SurfViz.subscribe(paint); if (!on && unsub) { unsub(); unsub = null; g.clearRect(0, 0, W, H); } };
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
     return {
       mount(r) {
         r.innerHTML = `<canvas class="viz" aria-hidden="true"></canvas><div class="viz-hint muted">Pon música para verlo bailar</div>`;
         cv = $('canvas', r); g = cv.getContext('2d');
+        new ResizeObserver(([entry]) => { k = devicePixelRatio || 1; W = cv.width = Math.round(entry.contentRect.width * k); H = cv.height = Math.round(entry.contentRect.height * k); }).observe(cv);
+        motion.addEventListener('change', () => run(!document.hidden));
         run(!document.hidden);
         document.addEventListener('visibilitychange', () => run(!document.hidden));
       },
-      update() {},
+      update() { run(!document.hidden); },
       menu: () => [...SurfViz.STYLES.map(([id, label]) => ({ id: 's:' + id, label, checked: (G.opts.style || 'bars') === id })), '-', { id: 'wall', label: 'Ponerlo también en el fondo del escritorio' }],
       onMenu(id) {
         if (id.startsWith('s:')) saveOpts({ style: id.slice(2) });
@@ -661,7 +667,7 @@
   // ------------------------------------------------------------------ lifecycle
   const g = GD[TYPE]();
   let timer = null;
-  function restartTimer() { clearInterval(timer); if (g.every) timer = setInterval(() => { if (!document.hidden || g.every <= 1000) safe(() => g.update(true)); }, g.every); }
+  function restartTimer() { clearInterval(timer); if (!document.hidden && g.every) timer = setInterval(() => safe(() => g.update(true)), g.every); }
   const safe = (fn) => { try { const r = fn(); if (r && r.catch) r.catch((e) => api.reportError && api.reportError(String(e && e.message || e))); } catch (e) { api.reportError && api.reportError(`gadget ${TYPE}: ${e.message}`); } };
 
   root.addEventListener('contextmenu', async (e) => {
@@ -679,10 +685,10 @@
     await g.mount(root);
     safe(() => g.update());
     restartTimer();
+    document.addEventListener('visibilitychange', () => { restartTimer(); if (!document.hidden) safe(() => g.update()); });
     api.onSettings((s) => { applySettings(s); safe(() => g.update()); });
-    if (g.tick) api.onTick((t) => { T = t; safe(() => g.update()); });
-    else api.onTick((t) => { T = t; });
-    if (g.media) { api.onMedia((m) => { M = m; safe(() => g.update()); }); if (api.onLiquid) api.onLiquid((l) => { L = l; safe(() => g.update()); }); }
+    api.onTick(t => { T = { ...T, ...t }; if (g.tick && !document.hidden) safe(() => g.update()); });
+    if (g.media) { api.onMedia(m => { M = m; if (!document.hidden) safe(() => g.update()); }); if (api.onLiquid) api.onLiquid(l => { L = l; if (!document.hidden) safe(() => g.update()); }); }
     api.onData(({ key, value }) => { D[key] = value; if (g.data && g.data.includes(key) && !(document.activeElement && document.activeElement.matches('input, textarea'))) safe(() => g.update()); });
     api.onRecord((rec) => { G = rec; applySettings(S); safe(() => g.update()); });
     window.__gadgetReady = true;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es-MX">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; media-src file:; frame-src file:; style-src 'self' 'unsafe-inline'; script-src 'self'">
@@ -10,10 +10,12 @@
 <body>
 <header id="top"><nav id="tabs" role="tablist"></nav><button id="newtab" aria-label="Pestaña nueva" title="Pestaña nueva (Ctrl+T)"></button><div class="drag"></div><button id="termbtn" title="PowershellSurf: PowerShell con utilidades (Ctrl+J)" aria-label="PowershellSurf"></button>
 <div id="wc"><button data-w="min" aria-label="Minimizar"></button><button data-w="max" aria-label="Maximizar"></button><button data-w="close" aria-label="Cerrar"></button></div></header>
+<nav id="nav" aria-label="Navegación"></nav>
+<div id="cmds" role="toolbar" aria-label="Acciones"></div>
 <div id="body"><aside id="side" aria-label="Lugares"></aside><main id="panes"></main><aside id="info" aria-label="Vista previa"></aside></div>
 <section id="term" aria-label="PowershellSurf" hidden></section>
-<div id="cmds" role="toolbar" aria-label="Acciones"></div>
-<div id="jobs"></div><div id="toast" role="status" aria-live="polite"></div>
+<footer id="status"><span role="status"></span><small></small><button data-mode="list" aria-label="Detalles"></button><button data-mode="grid" aria-label="Iconos"></button><input type="range" min="64" max="220" step="4" aria-label="Tamaño de los iconos"></footer>
+<div id="badge" hidden></div><div id="jobs" aria-label="Transferencias"></div><div id="toast" role="status" aria-live="polite"></div>
 <script src="core.js"></script><script src="os.js"></script><script src="icons.js"></script><script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script><script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script><script src="term.js"></script><script src="files.js"></script>
 </body>
 </html>

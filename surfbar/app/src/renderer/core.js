@@ -534,8 +534,28 @@
     const dir = p.slice(i + 13).split('\\')[0];
     return dir.endsWith('__' + pkg.publisher);
   }
-  function vizBands(bytes, sampleRate, fftSize, n, lo = 50, hi = 12000) {
-    const out = new Array(n).fill(0);
+  function vizState(prev, sound, now) {
+    const quiet = sound ? null : prev?.quiet ?? now, asleep = quiet != null && now - quiet >= 1500;
+    return { quiet, asleep, clear: asleep && !prev?.asleep, delay: asleep ? 250 : 34 };
+  }
+  function mousePoll(x, y, rects, moved) {
+    let near = false, hit = false;
+    for (const r of rects) {
+      const d = Math.max(r.left - x, x - r.right, r.top - y, y - r.bottom);
+      if (d <= 100) near = true;
+      if (d <= 0) { hit = true; break; }
+    }
+    return { hit, delay: !moved ? 50 : near ? 12 : 36 };
+  }
+  function tickDiff(prev, next) {
+    const changes = {};
+    for (const k in next) {
+      const a = prev?.[k], b = next[k];
+      if (a !== b && (typeof b !== 'object' || JSON.stringify(a) !== JSON.stringify(b))) changes[k] = b;
+    }
+    return changes;
+  }
+  function vizBands(bytes, sampleRate, fftSize, n, lo = 50, hi = 12000, out = new Array(n).fill(0)) {
     if (!bytes || !bytes.length || !n) return out;
     const hz = sampleRate / fftSize;
     const top = Math.min(hi, sampleRate / 2);
@@ -553,9 +573,10 @@
     return out;
   }
   // Rise fast, fall slowly: the bars look alive without flickering.
-  function vizSmooth(prev, next, rise = 0.6, fall = 0.12) {
+  function vizSmooth(prev, next, rise = 0.6, fall = 0.12, out = new Array(next.length)) {
     if (!prev || prev.length !== next.length) return next.slice();
-    return next.map((v, i) => { const p = prev[i]; return p + (v - p) * (v > p ? rise : fall); });
+    for (let i = 0; i < next.length; i++) { const p = prev[i], v = next[i]; out[i] = p + (v - p) * (v > p ? rise : fall); }
+    return out;
   }
 
   // a random picture of the gallery, never the one already on the desktop
@@ -1223,7 +1244,8 @@
     if (gal.length && /^(otro fondo|cambia el fondo|cambiar fondo|fondo aleatorio|fondo al azar|sorprendeme con un fondo)$/.test(q)) push({ key: 'gallery:rand', type: 'wallpaper', style: 'gallery', pic: randomPic(gal), enabled: true, icon: 'image', title: 'Poner otro fondo de la galería', sub: 'Uno al azar · tu fondo de Windows no cambia', primary: 'Poner', done: 'Fondo nuevo' });
     if ((m = q.match(/^fondo\s+(.{3,})$/))) gal.filter((x) => norm(x.name).startsWith(m[1])).slice(0, 4).forEach((x) => push({ key: 'gallery:' + x.id, type: 'wallpaper', style: 'gallery', pic: 'art:' + x.id, enabled: true, icon: 'image', title: `Fondo «${x.name}»`, sub: 'Galería de SurfBar', primary: 'Poner', done: `Fondo «${x.name}»` }));
     if (/^(quitar fondo animado|desactivar fondo animado|fondo normal|sin fondo animado)$/.test(q)) push({ key: 'wp:off', type: 'wallpaper', enabled: false, icon: 'desktop', title: 'Quitar el fondo animado', sub: 'Vuelve tu fondo de pantalla normal', primary: 'Quitar', done: 'Fondo animado desactivado' });
-    if (/^(limpiar|limpieza|limpiar pc|limpia la pc|optimizar|optimiza|acelerar|acelerar pc|acelera la pc|mantenimiento|optimizar pc|liberar espacio|archivos temporales|borrar temporales)$/.test(q)) push({ key: 'panel:optimize', type: 'panel', panel: 'optimize', opts: { tab: 'clean' }, icon: 'spark', title: 'Optimizar: limpieza y rendimiento', sub: 'Temporales, apps al iniciar, procesos, energía', primary: 'Abrir' });
+    if (q === 'modo turbo') push({ key: 'panel:optimize:surf', type: 'panel', panel: 'optimize', opts: { tab: 'surf' }, icon: 'bolt', title: 'Modo turbo', sub: 'Rendimiento de SurfBar', primary: 'Abrir' });
+    if (/^(limpiar|limpieza|limpiar pc|limpia la pc|optimizar|optimiza|acelerar|acelerar pc|acelera la pc|mantenimiento|optimizar pc|liberar espacio|archivos temporales|borrar temporales)$/.test(q)) push({ key: 'panel:optimize', type: 'panel', panel: 'optimize', opts: { tab: /^optimiz/.test(q) ? 'summary' : 'clean' }, icon: 'spark', title: 'Optimizar: limpieza y rendimiento', sub: 'Temporales, apps al iniciar, procesos, energía', primary: 'Abrir' });
     if (/^(procesos|procesos pesados|que consume memoria|que esta lento|que consume|administrador de procesos)$/.test(q)) push({ key: 'panel:optimize:procs', type: 'panel', panel: 'optimize', opts: { tab: 'procs' }, icon: 'chip', title: 'Procesos que más memoria usan', sub: 'Cierra lo que no necesites', primary: 'Abrir' });
     if (/^(apps al iniciar|programas al inicio|apps de inicio|que abre al iniciar|inicio de windows)$/.test(q)) push({ key: 'panel:optimize:startup', type: 'panel', panel: 'optimize', opts: { tab: 'startup' }, icon: 'power', title: 'Apps que abren al iniciar Windows', sub: 'Desactívalas para arrancar más rápido', primary: 'Abrir' });
     if ((m = q.match(/^(?:modo |plan )?(alto rendimiento|rendimiento maximo|equilibrado|ahorro de energia|economizador)$/))) { const key = /alto|maximo/.test(m[1]) ? 'high' : /equilibrado/.test(m[1]) ? 'balanced' : 'saver'; push({ key: 'plan:' + key, type: 'powerplan', plan: key, icon: 'bolt', title: `Plan de energía: ${m[1]}`, sub: 'Windows · se puede cambiar cuando quieras', primary: 'Aplicar', done: `Plan: ${m[1]}` }); }
@@ -1440,6 +1462,6 @@
   return {
     ENGINES, engineOf, engineUrl, webAddress, norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    pickPlayer, randomPic, DESK_THEMES, deskLayout, matchDeskTheme, cliRunText, fmtTokens, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
+    pickPlayer, randomPic, DESK_THEMES, deskLayout, matchDeskTheme, cliRunText, fmtTokens, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizState, mousePoll, tickDiff, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });

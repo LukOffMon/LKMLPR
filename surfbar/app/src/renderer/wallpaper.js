@@ -10,11 +10,13 @@
     let o = { style: 'waves', clock: false, speed: 1, accent: '#3d8bff', scale: 0.6, panX: 0, panY: 0, ...opts };
     const wrap = (v, m) => ((v % m) + m) % m;
     const px = () => (o.panX || 0) * o.scale, py = () => (o.panY || 0) * o.scale;
-    let raf = 0, last = 0, t0 = performance.now(), paused = false, W = 0, H = 0, parts = [];
+    let timer = 0, t0 = performance.now(), paused = false, dirty = true, W = 0, H = 0, parts = [];
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const deep = [5, 8, 26];
 
     function size() {
       const r = canvas.getBoundingClientRect();
+      o.scale = opts.scale || (!o.clock && /^(aurora|gradient)$/.test(o.style) ? 0.4 : 0.6);
       W = Math.max(64, Math.round(r.width * o.scale)); H = Math.max(64, Math.round(r.height * o.scale));
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
       if (o.style === 'snow' && !parts.length) for (let i = 0; i < 170; i++) { const z = 0.3 + Math.random() * 0.7; parts.push({ x: Math.random(), y: Math.random(), z, s: Math.random() * 7 }); }
@@ -137,23 +139,30 @@
       g.fillText(date.charAt(0).toUpperCase() + date.slice(1), W / 2, H * 0.3 + H * 0.05);
       g.shadowBlur = 0;
     }
-    function frame(now) {
-      raf = 0;
-      if (paused || o.style === 'photo' || o.style === 'gallery') return; // «Tu fondo» is a picture: nothing to animate here
-      raf = requestAnimationFrame(frame);
-      if (now - last < 1000 / 30) return; // 30 fps is plenty for a background
-      last = now;
-      size();
+    const stopped = () => paused || document.hidden || o.style === 'photo' || o.style === 'gallery';
+    function frame() {
+      timer = 0;
+      if (stopped()) return;
+      const now = performance.now();
+      if (dirty) { size(); dirty = false; }
       const t = ((now - t0) / 1000) * o.speed;
       ({ waves: drawWaves, aurora: drawAurora, particles: drawParticles, gradient: drawGradient, snow: drawSnow, mountains: drawMountains, stars: drawStars }[o.style] || drawWaves)(t);
       if (o.clock) drawClock();
+      if (!o.still && !motion.matches && !document.body.classList.contains('still') && o.speed)
+        timer = setTimeout(frame, Math.max(1, Math.ceil(34 - (performance.now() - now))));
     }
+    function wake() {
+      clearTimeout(timer); timer = 0; dirty = true;
+      if (!stopped()) timer = setTimeout(frame, 0);
+    }
+    const resize = new ResizeObserver(wake); resize.observe(canvas);
+    document.addEventListener('visibilitychange', wake); motion.addEventListener('change', wake);
     const api = {
-      set(next) { const style = o.style; o = { ...o, ...next }; if (o.style !== style) parts = []; if (!raf && !paused) raf = requestAnimationFrame(frame); },
-      pause(v) { paused = !!v; if (!paused && !raf) raf = requestAnimationFrame(frame); },
-      destroy() { paused = true; if (raf) cancelAnimationFrame(raf); raf = 0; },
+      set(next) { const style = o.style; o = { ...o, ...next }; if (o.style !== style) parts = []; wake(); },
+      pause(v) { if (paused !== !!v) { paused = !!v; wake(); } },
+      destroy() { paused = true; clearTimeout(timer); resize.disconnect(); document.removeEventListener('visibilitychange', wake); motion.removeEventListener('change', wake); },
     };
-    raf = requestAnimationFrame(frame);
+    wake();
     return api;
   }
   window.SurfWall = { create, STYLES: [['photo', 'Tu fondo'], ['waves', 'Olas'], ['aurora', 'Aurora'], ['particles', 'Partículas'], ['gradient', 'Degradado'], ['mountains', 'Montañas'], ['snow', 'Nieve'], ['stars', 'Estrellas']] };
