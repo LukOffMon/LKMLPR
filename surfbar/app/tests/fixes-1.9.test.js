@@ -45,7 +45,7 @@ test('Windows work area leaves room on the side where the bar is', () => {
 test('Windows key and auto-hide: a maximized window is not taken for a fullscreen game', () => {
   const ps = src('platform/helper.ps1');
   const fn = ps.slice(ps.indexOf('ForegroundFullscreen'));
-  const body = fn.slice(0, 1500);
+  const body = fn.slice(0, 2400);
   assert.match(body, /if \(Zoomed\(h\)\) return false;/, 'maximized windows are skipped');
   assert.match(body, /DwmGetRect\(h, 9,/, 'uses the visible frame, without the invisible borders');
   assert.ok(body.indexOf('Zoomed(h)') < body.indexOf('DwmGetRect(h, 9'), 'checked before measuring');

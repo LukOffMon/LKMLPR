@@ -516,14 +516,19 @@ namespace SurfNative {
     public static void ToBottom(long hwnd) { SetPos(new IntPtr(hwnd), new IntPtr(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200); }
 
     // Is the foreground window covering its whole monitor (game, video)?
-    public static bool ForegroundFullscreen() {
+    public static bool ForegroundFullscreen(int selfPid) {
       IntPtr h = GetForegroundWindow();
       if (h == IntPtr.Zero) return false;
+      // SurfBar's own views and the screen-capture veil cover the screen, and the bar must stay under them
+      int pid; GetWindowThreadProcessId(h, out pid);
+      if (pid == selfPid) return false;
+      string exe = System.IO.Path.GetFileName(ProcPath(pid) ?? "").ToLowerInvariant();
+      if (exe == "snippingtool.exe" || exe == "screenclippinghost.exe" || exe == "screensketch.exe") return false;
       var cls = new StringBuilder(256); GetClassName(h, cls, 256);
       string c = cls.ToString();
       if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
       // Alt+Tab, Win+Tab and snap layouts cover the screen too, but they are Windows, not a full-screen app
-      if (c == "XamlExplorerHostIslandWindow" || c == "MultitaskingViewFrame" || c == "TaskSwitcherWnd" || c == "ForegroundStaging") return false;
+      if (c == "XamlExplorerHostIslandWindow" || c == "MultitaskingViewFrame" || c == "TaskSwitcherWnd" || c == "ForegroundStaging" || c == "Windows.UI.Core.CoreWindow") return false; // the last one: Start, search, notifications
       // A maximized window is never "fullscreen": it only reaches past the screen by its invisible resize border,
       // which made SurfBar hide behind every maximized app. The visible frame (DWM) is what counts.
       if (Zoomed(h)) return false;
@@ -1546,7 +1551,7 @@ function Invoke-Cmd($cmd, $a) {
   switch ($cmd) {
     'ping' { return 'pong' }
     'tick' {
-      $o = @{ windows = $(Set-Own $a.own; [SurfNative.Win]::List($selfPid)); fullscreen = [SurfNative.Win]::ForegroundFullscreen(); covered = [SurfNative.Desk]::Covered(); net = (Get-NetBytes) }
+      $o = @{ windows = $(Set-Own $a.own; [SurfNative.Win]::List($selfPid)); fullscreen = [SurfNative.Win]::ForegroundFullscreen($selfPid); covered = [SurfNative.Desk]::Covered(); net = (Get-NetBytes) }
       try { $o.volume = [math]::Round([SurfNative.Audio]::GetVolume() * 100); $o.muted = [SurfNative.Audio]::GetMute(0) } catch { $o.volume = $null }
       if ($a.taskbar) {
         if ([SurfNative.Win]::TaskbarVisible()) { [SurfNative.Win]::ShowTaskbar($false) }

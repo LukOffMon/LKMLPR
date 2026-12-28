@@ -339,6 +339,7 @@ async function tick() {
   const t0 = Date.now();
   try { await tickOnce(); } finally { ticking = false; tickMs.push(Date.now() - t0); if (tickMs.length > 30) tickMs.shift(); }
 }
+let fullSeen = 0;
 async function tickOnce() {
   let t = null;
   const keepHidden = store.settings.hideTaskbar && taskbarApplied && Date.now() > peekUntil;
@@ -360,6 +361,8 @@ async function tickOnce() {
     netPrev = { ...t.net, t: Date.now() };
   }
   pushHist(history.rx, rxs); pushHist(history.tx, txs);
+  // one reading is not enough: a window that flashes over the screen made the bar vanish and come back
+  if (t) { fullSeen = t.fullscreen ? fullSeen + 1 : 0; t.fullscreen = fullSeen >= 2; }
   if (gadgets && t) gadgets.setFullscreen(!!t.fullscreen);
   setWallPaused(!!(t && (t.fullscreen || t.covered)) || screenLocked || (store.settings.wallpaper.battery && onBattery()));
   if (t && store.settings.autoHideFullscreen && win) {
