@@ -450,6 +450,7 @@ Lo último en importancia, pero lo que hace crecer a SurfBar a largo plazo.
 
 Revisé glass-dock (Nixouuu), Familiar (familiardesktop.com), Norbanner (NobodyNot543), Lucent (Ayoub-Yone) y Serpantinum (ilyamiro). SurfBar ya tenía la mayoría de lo que ofrecen (dock de vidrio, gadgets, visualizador, reproductor, brillo y volumen, buscador con comandos, actualizaciones propias). Lo que faltaba:
 
+✅ Hechas en 3.3: vista previa de ventanas, estilos de icono y categorías en la búsqueda (Yadokari); centro de control, calculadora y ajustes del vidrio (Glass Dock de @glassdock); ecualizador, casetera y escenas nuevas del visualizador (Familiar).
 ✅ Hechas en 3.0: el estante (Lucent), archivos recientes (Lucent) y la pantalla con reloj grande por inactividad, sin bloquear (Serpantinum).
 ✅ Hechas en 1.14: uso de Claude Code (Norbanner, Lucent), la app con más memoria (Lucent), temas de escritorio (Norbanner, Serpantinum), buscar en Ajustes con Ctrl+K (Norbanner) y `SurfBar.exe --run` (Norbanner).
 ✅ Ya hechas en 1.13: perfiles (Norbanner), la rueda sobre la barra (glass-dock) y la red de seguridad si SurfBar se cierra de golpe (Norbanner).
@@ -466,7 +467,7 @@ Pendientes, con su origen:
 11. ◆ Panel que aparece al pasar el ratón por el borde, con todo de un vistazo (Norbanner).
 12. ◆ Variantes del color de acento a partir del fondo, al estilo Material You (Norbanner).
 13. ◆ Gadgets apilables: varios en el mismo sitio, cambiando con la rueda (Familiar).
-14. ◆ Escenas del visualizador y arrastre con Mayús/Ctrl para alinear (Familiar).
+14. ◆ Arrastre con Mayús/Ctrl para alinear gadgets (Familiar).
 15. ⬢ Letra de la canción sincronizada (Norbanner). Necesita un servicio de letras con licencia.
 16. ⬢ Animación al minimizar ventanas hacia su icono (Lucent).
 18. ⚡ Publicar la huella SHA-256 de cada instalador junto a la descarga (Lucent).

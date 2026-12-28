@@ -57,6 +57,10 @@ const DEFAULTS = Object.freeze({
   wallColors: false,
   wallPalette: null,
   glass: true,
+  glassBlur: 50, // 50 = the 22 px it always had
+  glassShine: 30,
+  iconStyle: 'normal',
+  windowPreviews: true,
   gadgetsShown: true,
   gadgetLock: false,
   gadgetSnap: true,
@@ -87,12 +91,16 @@ function sanitize(s) {
   o.theme = ['dark', 'light', 'auto'].includes(o.theme) ? o.theme : 'dark';
   o.dockStyle = o.dockStyle === 'docked' ? 'docked' : 'floating';
   const wp = o.wallpaper && typeof o.wallpaper === 'object' ? o.wallpaper : {};
-  o.wallpaper = { enabled: !!wp.enabled, style: ['photo', 'gallery', 'waves', 'aurora', 'particles', 'gradient', 'snow', 'mountains', 'stars'].includes(wp.style) && (wp.style !== 'gallery' || PIC.test(wp.pic || '')) ? wp.style : 'waves', pic: PIC.test(wp.pic || '') ? wp.pic : '', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false, viz: !!wp.viz, vizStyle: ['bars', 'mirror', 'wave', 'tide', 'dots', 'ring'].includes(wp.vizStyle) ? wp.vizStyle : 'bars' };
+  o.wallpaper = { enabled: !!wp.enabled, style: ['photo', 'gallery', 'waves', 'aurora', 'particles', 'gradient', 'snow', 'mountains', 'stars'].includes(wp.style) && (wp.style !== 'gallery' || PIC.test(wp.pic || '')) ? wp.style : 'waves', pic: PIC.test(wp.pic || '') ? wp.pic : '', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false, viz: !!wp.viz, vizStyle: ['bars', 'mirror', 'wave', 'tide', 'dots', 'ring', 'contour', 'horizon', 'eyes'].includes(wp.vizStyle) ? wp.vizStyle : 'bars' };
   // colors taken from the Windows wallpaper: accent + tinted dock and panels
   o.wallColors = !!o.wallColors;
   const pal = o.wallPalette, trip = (c) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255);
   o.wallPalette = pal && typeof pal === 'object' && /^#[0-9a-f]{6}$/i.test(pal.accent) && trip(pal.surface) && trip(pal.panel) ? { accent: pal.accent.toLowerCase(), surface: pal.surface.slice(), panel: pal.panel.slice() } : null;
   o.glass = o.glass !== false;
+  o.glassBlur = num(o.glassBlur, 0, 100, DEFAULTS.glassBlur);
+  o.glassShine = num(o.glassShine, 0, 100, DEFAULTS.glassShine);
+  o.iconStyle = ['normal', 'glass', 'tint', 'dark'].includes(o.iconStyle) ? o.iconStyle : 'normal';
+  o.windowPreviews = o.windowPreviews !== false;
   o.gadgetsShown = o.gadgetsShown !== false;
   o.gadgetSnap = o.gadgetSnap !== false;
   o.gadgetOpacity = num(o.gadgetOpacity, 40, 100, DEFAULTS.gadgetOpacity);

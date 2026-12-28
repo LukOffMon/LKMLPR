@@ -49,7 +49,7 @@
   function setIgnore(v) { if (v === ignoring) return; ignoring = v; api.ignoreMouse(v); }
   document.addEventListener('mousemove', (e) => {
     if (dragLock) return;
-    setIgnore(!e.target.closest('#dock, .panel, .toast'));
+    setIgnore(!e.target.closest('#dock, .panel, .toast, .wprev'));
   });
   document.addEventListener('mouseleave', () => { if (!dragLock && !current) setIgnore(true); });
   // while clicks go through, the main process says where the pointer is; everything else keeps listening to mousemove
@@ -106,6 +106,9 @@
     root.setProperty('--r', Math.round(6 + (bar / 2 - 6) * S.radius / 100) + 'px');
     root.setProperty('--pr', Math.round(8 + 14 * S.radius / 100) + 'px');
     root.setProperty('--op', String(S.opacity / 100));
+    root.setProperty('--gblur', (S.glassBlur ?? 50) * 0.44 + 'px');
+    root.setProperty('--shine', String((S.glassShine ?? 30) / 100));
+    for (const k of ['glass', 'tint', 'dark']) document.body.classList.toggle('icons-' + k, S.iconStyle === k);
     root.setProperty('--gap', Math.round(bar * 0.1) + 'px');
     const dark = S.theme === 'auto' ? darkMQ.matches : S.theme !== 'light';
     document.body.classList.toggle('theme-light', !dark);
@@ -366,6 +369,53 @@
       return false;
     });
   }
+  // 3.3: resting on an open app shows its windows; a click goes to one, the x closes it
+  let pv = null, pvTimer = 0;
+  function hidePreview() {
+    clearTimeout(pvTimer);
+    if (!pv) return;
+    const p = pv; pv = null;
+    p.host.classList.remove('peeked'); p.box.classList.add('out'); setTimeout(() => p.box.remove(), 160);
+    scheduleTuck();
+  }
+  const leavePreview = () => { clearTimeout(pvTimer); pvTimer = setTimeout(hidePreview, 260); };
+  function hoverPreview(host, a, winsOf) {
+    clearTimeout(pvTimer);
+    if (pv && pv.host === host) return;
+    if (!S.windowPreviews || current || dragLock || !winsOf().length) { hidePreview(); return; }
+    pvTimer = setTimeout(() => showPreview(host, a, winsOf), pv ? 120 : 420);
+  }
+  function placePreview() {
+    const d = dock.getBoundingClientRect(), h = pv.host.getBoundingClientRect(), st = pv.box.style, w = pv.box.offsetWidth, t = pv.box.offsetHeight;
+    if (S.position === 'left' || S.position === 'right') {
+      st.top = `${clamp(h.top + h.height / 2 - t / 2, 10, window.innerHeight - t - 10)}px`;
+      if (S.position === 'left') st.left = `${Math.max(d.right, h.right) + 10}px`; else st.right = `${window.innerWidth - Math.min(d.left, h.left) + 10}px`;
+      return;
+    }
+    st.left = `${clamp(h.left + h.width / 2 - w / 2, 10, Math.max(10, window.innerWidth - w - 10))}px`;
+    if (S.position === 'top') st.top = `${Math.max(d.bottom, h.bottom) + 10}px`; else st.bottom = `${window.innerHeight - Math.min(d.top, h.top) + 10}px`;
+  }
+  async function showPreview(host, a, winsOf) {
+    const wins = winsOf().slice(0, 6);
+    if (!wins.length || !host.isConnected || current || dragLock) return;
+    hidePreview();
+    const box = el('div', 'wprev');
+    wins.forEach((w) => {
+      const c = el('div', 'wpc' + (w.active ? ' act' : ''), `<button class="wpgo" title="${esc(w.title)}"><span class="wps"></span><span class="wpt">${esc(w.title || a.name)}</span></button><button class="wpx" title="Cerrar" aria-label="Cerrar ${esc(w.title || a.name)}">${I('x')}</button>`);
+      c.dataset.hwnd = w.hwnd;
+      iconInto($('.wps', c), a);
+      $('.wpgo', c).onclick = () => { hidePreview(); api.apps.focus(w.hwnd, false); };
+      $('.wpx', c).onclick = () => { api.apps.close(w.hwnd); c.remove(); if (!box.children.length) hidePreview(); };
+      box.append(c);
+    });
+    box.addEventListener('mouseenter', () => clearTimeout(pvTimer));
+    box.addEventListener('mouseleave', leavePreview);
+    layer.append(box); pv = { host, box }; host.classList.add('peeked'); placePreview();
+    const shots = await api.os('shots', wins.map((w) => w.hwnd)).catch(() => null);
+    if (!pv || pv.box !== box || !shots) return;
+    $$('.wpc', box).forEach((c) => { const src = shots[c.dataset.hwnd]; if (src) { const s = $('.wps', c); s.classList.add('shot'); s.innerHTML = `<img alt="" src="${src}">`; } }); // none for a minimized window: its icon stays
+  }
+
   const W_apps = () => {
     const e = el('div', 'hit');
     let items = [];       // [{app, pinned, el}]
@@ -389,6 +439,7 @@
       return [...g.values()].slice(0, 12);
     }
     function render() {
+      hidePreview();
       e.innerHTML = '';
       items = [];
       const unp = groupsUnpinned();
@@ -407,8 +458,10 @@
       b.append(el('span', 'tip', esc(a.name)));
       iconInto(b, a);
       b.draggable = pinned;
-      b.addEventListener('click', () => activate(a, b));
+      b.addEventListener('click', () => { hidePreview(); activate(a, b); });
       const winsOf = () => (pinned ? windowsFor(a) : (T.windows || []).filter((w) => (w.path || '').toLowerCase() === (a.target || '').toLowerCase()));
+      b.addEventListener('mouseenter', () => hoverPreview(b, a, winsOf));
+      b.addEventListener('mouseleave', leavePreview);
       b.addEventListener('auxclick', (ev) => { if (ev.button === 1) { ev.preventDefault(); launch(a, b); } });
       b.addEventListener('wheel', (ev) => {
         const wins = winsOf(); if (wins.length < 2) return;
@@ -417,7 +470,7 @@
         api.apps.focus(wins[(i + (ev.deltaY > 0 ? 1 : wins.length - 1)) % wins.length].hwnd, false);
       }, { passive: false });
       b.addEventListener('contextmenu', async (ev) => {
-        ev.preventDefault(); ev.stopPropagation();
+        ev.preventDefault(); ev.stopPropagation(); hidePreview();
         const wins = winsOf();
         const r = await api.menuApp({ pinned, running: wins.length > 0, path: a.target || a.lnk || '', name: a.name, windows: wins.map((w) => ({ hwnd: w.hwnd, title: w.title })) });
         if (typeof r === 'string' && r.startsWith('win:')) api.apps.focus(Number(r.slice(4)), false);
@@ -429,7 +482,7 @@
         if (r === 'close') wins.forEach((w) => api.apps.close(w.hwnd));
       });
       if (pinned) {
-        b.addEventListener('dragstart', (ev) => { dragIdx = idx; b.classList.add('dragging'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/surf-app', String(idx)); resetMag(); });
+        b.addEventListener('dragstart', (ev) => { hidePreview(); dragIdx = idx; b.classList.add('dragging'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/surf-app', String(idx)); resetMag(); });
         b.addEventListener('dragend', () => { b.classList.remove('dragging'); dragIdx = -1; });
       }
       e.append(b);
@@ -1716,7 +1769,7 @@
   function cancelTuck() { clearTimeout(tuckTimer); tuckTimer = null; }
   function scheduleTuck(ms = TUCK_MS) {
     if (!S || !S.autoHideDock || current || dragLock || tuckTimer || dock.classList.contains('tucked')) return;
-    tuckTimer = setTimeout(() => { tuckTimer = null; if (S.autoHideDock && !current && !dragLock && !dock.matches(':hover')) setTucked(true); }, ms);
+    tuckTimer = setTimeout(() => { tuckTimer = null; if (S.autoHideDock && !current && !pv && !dragLock && !dock.matches(':hover')) setTucked(true); }, ms);
   }
   const atEdge = (ev) => {
     const p = S.position || 'bottom';
@@ -1876,7 +1929,7 @@
   const WIDGET_ICON = { claude: 'spark', topmem: 'chip', search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
     stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', settings: 'gear', map: 'map', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
 
-  const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons', zone: 'folder' };
+  const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', cassette: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons', zone: 'folder' };
 
   // ------------------------------------------------------------------ panels
   let current = null;
@@ -1888,6 +1941,7 @@
     if (typeof cancelTuck === 'function') { cancelTuck(); setTucked(false); }
     const builder = PANELS[name];
     if (!builder) return;
+    hidePreview();
     const p = builder(opts);
     p.el.classList.add('panel');
     layer.append(p.el);
@@ -2046,9 +2100,9 @@
   }
 
   function SearchPanel(opts) {
-    const e = el('section', 'search', `<div class="results"></div><div class="inputbox"><input type="text" spellcheck="false" placeholder="Apps, archivos, widgets, cuentas… o dile al dock qué hacer"><div class="foot"><div class="hints"></div><button class="btn pri sm go"></button></div></div>`);
+    const e = el('section', 'search', `<div class="results"></div><div class="cats" role="group" aria-label="Categorías" hidden></div><div class="inputbox"><input type="text" spellcheck="false" placeholder="Apps, archivos, widgets, cuentas… o dile al dock qué hacer"><div class="foot"><div class="hints"></div><button class="btn pri sm go"></button></div></div>`);
     const input = $('input', e), list = $('.results', e), hints = $('.hints', e), go = $('.go', e);
-    let histIdx = -1, userMoved = false, rows = [], sel = 0, q = '', seq = 0, filesRes = [], filesFor = '', sitesRes = [], moreEl = null, confirm = '';
+    let histIdx = -1, userMoved = false, rows = [], sel = 0, q = '', seq = 0, filesRes = [], filesFor = '', sitesRes = [], moreEl = null, confirm = '', cat = '', cats = [];
 
     const ctx = () => ({ settings: S, toggles: TOG, volume: T.volume, browsers: WEB.list });
     loadWeb(); api.web.search('').catch(() => {}); // bookmarks are ready by the time you type
@@ -2192,6 +2246,16 @@
       return sections;
     }
 
+    // 3.3: one button per kind of result; it stays chosen while you keep typing
+    function pickCat(c) { cat = c; userMoved = false; draw(); list.scrollTop = 0; }
+    function onlyCat(sections) {
+      const name = ([t, items]) => t || (items[0] && items[0].key === 'web' ? 'Web' : '');
+      cats = [...new Set(sections.filter((s) => s[1].length).map(name).filter(Boolean))];
+      if (!cats.includes(cat)) cat = '';
+      const bar = $('.cats', e); bar.hidden = cats.length < 2; bar.innerHTML = '';
+      ['', ...cats].forEach((c) => { const b = el('button', 'chip-btn' + (c === cat ? ' sel' : ''), esc(c || 'Todo')); b.setAttribute('aria-pressed', String(c === cat)); b.onmousedown = (ev) => ev.preventDefault(); b.onclick = () => pickCat(c); bar.append(b); });
+      return cat ? sections.filter((s) => name(s) === cat) : sections;
+    }
     function draw(keepScroll) {
       closeMore();
       const prevKey = rows[sel] && rows[sel].key;
@@ -2199,6 +2263,7 @@
       list.innerHTML = '';
       rows = [];
       if (!q) {
+        cat = ''; $('.cats', e).hidden = true;
         if (S.recent.length) {
           list.append(el('div', 'sect', 'Pedido recientemente'));
           S.recent.forEach((r) => {
@@ -2213,7 +2278,7 @@
         list.append(chips);
         list.append(el('div', 'tip-line', `${I('spark')} Abre la búsqueda desde cualquier app con <span class="kbd">${esc((P.hotkey || S.hotkey).replace('Control', 'Ctrl').replace('Space', 'Espacio'))}</span>`));
       } else {
-        const sections = compute();
+        const sections = onlyCat(compute());
         let idx = 0;
         for (const [title, items] of sections) {
           if (!items.length) continue;
@@ -2306,6 +2371,7 @@
         if (ev.key === 'Enter') { ev.preventDefault(); bs[i].click(); return; }
         if (ev.key === 'Tab' || ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeMore(); return; }
       }
+      if (ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !$('.cats', e).hidden) { ev.preventDefault(); const l = ['', ...cats]; pickCat(l[(l.indexOf(cat) + (ev.key === 'ArrowRight' ? 1 : l.length - 1)) % l.length]); return; }
       if (ev.ctrlKey && /^[1-9]$/.test(ev.key)) { ev.preventDefault(); const i = +ev.key - 1; if (rows[i]) { sel = i; paintSel(); execute(i, false); } return; }
       if (ev.key === 'ArrowUp' && (!input.value || histIdx >= 0) && S.recent.length) { ev.preventDefault(); histIdx = Math.min(S.recent.length - 1, histIdx + 1); input.value = S.recent[histIdx]; onInput(true); input.setSelectionRange(input.value.length, input.value.length); return; }
       if (ev.key === 'ArrowDown' && histIdx >= 0) { ev.preventDefault(); histIdx--; input.value = histIdx >= 0 ? S.recent[histIdx] : ''; onInput(true); return; }
@@ -2326,10 +2392,68 @@
     };
   }
 
-  // ---------- toggles panel
-  function TogglesPanel() {
-    const e = el('section', 'togglesp', head('Interruptores rápidos', 'La estrella los pone en tu dock') + `<div class="qlinks"><button data-p="network">${I('wifi')}Redes</button><button data-p="sound">${I('vol')}Sonido</button><button data-p="devices" data-t="bt">${I('bluetooth')}Bluetooth</button><button data-p="devices">${I('chip')}Dispositivos</button></div><div class="sliders"><label>${I('vol')}<input type="range" class="sv" min="0" max="100" step="1"></label><label class="brow" hidden>${I('sun')}<input type="range" class="sb" min="0" max="100" step="1"></label></div><div class="pbody"></div>`);
+  const coverCss = (url, hue) => (url ? `background-image:url('${String(url).replace(/['"()\\]/g, (c) => '%' + c.charCodeAt(0).toString(16))}')` : `background:linear-gradient(135deg,hsl(${hue} 70% 55%),hsl(${(hue + 60) % 360} 70% 35%))`);
+
+  // ---------- 3.3: calculator (the same arithmetic as the search)
+  function CalcPanel() {
+    const KEYS = ['C', '⌫', '%', '/', '7', '8', '9', '*', '4', '5', '6', '-', '1', '2', '3', '+', '(', '0', ')', '.', '='];
+    const SAY = { C: 'Borrar todo', '⌫': 'Borrar', '/': 'Entre', '*': 'Por', '-': 'Menos', '+': 'Más', '=': 'Igual', '%': 'Por ciento', '.': 'Punto' };
+    const e = el('section', 'calcp', head('Calculadora', 'Clic en el resultado para copiarlo') + `<div class="cin tabnum"></div><button class="cout tabnum" title="Copiar"></button><div class="ckeys">${KEYS.map((k) => `<button data-k="${k}" class="${'/*-+'.includes(k) ? 'op' : k === '=' ? 'eq' : ''}" aria-label="${SAY[k] || k}">${{ '*': '×', '/': '÷', '-': '−' }[k] || k}</button>`).join('')}</div>`);
     wireClose(e);
+    let expr = '', last = '', done = false;
+    const value = () => (expr ? C.evalMath(expr) : null);
+    const draw = () => { const v = value(); $('.cin', e).textContent = done ? last : expr.replace(/\*/g, '×').replace(/\//g, '÷'); $('.cout', e).textContent = v != null ? C.fmtNum(v) : expr ? '…' : '0'; };
+    const press = (k) => {
+      if (k === 'C') { expr = ''; done = false; }
+      else if (k === '⌫') { expr = done ? '' : expr.slice(0, -1); done = false; }
+      else if (k === '=') { const v = value(); if (v != null) { last = `${expr.replace(/\*/g, '×').replace(/\//g, '÷')} =`; expr = String(+v.toPrecision(12)); done = true; } }
+      else { if (done && /[\d.(]/.test(k)) expr = ''; done = false; if (expr.length < 60) expr += k; }
+      draw();
+    };
+    $$('.ckeys button', e).forEach((b) => { b.onclick = () => press(b.dataset.k); });
+    $('.cout', e).onclick = () => { const v = value(); if (v == null) return; api.copy(String(+v.toPrecision(12))); toast('Copiado', { icon: 'copy' }); };
+    const onKey = (ev) => {
+      if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+      const k = ev.key === 'Enter' ? '=' : ev.key === 'Backspace' ? '⌫' : ev.key === 'Delete' ? 'C' : ev.key === ',' ? '.' : ev.key;
+      if (!KEYS.includes(k)) return;
+      ev.preventDefault(); press(k);
+    };
+    document.addEventListener('keydown', onKey);
+    draw();
+    return { el: e, cleanup: () => document.removeEventListener('keydown', onKey) };
+  }
+
+  // ---------- control center (3.3: it was only the quick toggles)
+  function TogglesPanel() {
+    const e = el('section', 'togglesp', head('Centro de control', '') + `<div class="ccnow"></div><div class="qlinks"><button data-p="network">${I('wifi')}Redes</button><button data-p="sound">${I('vol')}Sonido</button><button data-p="devices" data-t="bt">${I('bluetooth')}Bluetooth</button><button data-p="devices">${I('chip')}Dispositivos</button></div><div class="sliders"><label>${I('vol')}<input type="range" class="sv" min="0" max="100" step="1"></label><label class="brow" hidden>${I('sun')}<input type="range" class="sb" min="0" max="100" step="1"></label></div><div class="cctimer"></div><div class="cctools">${[['camera', 'Captura', 'shot'], ['calc', 'Calculadora', 'calc'], ['wave', 'Ecualizador', 'eq'], ['gear', 'Ajustes', 'set']].map(([ic, l, k]) => `<button data-k="${k}">${I(ic)}${l}</button>`).join('')}</div><div class="sect ccsect">Interruptores · la estrella los pone en tu dock</div><div class="pbody"></div><div class="ccpow">${[['lock', 'lock', 'Bloquear'], ['sleep', 'moon', 'Suspender'], ['restart', 'undo', 'Reiniciar'], ['shutdown', 'power', 'Apagar']].map(([k, ic, l]) => `<button data-k="${k}">${I(ic)}${l}</button>`).join('')}</div>`);
+    wireClose(e);
+    const TOOLS = { shot: () => { closePanel(); api.sys.command('screenshot'); }, calc: () => openPanel('calc', null, { force: true }), eq: () => openPanel('media', null, { force: true, tab: 'eq' }), set: () => openPanel('settings', null, { force: true }) };
+    $$('.cctools button', e).forEach((b) => { b.onclick = TOOLS[b.dataset.k]; });
+    $$('.ccpow button', e).forEach((b) => { b.onclick = () => runAction(b.dataset.k === 'lock' ? { type: 'system', cmd: 'lock' } : { type: 'power', cmd: b.dataset.k }); });
+    let nowSig = '', timerSig = '';
+    function drawMusic() {
+      const n = nowInfo(), sig = JSON.stringify([n.title, n.sub, n.playing, n.cover]);
+      if (sig === nowSig) return; // time moved, nothing to repaint: the focus stays on the button
+      nowSig = sig;
+      const box = $('.ccnow', e);
+      box.innerHTML = `<button class="cv" style="${coverCss(n.cover, n.hue)}" title="Abrir el reproductor">${n.cover ? '' : I(n.liquid ? 'liquid' : 'music')}</button><div class="tx"><div class="t">${esc(n.title)}</div><div class="s">${esc(n.sub)}</div></div><button class="iconbtn" data-c="prev" title="Anterior">${I('prev')}</button><button class="iconbtn" data-c="toggle" title="${n.playing ? 'Pausar' : 'Reproducir'}">${I(n.playing ? 'pause' : 'play')}</button><button class="iconbtn" data-c="next" title="Siguiente">${I('next')}</button>`;
+      $('.cv', box).onclick = () => openPanel('media', null, { force: true });
+      $$('[data-c]', box).forEach((b) => { b.onclick = () => { mediaCmd(b.dataset.c); drawMusic(); }; });
+    }
+    function drawTimer() {
+      const box = $('.cctimer', e), busy = timer.running || timer.remaining < timer.total, sig = `${busy}:${timer.running}`;
+      if (sig !== timerSig) {
+        timerSig = sig;
+        box.innerHTML = `<div class="tl">${I('timer')}<b>${busy ? esc(timer.label) : 'Minutos'}</b><span class="tabnum left"></span></div>` + (busy
+          ? `<button class="iconbtn tp" title="${timer.running ? 'Pausar' : 'Continuar'}">${I(timer.running ? 'pause' : 'play')}</button><button class="iconbtn ts" title="Cancelar">${I('x')}</button>`
+          : [1, 5, 10, 15, 30, 60].map((m) => `<button class="chip-btn" data-m="${m}" aria-label="${m} minutos">${m}</button>`).join(''));
+        $$('[data-m]', box).forEach((b) => { b.onclick = () => { startTimer(b.dataset.m * 60, 'Temporizador'); drawTimer(); }; });
+        if (busy) { $('.tp', box).onclick = () => { pauseTimer(); drawTimer(); }; $('.ts', box).onclick = () => { resetTimer(); drawTimer(); }; }
+      }
+      $('.left', box).textContent = busy ? fmtClock(timer.remaining) : '';
+    }
+    drawMusic(); drawTimer();
+    const second = setInterval(() => { drawMusic(); drawTimer(); }, 500);
     $$('.qlinks button', e).forEach((b) => { b.onclick = () => openPanel(b.dataset.p, null, { force: true, tab: b.dataset.t }); });
     const body = $('.pbody', e);
     const sv = $('.sv', e), sb = $('.sb', e);
@@ -2357,7 +2481,7 @@
     draw();
     refreshToggles();
     const iv = setInterval(refreshToggles, 5000);
-    return { el: e, refresh: () => { const st = body.scrollTop; draw(); body.scrollTop = st; $$('.trow', body).forEach((r) => { r.style.animation = 'none'; }); }, cleanup: () => clearInterval(iv) };
+    return { el: e, refresh: () => { const st = body.scrollTop; draw(); body.scrollTop = st; $$('.trow', body).forEach((r) => { r.style.animation = 'none'; }); }, cleanup: () => { clearInterval(iv); clearInterval(second); } };
   }
 
   // ---------- calendar
@@ -2490,7 +2614,6 @@
     const e = el('section', 'data liquidp', '');
     let tab = opts.tab || 'home', home = null, query = opts.q || '', results = null, plOpen = null, seeking = false, searchTimer = 0, nowSig = '', queueSig = '';
     const mmss = (sec) => { sec = Math.max(0, Math.floor(sec || 0)); return `${Math.floor(sec / 60)}:${pad(sec % 60)}`; };
-    const coverCss = (url, hue) => (url ? `background-image:url('${String(url).replace(/['"()\\]/g, (c) => '%' + c.charCodeAt(0).toString(16))}')` : `background:linear-gradient(135deg,hsl(${hue} 70% 55%),hsl(${(hue + 60) % 360} 70% 35%))`);
     const trackRow = (t, i) => `<button class="lrow${L && L.track && L.track.id === t.id ? ' cur' : ''}" data-i="${i}"><span class="lcv" style="${coverCss(t.c, hash(t.t + t.a) % 360)}"></span><span class="ltx"><span class="lt">${esc(t.t)}</span><span class="la">${esc(t.a || '')}</span></span><span class="ld tabnum">${t.d ? mmss(t.d) : ''}</span></button>`;
     // Liquid names its playlist icons "ic:heart"; these are the closest ones here
     const EMOJI = { heart: 'heart', spark: 'spark', moon: 'moon', star: 'star', bolt: 'bolt', flame: 'bolt', wave: 'wave', mic: 'mic', radio: 'signal', clock: 'clock', trophy: 'star', gem: 'star', gift: 'spark', inbox: 'import', flask: 'spark' };
@@ -2555,7 +2678,7 @@
     function draw() {
       nowSig = '';
       e.innerHTML = head('Reproductor', S.liquid ? 'Liquid · tu música, o la app que esté sonando' : 'Controla la música de cualquier app', S.liquid ? `<button class="iconbtn lweb" title="${L && L.track ? 'Seguir en la página de Liquid' : 'Abrir Liquid en el navegador'}">${I('external')}</button>` : '') +
-        `<div class="pbody"><div class="nowbox"></div><div class="lalt" hidden></div>${S.liquid ? `<div class="otabs segctl ltabs">${[['home', 'Playlists'], ['search', 'Buscar'], ['queue', 'A continuación']].map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'sel' : ''}">${l}</button>`).join('')}</div><div class="lbody"></div>` : `<div class="tip-line">${I('liquid')} Activa Liquid en Ajustes → Widgets para escuchar tu música aquí.</div>`}</div>`;
+        `<div class="pbody"><div class="nowbox"></div><div class="lalt" hidden></div>${S.liquid ? `<div class="otabs segctl ltabs">${[['home', 'Playlists'], ['search', 'Buscar'], ['queue', 'A continuación'], ['eq', 'Ecualizador']].map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'sel' : ''}">${l}</button>`).join('')}</div><div class="lbody"></div>` : `<div class="tip-line">${I('liquid')} Activa Liquid en Ajustes → Widgets para escuchar tu música aquí.</div>`}</div>`;
       wireClose(e);
       const web = $('.lweb', e); if (web) web.onclick = () => api.liquid.open(true);
       $$('.ltabs button', e).forEach((b) => { b.onclick = () => { tab = b.dataset.t; plOpen = null; $$('.ltabs button', e).forEach((x) => x.classList.toggle('sel', x === b)); drawBody(); }; });
@@ -2568,6 +2691,26 @@
       box.innerHTML = tracks.map((t, i) => `<div class="lrw">${trackRow(t, i)}<button class="iconbtn lact" data-i="${i}" title="${act[1]}" aria-label="${act[1]}: ${esc(t.t)}">${I(act[0])}</button></div>`).join('') || '<div class="empty">Nada por aquí</div>';
       $$('.lact', box).forEach((x) => { x.onclick = async () => { const t = tracks[+x.dataset.i]; try { if (inQueue) await api.liquid.unqueue(t.id); else if (await api.liquid.playNext(t.id)) toast(`Después suena: ${t.t}`, { icon: 'music' }); } catch (err) { toast(cleanErr(err), { error: true }); } }; });
       $$('.lrow', box).forEach((r) => { const t = tracks[+r.dataset.i]; r.dataset.id = t.id; r.onclick = () => { (inQueue ? api.liquid.jump(t.id) : api.liquid.playTrack(t.id, ctxIds || tracks.map((x) => x.id))).catch((err) => toast(cleanErr(err), { error: true })); }; });
+    }
+    function drawEq(b) {
+      const HZ = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+      const PRE = [['Plano', [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], ['Graves', [7, 6, 5, 3, 1, 0, 0, 0, 0, 0]], ['Agudos', [0, 0, 0, 0, 0, 1, 3, 5, 6, 7]], ['Voz', [-3, -2, -1, 1, 3, 4, 4, 3, 1, 0]], ['Pop', [-1, 0, 2, 3, 4, 3, 1, 0, 0, -1]], ['Rock', [5, 4, 3, 1, -1, -1, 1, 3, 4, 5]], ['Jazz', [3, 2, 1, 2, -1, -1, 0, 1, 3, 4]], ['Clásica', [4, 3, 2, 1, -1, -1, 0, 2, 3, 4]]];
+      let q = (L && L.eq) || { on: false, gains: PRE[0][1] };
+      b.innerHTML = `<div class="srow"><div class="tx"><div class="t">Ecualizador</div><div class="s">Cambia el sonido de Liquid. Otras apps no se tocan.</div></div><button class="sw2 eqon" aria-label="Ecualizador"></button></div><div class="chips eqpre">${PRE.map(([n], i) => `<button class="chip-btn" data-i="${i}">${n}</button>`).join('')}</div><div class="eqb">${HZ.map((h, i) => `<label><b class="tabnum"></b><input type="range" min="-12" max="12" step="1" data-i="${i}" aria-label="${h} Hz"><span>${h}</span></label>`).join('')}</div>`;
+      const paint = () => {
+        $('.eqon', b).classList.toggle('on', q.on); $('.eqb', b).classList.toggle('off', !q.on);
+        $$('.eqb label', b).forEach((l, i) => { const v = Math.round(q.gains[i]), r = $('input', l); r.value = v; r.style.setProperty('--p', `${((v + 12) / 24) * 100}%`); $('b', l).textContent = (v > 0 ? '+' : '') + v; });
+        $$('.eqpre button', b).forEach((x, i) => x.classList.toggle('sel', q.on && PRE[i][1].every((v, k) => v === q.gains[k])));
+      };
+      const send = debounce(() => api.liquid.cmd('eq', q).catch((err) => toast(cleanErr(err), { error: true })), 60);
+      const set = (n) => { q = { ...q, ...n }; paint(); send(); };
+      $('.eqon', b).onclick = () => set({ on: !q.on });
+      $$('.eqpre button', b).forEach((x) => { x.onclick = () => set({ on: true, gains: PRE[+x.dataset.i][1].slice() }); });
+      $$('.eqb input', b).forEach((r) => {
+        r.oninput = () => { const g = q.gains.slice(); g[+r.dataset.i] = +r.value; set({ on: true, gains: g }); };
+        r.onpointerdown = () => { dragLock = true; }; r.onpointerup = r.onpointercancel = () => { dragLock = false; };
+      });
+      paint();
     }
     async function drawBody() {
       const b = $('.lbody', e); if (!b) return;
@@ -2595,7 +2738,8 @@
         inp.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(run, 160); };
         inp.onkeydown = (ev) => { if (ev.key === 'Enter' && results && results.length) api.liquid.playTrack(results[0].id, results.map((t) => t.id)); };
         run(); setTimeout(() => inp.focus(), 30);
-      } else {
+      } else if (tab === 'eq') drawEq(b);
+      else {
         queueSig = L && L.q;
         const q = await api.liquid.queue();
         if (tab !== 'queue') return;
@@ -2651,7 +2795,7 @@
     const sw = (k, v) => `<button class="sw2${v ? ' on' : ''}" data-k="${k}"></button>`;
     const slider = (k, min, max, step, v, fmt) => `<div class="slider"><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${((v - min) / (max - min)) * 100}%"><span class="v">${fmt(v)}</span></div>`;
     const segc = (k, opts2, v) => `<div class="segctl" data-k="${k}">${opts2.map(([val, l]) => `<button data-v="${val}" class="${String(v) === String(val) ? 'sel' : ''}">${l}</button>`).join('')}</div>`;
-    const FMT = { radius: (v) => `${v}%`, dockSize: (v) => `${v}%`, magnification: (v) => `${(+v).toFixed(1)}×`, opacity: (v) => `${v}%`, gadgetOpacity: (v) => `${v}%`, textScale: (v) => `${v}%` };
+    const FMT = { radius: (v) => `${v}%`, dockSize: (v) => `${v}%`, magnification: (v) => `${(+v).toFixed(1)}×`, opacity: (v) => `${v}%`, glassBlur: (v) => `${v}%`, glassShine: (v) => `${v}%`, gadgetOpacity: (v) => `${v}%`, textScale: (v) => `${v}%` };
 
     // Ctrl+K: find a setting in any tab. Each tab is drawn once into a hidden pane to read its rows.
     let sIndex = null;
@@ -2809,6 +2953,11 @@
           row('Tamaño del dock', 'Altura de la barra y sus iconos', slider('dockSize', 40, 100, 1, S.dockSize, FMT.dockSize), 'dockSize') +
           row('Magnificación', 'Cuánto crecen las apps al pasar el ratón', slider('magnification', 1, 3, 0.1, S.magnification, FMT.magnification), 'magnification') +
           row('Opacidad', 'Qué tanto se ve el fondo a través del dock', slider('opacity', 30, 100, 1, S.opacity, FMT.opacity), 'opacity') +
+          row('Estilo de los iconos', 'Cómo se ven tus apps en el dock', segc('iconStyle', [['normal', 'Normal'], ['glass', 'Vidrio'], ['tint', 'Teñido'], ['dark', 'Oscuro']], S.iconStyle)) +
+          row('Efecto vidrio', 'Tu fondo de pantalla detrás de la barra', sw('glass', S.glass)) +
+          row('Desenfoque del vidrio', 'Menos deja ver mejor el fondo', slider('glassBlur', 0, 100, 1, S.glassBlur, FMT.glassBlur)) +
+          row('Brillo del vidrio', 'La luz en el borde de la barra', slider('glassShine', 0, 100, 1, S.glassShine, FMT.glassShine)) +
+          row('Vista previa de las ventanas', 'Al dejar el ratón sobre una app abierta', sw('windowPreviews', S.windowPreviews)) +
           row('Tema', 'Automático sigue el modo de Windows', segc('theme', [['auto', 'Auto'], ['dark', 'Oscuro'], ['light', 'Claro']], S.theme)) +
           row('Estilo del dock', 'Flotante o pegado al borde como una barra clásica', segc('dockStyle', [['floating', 'Flotante'], ['docked', 'Pegado']], S.dockStyle)) +
           row('Ocultar el dock automáticamente', 'Aparece al llevar el ratón al borde', sw('autoHideDock', S.autoHideDock)) +
@@ -3129,7 +3278,7 @@
   }
   if (api.onCanvas) api.onCanvas(onCanvasMove);
 
-  const PANELS = { claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, tiles: TilesPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
+  const PANELS = { calc: CalcPanel, claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, tiles: TilesPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));

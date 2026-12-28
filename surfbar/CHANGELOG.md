@@ -1,5 +1,25 @@
 # SurfBar — cambios
 
+## 3.3.0
+**Mira tus ventanas sin abrirlas, cambia tus iconos y ajusta el sonido.**
+
+### Dock
+- **Vista previa de las ventanas.** Deja el ratón sobre una app abierta y verás sus ventanas. Un clic va a una; la X la cierra. Se apaga en Ajustes → Apariencia.
+- **Iconos de vidrio, teñidos u oscuros.** En Ajustes → Apariencia, o escribe «iconos de vidrio».
+- **Desenfoque y brillo del vidrio,** cada uno con su control.
+
+### Centro de control
+- **Todo en un panel:** música, volumen, brillo, temporizador de 1 a 60 minutos, captura, interruptores y apagar. Ábrelo con la flecha junto a los interruptores o escribe «centro de control».
+- **Calculadora** con teclas grandes y teclado. Escribe «calculadora».
+
+### Música
+- **Ecualizador de 10 bandas** con 8 estilos, en el reproductor. Cambia solo la música de Liquid.
+- **Gadget Casetera:** tu música en un casete con carretes que giran.
+- **Tres escenas nuevas del visualizador:** Relieve, Horizonte y Ojos.
+
+### Búsqueda
+- **Categorías** para ver solo apps, acciones, archivos o web. Con Alt+← y Alt+→ cambias de una a otra.
+
 ## 3.2.2
 **En pantalla completa, SurfBar se quita de en medio.**
 

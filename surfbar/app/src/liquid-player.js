@@ -8,6 +8,13 @@ const pickRandom = (ids, n) => { const a = ids.slice(); for (let i = a.length - 
 const WAITS = { retry: [1500, 4000], offline: 5000, stall: 20000 };
 const compact = (t) => (t ? { id: t.id, t: t.t, a: t.a, d: t.d, c: t.c } : null);
 
+// Equalizer: ten bands in dB. The curve is applied in the hidden audio window (renderer/liquid.js).
+const EQ_BANDS = 10, EQ_MAX = 12;
+function sanitizeEq(x) {
+  const o = x && typeof x === 'object' ? x : {}, g = Array.isArray(o.gains) ? o.gains : [];
+  return { on: !!o.on, gains: Array.from({ length: EQ_BANDS }, (_, i) => (Number.isFinite(g[i]) ? Math.max(-EQ_MAX, Math.min(EQ_MAX, g[i])) : 0)) };
+}
+
 function sanitizeLiquidData(x) {
   const o = x && typeof x === 'object' ? x : {};
   const ids = (v, n) => (Array.isArray(v) ? v.filter((s) => typeof s === 'string' && s.length < 200).slice(0, n) : []);
@@ -16,7 +23,7 @@ function sanitizeLiquidData(x) {
   return {
     track: t, at: Number.isFinite(o.at) && o.at > 0 ? o.at : 0, queue, qi: Number.isInteger(o.qi) && o.qi >= 0 && o.qi < queue.length ? o.qi : 0,
     volume: Number.isFinite(o.volume) ? Math.max(0, Math.min(100, Math.round(o.volume))) : 80,
-    order: ids(o.order, MAX_QUEUE), shuffle: !!o.shuffle, repeat: ['off', 'all', 'one'].includes(o.repeat) ? o.repeat : 'off', recent: ids(o.recent, 30),
+    order: ids(o.order, MAX_QUEUE), shuffle: !!o.shuffle, repeat: ['off', 'all', 'one'].includes(o.repeat) ? o.repeat : 'off', recent: ids(o.recent, 30), eq: sanitizeEq(o.eq),
   };
 }
 
@@ -31,7 +38,7 @@ function createLiquidPlayer(deps) {
   const online = () => (deps.online ? deps.online() : true);
 
   const state = () => ({
-    track: D.track, playing, time, duration: duration || (D.track ? D.track.d : 0), volume: D.volume, shuffle: D.shuffle, repeat: D.repeat,
+    track: D.track, playing, time, duration: duration || (D.track ? D.track.d : 0), volume: D.volume, shuffle: D.shuffle, repeat: D.repeat, eq: D.eq,
     hasPrev: D.qi > 0 || time > 3, hasNext: D.queue.length > 0, error, loading, ready: deps.liquid.loaded, q: `${rev}:${D.qi}`,
   });
   const push = () => deps.broadcast(state());
@@ -99,7 +106,7 @@ function createLiquidPlayer(deps) {
       track = deps.liquid.track(track.id) || track;
     }
     if (!track.u) { if (deps.liquid.loaded) tries = W.retry.length; trouble('ya no está en Liquid'); return false; }
-    ensureWindow().send({ op: 'load', track, play: wanted, at, volume: D.volume });
+    ensureWindow().send({ op: 'load', track, play: wanted, at, volume: D.volume, eq: D.eq });
     if (wanted) watch();
     persist(); push();
     return true;
@@ -174,6 +181,7 @@ function createLiquidPlayer(deps) {
         prepped = ''; rev++; persist(); push(); return true;
       }
       case 'repeat': D.repeat = { off: 'all', all: 'one', one: 'off' }[D.repeat]; persist(); push(); return true;
+      case 'eq': D.eq = sanitizeEq({ ...D.eq, ...arg }); if (win) win.send({ op: 'eq', eq: D.eq }); persist(); push(); return true;
       case 'stop': return cmd('pause');
       case 'mix': return startDefault();
       default: throw new Error('comando de Liquid desconocido');

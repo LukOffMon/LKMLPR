@@ -473,6 +473,22 @@
     },
   });
 
+  // 3.3: the same player drawn as a tape deck; the tape passes from one reel to the other as the song goes on
+  GD.cassette = () => {
+    const m = GD.media(), mount = m.mount, update = m.update;
+    const reel = (cls, x) => `<g transform="translate(${x} 50)"><circle class="tape ${cls}" r="20"/><g class="reel"><circle class="hub" r="11"/>${[0, 60, 120, 180, 240, 300].map((a) => `<rect class="tooth" x="-1.3" y="-10" width="2.6" height="5" transform="rotate(${a})"/>`).join('')}<circle class="hole" r="3.6"/></g></g>`;
+    m.mount = function (r) {
+      mount.call(this, r);
+      $('.media', r).insertAdjacentHTML('afterbegin', `<svg class="tapebox" viewBox="0 0 200 92" aria-hidden="true"><rect class="shell" x="1" y="1" width="198" height="90" rx="10"/><rect class="label" x="12" y="9" width="176" height="66" rx="6"/><rect class="window" x="34" y="25" width="132" height="50" rx="25"/>${reel('l', 62)}${reel('r', 138)}<path class="foot" d="M48 91l6-11h92l6 11z"/></svg>`);
+    };
+    m.update = function () {
+      update.call(this);
+      const p = Math.min(1, (parseFloat($('.bar i').style.width) || 0) / 100);
+      $('.tape.l').setAttribute('r', 23 - 10 * p); $('.tape.r').setAttribute('r', 13 + 10 * p);
+    };
+    return m;
+  };
+
   GD.calc = () => {
     let expr = '';
     const KEYS = ['C', '(', ')', '/', '7', '8', '9', '*', '4', '5', '6', '-', '1', '2', '3', '+', '0', '.', '%', '='];

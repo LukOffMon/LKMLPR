@@ -659,7 +659,7 @@ function ipc() {
   // returns a plain value: handing back the timer made Electron fail with «An object could not be cloned»
   h('sys:media', async (cmd) => { mediaSig = ''; const r = await platform.mediaCmd(cmd); setTimeout(mediaTick, 350); return r !== false; });
   // Liquid: SurfBar's own music player
-  const LCMD = ['play', 'pause', 'toggle', 'next', 'prev', 'seek', 'volume', 'shuffle', 'repeat', 'mix'];
+  const LCMD = ['play', 'pause', 'toggle', 'next', 'prev', 'seek', 'volume', 'shuffle', 'repeat', 'mix', 'eq'];
   h('liquid:state', () => liquidState());
   h('liquid:cmd', (c, arg) => { if (!LCMD.includes(c)) throw new Error('comando de Liquid desconocido'); return player.cmd(c, arg); });
   h('liquid:home', async () => {
@@ -1275,7 +1275,7 @@ function sendGlass() {
   const p = wallpaperPath();
   let url = null;
   try {
-    if (p) { const img = nativeImage.createFromPath(p); if (!img.isEmpty()) url = img.resize({ width: 480 }).toDataURL(); }
+    if (p) { const img = nativeImage.createFromPath(p); if (!img.isEmpty()) url = 'data:image/jpeg;base64,' + img.resize({ width: 1280 }).toJPEG(82).toString('base64'); } // sharp enough for glass with little blur
   } catch { url = null; }
   let own = url; // the card «Tu fondo» always shows the Windows wallpaper
   if (galleryPath()) { try { const q = windowsWallpaper(), img = q && nativeImage.createFromPath(q); own = img && !img.isEmpty() ? img.resize({ width: 240 }).toDataURL() : null; } catch { own = null; } }
