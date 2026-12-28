@@ -1,5 +1,11 @@
 # SurfBar — cambios
 
+## 3.2.1
+**La barra superior ya no desaparece a ratos.**
+
+- La barra se escondía cuando algo cubría la pantalla un momento: una captura, el menú Inicio o las propias vistas de SurfBar. En su lugar se veía el escritorio.
+- Ahora solo se esconde con juegos y videos en pantalla completa, y espera a confirmarlo.
+
 ## 3.2.0
 **Tu PC ya no se congela por SurfBar, la barra se acomoda bien y tu navegador entra en la búsqueda.**
 

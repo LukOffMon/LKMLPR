@@ -40,7 +40,7 @@ test('after a full-screen app, gadgets return behind the windows; «always visib
 
 test('Alt+Tab and Win+Tab are not a full-screen app', () => {
   const ps = src('platform/helper.ps1');
-  const fn = ps.slice(ps.indexOf('static bool ForegroundFullscreen'), ps.indexOf('static bool ForegroundFullscreen') + 1400);
+  const fn = ps.slice(ps.indexOf('static bool ForegroundFullscreen'), ps.indexOf('static bool ForegroundFullscreen') + 2000);
   for (const c of ['XamlExplorerHostIslandWindow', 'MultitaskingViewFrame', 'TaskSwitcherWnd']) assert.ok(fn.includes(c), c);
   assert.match(ps, /'win\.bottom' \{/);
 });
