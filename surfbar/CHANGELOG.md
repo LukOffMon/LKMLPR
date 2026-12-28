@@ -1,5 +1,11 @@
 # SurfBar — cambios
 
+## 3.2.2
+**En pantalla completa, SurfBar se quita de en medio.**
+
+- La barra y el dock ya se esconden cuando el navegador pasa a pantalla completa desde una ventana maximizada. Antes tapaban la parte de arriba de la página.
+- Vuelven solos al salir de la pantalla completa.
+
 ## 3.2.1
 **La barra superior ya no desaparece a ratos.**
 
