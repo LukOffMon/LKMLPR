@@ -16,3 +16,9 @@ test('the bar hides on the second full-screen reading in a row, and comes back o
   for (const f of [true, false, true, true, true, false]) { const r = step({ fullscreen: f }, seen); seen = r[1]; out.push(r[0]); }
   assert.deepEqual(out, [false, false, false, true, true, false]);
 });
+
+test('3.2.2: a browser in full screen counts even if Windows still calls it maximized', () => {
+  const ps = src('platform/helper.ps1');
+  assert.match(ps, /static bool Maximized\(IntPtr h\) \{ return Zoomed\(h\) && \(GetLong\(h, -16\)\.ToInt64\(\) & 0xC40000\) != 0; \}/);
+  assert.match(ps, /static void Refit[\s\S]{0,300}!Maximized\(h\)/, 'and it is never moved below the bar');
+});

@@ -531,7 +531,13 @@ namespace SurfNative {
       if (c == "XamlExplorerHostIslandWindow" || c == "MultitaskingViewFrame" || c == "TaskSwitcherWnd" || c == "ForegroundStaging" || c == "Windows.UI.Core.CoreWindow") return false; // the last one: Start, search, notifications
       // A maximized window is never "fullscreen": it only reaches past the screen by its invisible resize border,
       // which made SurfBar hide behind every maximized app. The visible frame (DWM) is what counts.
-      if (Zoomed(h)) return false;
+      return Fills(h);
+    }
+    // A browser that was maximized before going full screen is still "maximized" for Windows, but it drops its
+    // title and borders; a maximized window keeps at least one of them.
+    static bool Maximized(IntPtr h) { return Zoomed(h) && (GetLong(h, -16).ToInt64() & 0xC40000) != 0; }
+    static bool Fills(IntPtr h) {
+      if (Maximized(h)) return false;
       RECT r;
       if (DwmGetRect(h, 9, out r, Marshal.SizeOf(typeof(RECT))) != 0 && !GetWindowRect(h, out r)) return false;
       var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
@@ -578,7 +584,7 @@ namespace SurfNative {
     // under SurfBar's bar. Each keeps the frame it hides past the edges (usually 8 px).
     static void Refit(int[] c, int[] w) {
       EnumWindows(delegate (IntPtr h, IntPtr l) {
-        RECT q; if (!IsWindowVisible(h) || !Zoomed(h) || !GetWindowRect(h, out q)) return true;
+        RECT q; if (!IsWindowVisible(h) || !Maximized(h) || !GetWindowRect(h, out q)) return true;
         int f = c[0] - q.Left;
         if (f < 0 || f > 24 || q.Top != c[1] - f || q.Right != c[2] + f || q.Bottom != c[3] + f) return true;
         SetWindowPos(h, IntPtr.Zero, w[0] - f, w[1] - f, w[2] - w[0] + 2 * f, w[3] - w[1] + 2 * f, 0x0004 | 0x0010 | 0x0200 | 0x4000); // nozorder noactivate noownerzorder async
