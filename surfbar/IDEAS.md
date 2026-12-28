@@ -38,12 +38,12 @@ Lo que hace que SurfBar reemplace la barra de Windows. Sin esto, nada más impor
 4. ⚡ Vista previa en miniatura de la ventana al pasar el ratón sobre una app abierta.
 5. ⚡ Insignias de notificación en el icono (mensajes sin leer de apps que lo informan).
 6. ⚡ Barra de progreso en el icono para descargas y copias de archivos.
-7. ⚡ Clic con Shift abre la app como administrador.
-8. ⚡ Arrastrar un archivo sobre una app anclada lo abre con esa app.
+7. ⚡ ✅ (3.5) Clic con Shift abre otra ventana de la app; con Ctrl+Shift la abre como administrador.
+8. ⚡ ✅ (3.5) Arrastrar un archivo sobre una app anclada lo abre con esa app.
 9. ⚡ Recordar la última ventana activa de cada app para volver a ella con un clic.
 10. ⚡ Ocultar una app concreta del dock sin desanclarla («no mostrar mientras está abierta»).
 11. ◆ Grupos de apps (carpetas en el dock) con abanico o cuadrícula.
-12. ◆ Pilas de carpetas: Descargas o Documentos como pila desplegable con los archivos recientes.
+12. ◆ ✅ (3.5) Pilas de carpetas: Descargas y Escritorio con lo más reciente, listo para abrir o arrastrar.
 13. ◆ Dock por monitor: un dock en cada pantalla con sus propias apps abiertas.
 14. ◆ Cambiar entre ventanas con Alt+Tab visual propio de SurfBar.
 15. ◆ Modo «solo apps de este escritorio virtual».
@@ -471,3 +471,27 @@ Pendientes, con su origen:
 15. ⬢ Letra de la canción sincronizada (Norbanner). Necesita un servicio de letras con licencia.
 16. ⬢ Animación al minimizar ventanas hacia su icono (Lucent).
 18. ⚡ Publicar la huella SHA-256 de cada instalador junto a la descarga (Lucent).
+
+---
+
+## Ronda 3.5: 15 ideas puntuadas
+
+Todas aprovechan algo que SurfBar ya tiene. Uso, esfuerzo y riesgo van de 1 a 5. Puntaje = uso × 2 − esfuerzo − riesgo.
+
+| # | Idea | Se apoya en | Uso | Esfuerzo | Riesgo | Puntaje | Estado |
+|--:|------|-------------|--:|--:|--:|--:|--------|
+| 1 | Soltar archivos sobre un icono del dock y abrirlos con esa app | Apps ancladas | 5 | 2 | 1 | 7 | ✅ 3.5 |
+| 2 | Panel con lo último de Descargas y Escritorio | Archivos | 5 | 2 | 1 | 7 | ✅ 3.5 |
+| 3 | Aviso cuando termina una descarga, con Abrir y Mostrar | Avisos, Archivos | 5 | 2 | 2 | 6 | ✅ 3.5 |
+| 4 | Repisa en el dock: junta archivos de varias carpetas y llévalos juntos | Repisa de Archivos | 4 | 2 | 1 | 5 | ✅ 3.5 |
+| 5 | Progreso de copias de Archivos sobre su icono del dock | Copias con pausa | 4 | 2 | 1 | 5 | Siguiente |
+| 6 | Buscar texto dentro de capturas guardadas | Captura, búsqueda | 4 | 3 | 2 | 3 | Pendiente |
+| 7 | Reabrir la última ventana que cerraste | Vista previa de ventanas | 4 | 3 | 2 | 3 | Pendiente |
+| 8 | Sesión de enfoque: temporizador, silencio y ventanas del trabajo con un clic | Enfoque, escenas, sonido | 3 | 2 | 1 | 3 | Pendiente |
+| 9 | Copiar texto de cualquier parte de la pantalla | Captura | 4 | 3 | 2 | 3 | Pendiente |
+| 10 | Volumen de cada app con la rueda sobre su icono | Mezclador | 3 | 2 | 1 | 3 | Pendiente |
+| 11 | Informe semanal de tu PC, solo con datos medidos | Optimizar, tiempo en pantalla | 3 | 3 | 1 | 2 | Pendiente |
+| 12 | Crear 7z y TAR desde Archivos (hoy, en «Más opciones de Windows») | Comprimir en ZIP | 2 | 2 | 1 | 1 | Pendiente |
+| 13 | Acomodo de ventanas automático al conectar un monitor | Escenas | 3 | 3 | 3 | 0 | Pendiente |
+| 14 | Arrastrar con el botón derecho en Archivos: mover, copiar o crear acceso | Archivos | 2 | 3 | 1 | 0 | Pendiente |
+| 15 | Contadores de mensajes sin leer en los iconos | Notificaciones de Windows | 4 | 4 | 4 | 0 | Pendiente: Windows no da ese dato a otras apps de forma confiable |

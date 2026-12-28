@@ -1,0 +1,48 @@
+/* Marea: one visual system for every SurfBar window (dock, panels, top bar, full-screen views, gadgets, Archivos).
+   Depth is tone, never lines. sheet = what you read, well = where you type or choose, raise = what you can press.
+   Every neutral carries a little of your accent, so changing it changes the whole app. Why and how: surfbar/DISENO.md */
+:root {
+  --accent: #3d8bff; --accent-rgb: 61, 139, 255; --a: 61, 139, 255;
+  --surface: 17, 21, 29; --panel: 24, 28, 36;
+  --pr: 16px; --rc: calc(var(--pr) * .5); --rm: calc(var(--pr) * .75);
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "Inter", sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, "Inter", sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
+  --ease: cubic-bezier(.22, .8, .2, 1); --spring: cubic-bezier(.2, 1.12, .35, 1);
+  --fast: .12s; --move: .2s;
+}
+body {
+  color-scheme: dark;
+  --sf: var(--surface);
+  --text: #eef2f8; --muted: #b6c0d0;
+  --sheet: color-mix(in oklab, rgb(var(--panel)), var(--accent) 6%);
+  --well: rgb(0 0 0 / .2); --faint: rgb(255 255 255 / .045); --raise: rgb(255 255 255 / .085); --raise2: rgb(255 255 255 / .15); --hover: rgb(255 255 255 / .08);
+  --line: rgb(255 255 255 / .1); --track: rgb(255 255 255 / .16);
+  --active: color-mix(in oklab, var(--accent) 30%, transparent);
+  --mark: color-mix(in oklab, var(--accent) 45%, var(--text));
+  --primary: oklch(from var(--accent) min(l, .51) c h); --danger: #b42332; --bad: #ff7f85; --warn: #ffb020; --good: #45d08a;
+  --rule: transparent;
+  --shade: 0 0 0 / .34;
+  --shadow: 0 18px 46px rgb(var(--shade)), 0 2px 8px rgb(0 0 0 / .18); --menu-shadow: var(--shadow); --dock-shadow: 0 6px 20px rgb(var(--shade));
+}
+body:is(.theme-light, .light) {
+  color-scheme: light;
+  --surface: 246, 247, 250; --panel: 250, 251, 253;
+  --text: #121620; --muted: #465064;
+  --tint: color-mix(in srgb, var(--accent) 40%, #43516d);
+  --sheet: color-mix(in oklab, rgb(var(--panel)), var(--accent) 3%);
+  --well: color-mix(in srgb, var(--tint) 10%, transparent); --faint: color-mix(in srgb, var(--tint) 6%, transparent); --raise: color-mix(in srgb, var(--tint) 13%, transparent); --raise2: color-mix(in srgb, var(--tint) 22%, transparent); --hover: color-mix(in srgb, var(--tint) 11%, transparent);
+  --line: color-mix(in srgb, var(--tint) 18%, transparent); --track: color-mix(in srgb, var(--tint) 26%, transparent);
+  --active: color-mix(in oklab, var(--accent) 20%, transparent);
+  --bad: #b3261e; --warn: #9a5b00; --good: #12794a;
+  --shade: 24 40 76 / .2;
+  --shadow: 0 18px 46px rgb(var(--shade)), 0 2px 8px rgb(24 40 76 / .1);
+}
+/* high contrast gives the lines back: tone alone is not enough there */
+body.contrast { --rule: var(--line); --line: rgb(255 255 255 / .6); --track: rgb(255 255 255 / .45); --muted: #dce2ec; --well: #000; --faint: transparent; --raise: rgb(255 255 255 / .16); --active: color-mix(in oklab, var(--accent) 45%, transparent); --sheet: #0a0c10; --op: 1; }
+body.contrast:is(.theme-light, .light) { --line: rgb(0 0 0 / .7); --track: rgb(0 0 0 / .45); --muted: #20262f; --well: #fff; --raise: rgb(0 0 0 / .1); --sheet: #fff; }
+/* sliders: the one Windows draws picks its own track color, white on dark. --p is how full it is */
+input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 24px; margin: 0; background: transparent; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: var(--rc); background: linear-gradient(90deg, var(--accent) var(--p, 50%), var(--track) var(--p, 50%)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--primary); border: 3px solid white; outline: 1px solid var(--line); transition: transform .16s var(--ease); }
+input[type=range]:active::-webkit-slider-thumb { transform: scale(1.1); }

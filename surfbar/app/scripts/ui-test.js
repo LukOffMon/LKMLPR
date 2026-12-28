@@ -133,10 +133,29 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
   // wallpaper styles rendered on their own page
   const wp = await b.newPage({ viewport: { width: 1280, height: 720 } });
   wp.on('pageerror', (e) => errs.push('wallpaper: ' + e.message));
-  for (const st of ['waves', 'aurora', 'particles', 'gradient']) {
+  for (const st of ['waves', 'aurora', 'particles', 'gradient', 'mountains', 'snow', 'stars']) {
     await wp.goto('file://' + path.resolve(__dirname, '../src/renderer/wallpaper.html') + `?style=${st}&accent=%233d8bff`); await wp.waitForTimeout(900);
     await wp.screenshot({ path: path.join(OUT, `45-wall-${st}.png`) });
+    // a scene that fails to draw leaves a black canvas
+    const lit = await wp.evaluate(() => { const c = document.getElementById('c'), t = document.createElement('canvas'); t.width = 32; t.height = 18; const g = t.getContext('2d'); g.drawImage(c, 0, 0, 32, 18); const d = g.getImageData(0, 0, 32, 18).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 24) n++; return n; });
+    if (lit < 200) errs.push(`wallpaper ${st} is black (${lit})`);
   }
+  // 3.5: the panel with Descargas and the shelf, the top bar, the full-screen views and every gadget
+  await p.evaluate(() => SurfUI.openPanel('stack', null, { force: true })); await p.waitForTimeout(600); await shot('48-descargas');
+  if (!(await p.locator('.stackp .fitem').count())) errs.push('the downloads panel is empty'); await p.evaluate(() => SurfUI.closePanel());
+  const shell = () => {
+    const on = {}, settings = { accent: '#3d8bff', radius: 60, theme: 'dark', opacity: 82, textScale: 130, os: { bar: 'glass', barTitle: true, barMusic: true, barStats: true, barButtons: true, topbar: true, restMusic: true } };
+    const wins = [1, 2, 3].map((i) => ({ hwnd: i, title: 'Ventana con un nombre bastante largo ' + i, path: `C:\\a\\App${i}.exe`, w: 1200, h: 800, min: false, active: i === 1, shot: '' }));
+    const H = { 'state:get': () => ({ settings, tick: { windows: wins, volume: 62, cpu: 18, mem: 54 }, media: { title: 'Canción', artist: 'Artista', playing: true } }), 'x:apps': () => ['Chrome', 'Word', 'Excel'].map((name) => ({ name, target: name + '.exe' })), 'apps:list': () => [], 'usage:get': () => ({ Chrome: 9 }), 'apps:icon': () => '', 'x:overview': () => wins, 'net:weather': () => null };
+    window.__emit = (c, v) => (on[c] || []).forEach((f) => f(v)); window.__settings = settings;
+    window.shellApi = { call: async (c, ...a) => (H[c] ? H[c](...a) : true), on: (c, f) => (on[c] = on[c] || []).push(f), error() {} };
+  };
+  const view = async (file) => { const v = await b.newPage({ viewport: { width: 1000, height: 640 } }); v.on('pageerror', (e) => errs.push(file + ': ' + e.message)); await v.addInitScript(shell); await v.goto('file://' + path.resolve(__dirname, '../src/renderer', file)); await v.waitForTimeout(400); return v; };
+  const bar = await view('topbar.html'); for (const m of ['logo', 'app', 'song', 'vol']) { await bar.evaluate((n) => __bar.pop(n), m); await bar.waitForTimeout(150); } await bar.screenshot({ path: path.join(OUT, '49-barra.png') });
+  const stage = await view('stage.html');
+  for (const m of ['launcher', 'overview', 'rest', 'boot']) { await stage.evaluate((mode) => __emit('x:stage', { mode, settings: __settings, glass: null }), m); await stage.waitForTimeout(500); await stage.screenshot({ path: path.join(OUT, `50-${m}.png`) }); if (m === 'launcher' && !(await stage.evaluate(() => document.body.innerText.includes('Chrome')))) errs.push('the launcher has no apps'); }
+  const gad = await b.newPage({ viewport: { width: 420, height: 420 } }); let type = ''; gad.on('pageerror', (e) => errs.push(`gadget ${type}: ${e.message}`));
+  for (type of await p.evaluate(() => Object.keys(SurfCore.GADGETS))) { await gad.goto('file://' + path.resolve(__dirname, '../src/renderer/gadget.html') + `?type=${type}&id=x${type}`); await gad.waitForTimeout(120); }
   await b.close();
   if (errs.length) { console.error(errs.join('\n')); process.exit(1); }
   console.log('UI OK ->', OUT);

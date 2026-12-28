@@ -137,9 +137,11 @@
     const t = el('div', 'toast' + (opts.error ? ' err' : ''), `${I(opts.error ? 'x' : (opts.icon || 'check'))}<span>${esc(text)}</span>`);
     t.dataset.text = String(text);
     if (opts.onClick) { t.style.cursor = 'pointer'; t.onclick = () => { t.remove(); opts.onClick(); }; }
+    for (const [label, fn] of opts.actions || []) { const b = el('button', 'btn sm', label); b.onclick = () => { t.remove(); fn(); }; t.append(b); }
     toasts.append(t);
     while (toasts.querySelectorAll('.toast:not(.mchip)').length > 3) toasts.querySelector('.toast:not(.mchip)').remove();
-    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, opts.ms || 2600);
+    const leave = () => { if (t.matches(':hover, :focus-within')) return setTimeout(leave, 1200); t.classList.add('out'); setTimeout(() => t.remove(), 300); };
+    setTimeout(leave, opts.ms || 2600);
   }
 
   // ------------------------------------------------------------------ icons for apps/files
@@ -163,12 +165,23 @@
   }
 
   // ------------------------------------------------------------------ settings -> CSS
-  let lastStructure = '';
+  let lastPins = '', lastStructure = '';
   let lastPlace = '';
   const darkMQ = window.matchMedia('(prefers-color-scheme: dark)');
   darkMQ.addEventListener('change', () => { if (S && S.theme === 'auto') applySettings(S); });
+  const isDark = (s) => (s.theme === 'auto' ? darkMQ.matches : s.theme !== 'light');
+  const still = () => document.hidden || !S || S.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // something that was swapped (a tab, a list) comes in from where it was asked; a new swap replaces the one still running
+  function swap(node, x = 0, y = 6) {
+    node.getAnimations().forEach((a) => a.cancel());
+    if (!still()) node.animate([{ opacity: 0, transform: `translate(${x}px, ${y}px)` }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.22,.8,.2,1)' });
+  }
   function applySettings(next) {
+    const flip = S && document.body.classList.contains('theme-light') === isDark(next);
     S = next;
+    if (flip && document.startViewTransition && !still()) document.startViewTransition(paintSettings).ready.catch(() => {}); else paintSettings();
+  }
+  function paintSettings() {
     document.body.classList.toggle('light-perf', S.perfMode === 'light');
     const bar = Math.round(30 + 34 * S.dockSize / 100);
     const root = document.documentElement.style;
@@ -183,7 +196,7 @@
     root.setProperty('--shine', String((S.glassShine ?? 30) / 100));
     for (const k of ['glass', 'tint', 'dark']) document.body.classList.toggle('icons-' + k, S.iconStyle === k);
     root.setProperty('--gap', Math.round(bar * 0.1) + 'px');
-    const dark = S.theme === 'auto' ? darkMQ.matches : S.theme !== 'light';
+    const dark = isDark(S);
     document.body.classList.toggle('theme-light', !dark);
     // colors from the wallpaper: dock and panels take a dark tint of its main hue (dark theme only)
     const pal = dark && S.wallColors && S.wallPalette;
@@ -203,9 +216,10 @@
     // the bar moved to another side: measure it again there and bring the open panel along
     const place = [S.position, S.dockStyle, S.dockSize].join();
     if (place !== lastPlace) { const again = () => { fitDock(true); positionPanel(); }; if (lastPlace) { requestAnimationFrame(again); setTimeout(again, 700); } lastPlace = place; } // and once more when its animation ends
-    const structure = JSON.stringify([S.widgets, S.dockToggles, S.pinned.map((p) => p.name), S.showRunning]);
+    const structure = JSON.stringify([S.widgets, S.dockToggles, S.showRunning]), pins = JSON.stringify(S.pinned);
     if (structure !== lastStructure) { lastStructure = structure; buildDock(); }
-    else { for (const s of Object.values(segs)) s.update && s.update(); requestAnimationFrame(fitDock); }
+    else { if (pins !== lastPins && segs.apps) segs.apps.rerender(); for (const s of Object.values(segs)) s.update && s.update(); requestAnimationFrame(fitDock); }
+    lastPins = pins;
     if (typeof paintGlass === 'function') requestAnimationFrame(() => paintGlass());
     syncJobs(); reportAreas(); syncView();
     if (current && current.onSettings) current.onSettings();
@@ -219,15 +233,13 @@
   const segs = {};
   function buildDock() {
     for (const k of Object.keys(segs)) { segs[k].destroy && segs[k].destroy(); delete segs[k]; }
-    dock.innerHTML = '';
-    let i = 0;
+    dock.innerHTML = '<i class="plate"></i>'; // the bar's background: it can stretch without moving what is on it
     for (const w of S.widgets) {
       const impl = WIDGET_IMPL[w];
       if (!impl) continue;
       const seg = impl();
       seg.el.dataset.w = w;
       seg.el.classList.add('seg', w, 'pop');
-      seg.el.style.animationDelay = `${i++ * 35}ms`;
       dock.append(seg.el);
       segs[w] = seg;
       seg.update && seg.update();
@@ -243,16 +255,17 @@
   function fitDock(force) {
     if (force !== true && dock.matches(':hover')) return;
     dock.style.setProperty('--fit', '1');
+    const parts = $$(':scope > .seg', dock);
     const docked = document.body.classList.contains('docked');
     if (document.body.classList.contains('vert')) {
       const availH = window.innerHeight - (docked ? 0 : 16);
-      const hgt = docked ? [...dock.children].reduce((n, c) => n + c.offsetHeight, 0) + (dock.children.length - 1) * parseFloat(getComputedStyle(dock).gap || 0) + 12 : dock.offsetHeight;
+      const hgt = docked ? parts.reduce((n, c) => n + c.offsetHeight, 0) + (parts.length - 1) * parseFloat(getComputedStyle(dock).gap || 0) + 12 : dock.offsetHeight;
       dock.style.setProperty('--fit', String(hgt > availH ? Math.max(0.25, availH / hgt) : 1));
       return;
     }
     const avail = window.innerWidth - (docked ? 0 : 16);
     // docked bars span the screen, so measure their contents instead of the bar itself
-    const w = docked ? [...dock.children].reduce((n, c) => n + c.offsetWidth, 0) + (dock.children.length - 1) * parseFloat(getComputedStyle(dock).gap || 0) + 12 : dock.offsetWidth;
+    const w = docked ? parts.reduce((n, c) => n + c.offsetWidth, 0) + (parts.length - 1) * parseFloat(getComputedStyle(dock).gap || 0) + 12 : dock.offsetWidth;
     dock.style.setProperty('--fit', String(w > avail ? Math.max(0.25, avail / w) : 1));
   }
   window.addEventListener('resize', () => requestAnimationFrame(fitDock));
@@ -496,7 +509,7 @@
     const e = el('div', 'hit');
     let items = [];       // [{app, pinned, el}]
     let runningSig = '';
-    let baseCenters = null, raf = 0, mx = null;
+    let base = null, raf = 0, mx = null;
 
     function groupsUnpinned() {
       if (!S.showRunning) return [];
@@ -534,7 +547,8 @@
       b.append(el('span', 'tip', esc(a.name)));
       iconInto(b, a);
       b.draggable = pinned;
-      b.addEventListener('click', () => { hidePreview(); activate(a, b); });
+      // like the Windows taskbar: Mayús opens another window, Ctrl+Mayús opens it as administrator
+      b.addEventListener('click', (ev) => { hidePreview(); if (ev.shiftKey) launch(a, b, ev.ctrlKey); else activate(a, b); });
       const winsOf = () => (pinned ? windowsFor(a) : (T.windows || []).filter((w) => (w.path || '').toLowerCase() === (a.target || '').toLowerCase()));
       b.addEventListener('mouseenter', () => hoverPreview(b, a, winsOf));
       b.addEventListener('mouseleave', leavePreview);
@@ -559,7 +573,7 @@
       });
       if (pinned) {
         b.addEventListener('dragstart', (ev) => { hidePreview(); dragIdx = idx; b.classList.add('dragging'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/surf-app', String(idx)); resetMag(); });
-        b.addEventListener('dragend', () => { b.classList.remove('dragging'); dragIdx = -1; });
+        b.addEventListener('dragend', () => { b.classList.remove('dragging'); if (dragIdx < 0) return; dragIdx = -1; dragLock = false; const list = items.filter((x) => x.pinned).map((x) => x.app); if (list.some((x, i) => x !== S.pinned[i])) setSettings({ pinned: list }); });
       }
       e.append(b);
       return { app: a, pinned, el: b };
@@ -568,25 +582,29 @@
     e.addEventListener('dragover', (ev) => {
       ev.preventDefault();
       dragLock = true;
-      if (dragIdx < 0) { e.classList.add('dropping'); return; }
       const over = ev.target.closest('.app');
-      if (!over || over.dataset.idx === '-1') return;
-      const to = +over.dataset.idx;
-      if (to === dragIdx || isNaN(to)) return;
-      const list = S.pinned.slice();
-      const [moved] = list.splice(dragIdx, 1);
-      list.splice(to, 0, moved);
-      dragIdx = to;
-      setSettings({ pinned: list });
-    });
-    e.addEventListener('dragleave', () => { e.classList.remove('dropping'); dragLock = false; });
-    e.addEventListener('drop', async (ev) => {
-      ev.preventDefault(); e.classList.remove('dropping'); dragLock = false;
-      for (const f of ev.dataTransfer.files || []) {
-        const p = api.files.pathOf(f);
-        const a = p && await api.apps.fromPath(p);
-        if (a) pin(a);
+      if (dragIdx < 0) { // files from outside: on an icon they open with that app, between icons they are pinned
+        $$('.into', e).forEach((x) => x !== over && x.classList.remove('into'));
+        if (over && over.dataset.idx) over.classList.add('into');
+        e.classList.toggle('dropping', !over); return;
       }
+      const to = items.findIndex((x) => x.el === over);
+      if (to < 0 || to === dragIdx || !items[to].pinned || over.getAnimations().some((x) => x.id === 'slide')) return;
+      const at = (n) => { const r = n.getBoundingClientRect(); return [r.left, r.top]; }, before = items.map((x) => at(x.el));
+      const was = items.slice(), [moved] = items.splice(dragIdx, 1);
+      items.splice(to, 0, moved);
+      over[to > dragIdx ? 'after' : 'before'](moved.el); dragIdx = to;
+      if (!still()) was.forEach((x, i) => { const [l, t] = at(x.el), dx = before[i][0] - l, dy = before[i][1] - t; if (dx || dy) x.el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 180, easing: 'cubic-bezier(.22,.8,.2,1)', id: 'slide' }); });
+    });
+    const dropEnd = () => { e.classList.remove('dropping'); $$('.into', e).forEach((x) => x.classList.remove('into')); dragLock = false; };
+    e.addEventListener('dragleave', (ev) => { if (!e.contains(ev.relatedTarget)) dropEnd(); });
+    e.addEventListener('drop', async (ev) => {
+      ev.preventDefault(); dropEnd();
+      const over = ev.target.closest('.app'), hit = items.find((x) => x.el === over);
+      const paths = [...ev.dataTransfer.files || []].map((f) => api.files.pathOf(f)).filter(Boolean);
+      const docs = hit ? paths.filter((p) => !/\.(exe|lnk|url|bat)$/i.test(p)) : [];
+      if (docs.length) { try { await api.apps.openWith(appKey(hit.app), docs); } catch (err) { toast(cleanErr(err), { error: true }); } }
+      for (const p of paths) { const a = !docs.includes(p) && await api.apps.fromPath(p); if (a) pin(a); }
     });
 
     function updRun() {
@@ -599,35 +617,39 @@
         if (wins.length) it.el.classList.remove('bounce');
       }
     }
-    // magnification (Gaussian falloff, neighbours make room)
+    // magnification: icons grow from the edge of the screen, their neighbours make room and the bar stretches with them.
+    // Only transforms change (no layout per frame), so the numbers below are worked out from the resting positions.
+    let ramp = 0, last = 0;
     function recordCenters() {
-      const apps = $$('.app', e);
-      const v = document.body.classList.contains('vert');
-      baseCenters = apps.map((a) => { const r = a.getBoundingClientRect(); return v ? r.top + r.height / 2 : r.left + r.width / 2; });
+      const v = document.body.classList.contains('vert'), fit = parseFloat(dock.style.getPropertyValue('--fit')) || 1, r = restingRect(dock);
+      const kids = [...e.children].map((n) => { const size = v ? n.offsetHeight : n.offsetWidth; return { n, app: n.matches('.app'), size, c: (v ? r.top + (dock.clientTop + e.offsetTop + n.offsetTop + size / 2) * fit : r.left + (dock.clientLeft + e.offsetLeft + n.offsetLeft + size / 2) * fit) }; });
+      const segsNow = $$(':scope > .seg', dock), me = segsNow.indexOf(e);
+      base = { v, fit, kids, len: v ? dock.offsetHeight : dock.offsetWidth, before: segsNow.slice(0, me), after: segsNow.slice(me + 1), plate: S.dockStyle === 'docked' ? null : $('.plate', dock) };
+      ramp = 0; last = 0;
+      dock.classList.add('mag');
     }
-    function magFrame() {
+    function magFrame(now) {
       raf = 0;
-      if (mx == null || !baseCenters) return;
-      const m = S.magnification;
-      const base = Math.round(30 + 34 * S.dockSize / 100) - 16;
-      const apps = $$('.app', e);
-      const sigma = base * 1.25;
-      apps.forEach((a, i) => {
-        const d = mx - baseCenters[i];
-        const s = 1 + (m - 1) * Math.exp(-(d * d) / (2 * sigma * sigma));
-        const px = Math.round(base * s * 10) / 10;
-        a.style.width = a.style.height = px + 'px';
-      });
+      if (mx == null || !base) return;
+      ramp = Math.min(1, ramp + (last ? Math.min(40, now - last) : 8) / 110); last = now; // eases in instead of jumping when the mouse lands in the middle
+      const { v, fit, kids } = base, amp = (S.magnification - 1) * (1 - (1 - ramp) ** 2);
+      const move = (px) => (px ? (v ? `translateY(${px.toFixed(2)}px)` : `translateX(${px.toFixed(2)}px)`) : '');
+      const grow = kids.map((k) => { if (!k.app) return 0; const d = (mx - k.c) / fit, sigma = k.size * 1.25; return k.size * amp * Math.exp(-(d * d) / (2 * sigma * sigma)); });
+      const all = grow.reduce((a, b) => a + b, 0); let at = -all / 2;
+      kids.forEach((k, i) => { const s = k.app ? 1 + grow[i] / k.size : 1; k.n.style.transform = `${move(at + grow[i] / 2)} scale(${s.toFixed(4)})`; if (k.app) k.n.style.setProperty('--s', s.toFixed(4)); at += grow[i]; });
+      base.before.forEach((n) => { n.style.transform = move(-all / 2); }); base.after.forEach((n) => { n.style.transform = move(all / 2); });
+      if (base.plate) base.plate.style.transform = `scale${v ? 'Y' : 'X'}(${(1 + all / base.len).toFixed(5)})`;
+      if (ramp < 1) raf = requestAnimationFrame(magFrame);
     }
     function resetMag() {
-      mx = null; e.classList.remove('mag');
-      $$('.app', e).forEach((a) => { a.style.width = a.style.height = ''; });
-      baseCenters = null;
+      mx = null; dock.classList.remove('mag');
+      if (!base) return;
+      for (const n of [...base.kids.map((k) => k.n), ...base.before, ...base.after, base.plate]) if (n) { n.style.transform = ''; n.style.removeProperty('--s'); }
+      base = null;
     }
-    e.addEventListener('mouseenter', () => { if (S.perfMode !== 'light' && S.magnification > 1.01) { recordCenters(); e.classList.add('mag'); } });
     e.addEventListener('mousemove', (ev) => {
-      if (S.perfMode === 'light' || S.magnification <= 1.01 || dragIdx >= 0) return;
-      if (!baseCenters) { recordCenters(); e.classList.add('mag'); }
+      if (S.perfMode === 'light' || S.magnification <= 1.01 || dragIdx >= 0 || still()) return;
+      if (!base) recordCenters();
       mx = document.body.classList.contains('vert') ? ev.clientY : ev.clientX;
       if (!raf) raf = requestAnimationFrame(magFrame);
     });
@@ -640,7 +662,8 @@
         const sig = groupsUnpinned().map((a) => a.target).join('|');
         if (sig !== runningSig && mx == null) render(); else updRun();
       },
-      rerender: render,
+      rerender() { resetMag(); render(); },
+      destroy: resetMag,
     };
   };
   const USAGE = {};
@@ -656,9 +679,9 @@
     }
     launch(a, node);
   }
-  function launch(a, node) {
+  function launch(a, node, admin) {
     if (node) { node.classList.remove('bounce'); void node.offsetWidth; node.classList.add('bounce'); setTimeout(() => node.classList.remove('bounce'), 1900); }
-    api.apps.launch(appKey(a));
+    api.apps.launch(appKey(a), !!admin);
   }
   function pin(a) {
     if (S.pinned.some((p) => (p.lnk && p.lnk === a.lnk) || (p.appId && p.appId === a.appId) || (p.target && p.target === a.target && !p.lnk && !a.lnk))) { toast(`${a.name} ya está en el dock`, { icon: 'pin' }); return; }
@@ -749,12 +772,12 @@
     return {
       el: e,
       update() {
-        if (!WX) { $('.l', e).textContent = 'Clima'; $('.c', e).textContent = S.city.name; $('.t', e).textContent = '—'; $('.wi', e).innerHTML = I('cloud'); return; }
-        $('.l', e).textContent = WX.label; $('.c', e).textContent = WX.city; $('.t', e).textContent = `${WX.temp}°`;
+        if (!WX) { put($('.l', e), 'Clima'); put($('.c', e), S.city.name); put($('.t', e), '—'); put($('.wi', e), I('cloud'), true); return; }
+        put($('.l', e), WX.label); put($('.c', e), WX.city); put($('.t', e), `${WX.temp}°`);
         const ic = !WX.isDay && (WX.icon === 'sun' || WX.icon === 'partly') ? 'moon' : WX.icon;
-        $('.wi', e).innerHTML = I(ic);
+        put($('.wi', e), I(ic), true);
         e.style.setProperty('--wx', WX_COLORS[WX.icon] || WX_COLORS.partly);
-        e.title = `${WX.city} · ${WX.label} · sensación ${WX.feels}°\n` + (WX.hourly || []).slice(1, 7).map((h) => `${new Date(h.t).getHours()}:00  ${h.temp}°${h.pop ? `  ☂ ${h.pop}%` : ''}`).join('\n');
+        e.title = `${WX.city} · ${WX.label} · sensación ${WX.feels}°\n` + (WX.hourly || []).slice(1, 7).map((h) => `${new Date(h.t).getHours()}:00  ${h.temp}°${h.pop ? `  lluvia ${h.pop}%` : ''}`).join('\n');
       },
     };
   };
@@ -1078,7 +1101,23 @@
   const W_showdesktop = btnW('desktop', 'Mostrar el escritorio', () => api.sys.command('showDesktop'));
   const W_lock = btnW('lock', 'Bloquear la PC', () => api.sys.command('lock'));
   const W_trash = btnW('trash', 'Papelera (clic derecho: vaciar)', () => api.sys.command('trash'));
-  const W_downloads = btnW('import', 'Descargas', () => api.sys.command('downloads'));
+  const openStack = (e, tab) => (current && current.name === 'stack' && current.tab() === tab ? closePanel() : openPanel('stack', e, { force: true, tab }));
+  const pathsOf = (ev) => [...ev.dataTransfer.files || []].map((f) => api.files.pathOf(f)).filter(Boolean);
+  const toShelf = (l) => api.os('shelf', 'add', l).then(() => toast(l.length === 1 ? 'Guardado en la repisa' : `${l.length} guardados en la repisa`, { icon: 'shelf' })).catch((er) => toast(cleanErr(er), { error: true }));
+  // files from outside dropped on a node
+  function takesFiles(node, cls, onFiles) {
+    node.addEventListener('dragover', (ev) => { if (![...ev.dataTransfer.types].includes('Files')) return; ev.preventDefault(); dragLock = true; node.classList.add(cls); });
+    const end = () => { node.classList.remove(cls); dragLock = false; };
+    node.addEventListener('dragleave', (ev) => { if (!node.contains(ev.relatedTarget)) end(); });
+    node.addEventListener('drop', (ev) => { ev.preventDefault(); end(); const l = pathsOf(ev); if (l.length) onFiles(l); });
+  }
+  const W_downloads = btnW('import', 'Descargas', (e) => openStack(e, 'downloads'));
+  let SHELF = [];
+  const W_shelf = () => {
+    const e = el('button', 'click', `${I('shelf')}<span class="cnt tabnum"></span>`); e.style.cssText = 'padding:0 8px;gap:5px;min-width:calc(var(--bar) - 10px);justify-content:center';
+    e.onclick = () => openStack(e, 'shelf'); takesFiles(e, 'dropping', toShelf);
+    return { el: e, update() { put($('.cnt', e), SHELF.length || ''); e.title = SHELF.length ? `Repisa: ${SHELF.length === 1 ? '1 elemento' : SHELF.length + ' elementos'}` : 'Repisa: suelta archivos aquí'; } };
+  };
   const W_power = btnW('power', 'Energía', (e) => openPanel('power', e));
   const W_darkmode = btnW('contrast', 'Modo oscuro de Windows', () => setToggle('darkMode', !TOG.darkMode));
   const W_wintray = btnW('chevronUp', 'Mostrar la barra de Windows y su bandeja un momento', async () => { const ok = await api.sys.peekTaskbar(); if (!ok) toast('Solo en Windows con la barra oculta', { icon: 'desktop' }); });
@@ -1252,10 +1291,10 @@
   function HelpPanel() {
     const groups = [
       ['Ajustes del dock', ['ponlo rosa', 'radio de esquinas 100', 'dock size 70', 'lupa 2.5x', 'opacidad 60', 'tema claro', 'dock arriba', 'reset']],
-      ['Perfiles (1.13)', ['guarda perfil trabajo', 'perfil trabajo', 'perfiles', 'borra perfil trabajo']],
-      ['Sistema nuevo (3.0)', ['sistemas', 'sistema violeta', 'sistema lino', 'mi aspecto', 'barra superior', 'archivos', 'lanzador', 'vista general', 'pantalla de descanso']],
-      ['Ventanas (3.0)', ['ventanas', 'mitad izquierda', 'dos tercios', 'columna de lectura', 'acomodar ventanas', 'deshacer ventanas', 'solo esta ventana', 'siempre encima', 'transparencia ventana 80', 'guarda ventanas como trabajo', 'escena trabajo']],
-      ['Escritorio y Claude (1.14)', ['escritorio enfoque', 'tema de escritorio panel', 'temas de escritorio', 'uso de claude']],
+      ['Perfiles', ['guarda perfil trabajo', 'perfil trabajo', 'perfiles', 'borra perfil trabajo']],
+      ['Sistema nuevo', ['sistemas', 'sistema violeta', 'sistema lino', 'mi aspecto', 'barra superior', 'archivos', 'lanzador', 'vista general', 'pantalla de descanso']],
+      ['Ventanas', ['ventanas', 'mitad izquierda', 'dos tercios', 'columna de lectura', 'acomodar ventanas', 'deshacer ventanas', 'solo esta ventana', 'siempre encima', 'transparencia ventana 80', 'guarda ventanas como trabajo', 'escena trabajo']],
+      ['Escritorio y Claude', ['escritorio enfoque', 'tema de escritorio panel', 'temas de escritorio', 'uso de claude']],
       ['Sistema', ['brillo 60', 'volumen 30', 'wifi off', 'apaga el bluetooth', 'mute', 'modo oscuro', 'bloquear', 'captura', 'apagar', 'reiniciar', 'suspender', 'bandeja', 'importar barra']],
       ['Configuración de Windows', ['pantalla', 'sonido', 'windows update', 'fondo de pantalla', 'impresoras', 'almacenamiento', 'apps de inicio', 'privacidad']],
       ['Respuestas', ['12*8.5', '15% de 200', '30% de descuento en 500', '100 usd a mxn', '10 km a millas', 'hora en tokio', 'días hasta navidad', 'hoy + 30 dias', 'edad 15/06/1990', 'propina 15% de 480', 'dividir 900 entre 4', 'de 80 a 100', '#ff0080 a rgb']],
@@ -1585,7 +1624,7 @@
     };
     function leave() { turn++; if (stop) { stop(); stop = null; } if (job) care.cancel(); body.onpointerenter = body.onpointerleave = null; }
     function draw() {
-      leave(); const me = turn; $$('button', tabsEl).forEach((b) => { b.classList.toggle('sel', b.dataset.t === tab); b.setAttribute('aria-selected', b.dataset.t === tab); }); body.scrollTop = 0;
+      leave(); const me = turn; $$('button', tabsEl).forEach((b) => { b.classList.toggle('sel', b.dataset.t === tab); b.setAttribute('aria-selected', b.dataset.t === tab); }); body.scrollTop = 0; swap(body);
       (views[tab] || views.summary)(() => me === turn).catch((err) => { if (me === turn) wait(esc(cleanErr(err))); });
     }
     draw();
@@ -1689,7 +1728,7 @@
         const ic = el('div', 'mixic');
         if (m.system) ic.innerHTML = I('vol'); else iconInto(ic, { name: m.name, path: m.path, target: m.path });
         r.append(ic);
-        const tx = el('div', 'tx', `<div class="t">${esc(m.name)}${m.active ? ' <span class="live" title="Sonando ahora">●</span>' : ''}</div><div class="rr"><input type="range" min="0" max="100" step="1" aria-label="Volumen de ${esc(m.name)}"><b class="tabnum"></b></div>`);
+        const tx = el('div', 'tx', `<div class="t">${esc(m.name)}${m.active ? ' <span class="live" title="Sonando ahora"></span>' : ''}</div><div class="rr"><input type="range" min="0" max="100" step="1" aria-label="Volumen de ${esc(m.name)}"><b class="tabnum"></b></div>`);
         r.append(tx);
         const mb = el('button', 'iconbtn' + (m.muted ? ' on' : ''), I(m.muted ? 'mute' : 'vol'));
         mb.title = m.muted ? 'Activar sonido' : 'Silenciar';
@@ -1721,7 +1760,7 @@
     const tabsEl = $('.otabs', e), body = $('.pbody', e);
     const TABS = [['summary', 'Resumen'], ['bt', 'Bluetooth'], ['gpu', 'Gráficos'], ['print', 'Impresoras'], ['all', 'Todos']];
     tabsEl.innerHTML = TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'sel' : ''}">${l}</button>`).join('');
-    const go = (t) => { tab = t; $$('button', tabsEl).forEach((x) => x.classList.toggle('sel', x.dataset.t === t)); draw(); };
+    const go = (t) => { tab = t; $$('button', tabsEl).forEach((x) => x.classList.toggle('sel', x.dataset.t === t)); draw(); swap(body); };
     $$('button', tabsEl).forEach((b) => { b.onclick = () => go(b.dataset.t); });
     const wait = (t) => { body.innerHTML = `<div class="empty">${t}</div>`; };
     let onlyProblems = !!opts.problems, filter = '';
@@ -1824,12 +1863,12 @@
     const body = $('.pbody', e);
     if (winOnly(body)) return { el: e };
     const LEVEL = { InternetAccess: 'Conectado a internet', LocalAccess: 'Solo red local (sin internet)', ConstrainedInternetAccess: 'Internet limitado (¿falta iniciar sesión en la red?)', None: 'Sin conexión' };
-    const barsOf = (n) => '▂▄▆█'.slice(0, Math.max(1, Math.min(4, n || 0)));
+    const barsOf = (n) => { const k = clamp(n || 0, 1, 4); return `<span class="sig" role="img" aria-label="Señal ${k} de 4">${[1, 2, 3, 4].map((i) => `<i${i <= k ? ' class="on"' : ''}></i>`).join('')}</span>`; };
     let wifi = null, asking = '';
     async function draw() {
       const info = await api.network.info().catch(() => ({ ifaces: [] }));
       let html = `<div class="srow"><div class="tic on">${I(info.wifi ? 'wifi' : 'globe')}</div><div class="tx"><div class="t">${esc(info.name || 'Sin conexión')} ${info.wifi && info.bars != null ? `<span class="muted">${barsOf(info.bars)}</span>` : ''}</div><div class="s">${esc(LEVEL[info.level] || info.level || '')}${info.metered ? ' · conexión de uso medido' : ''}</div></div></div>`;
-      html += (info.ifaces || []).map((i) => `<div class="srow"><div class="tx"><div class="t">${esc(i.name)}</div><div class="s tabnum">IP ${esc(i.ip)} · MAC ${esc(i.mac)}</div></div><button class="iconbtn cpip" data-ip="${esc(i.ip)}" title="Copiar IP">${I('copy')}</button></div>`).join('');
+      html += (info.ifaces || []).map((i) => `<div class="srow"><div class="tic">${I('chip')}</div><div class="tx"><div class="t">${esc(i.name)}</div><div class="s">IP ${esc(i.ip)} · MAC ${esc(i.mac)}</div></div><button class="iconbtn cpip" data-ip="${esc(i.ip)}" title="Copiar IP">${I('copy')}</button></div>`).join('');
       html += `<div class="sect">Wi-Fi</div><div class="wifibox">${wifi ? '' : '<div class="empty" style="padding:12px">Buscando redes…</div>'}</div>`;
       html += linkRow([['u', 'ms-availablenetworks:', 'wifi', 'Redes de Windows'], ['u', 'ms-settings:network-vpn', 'lock', 'VPN'], ['u', 'ms-settings:network-mobilehotspot', 'hotspot', 'Zona con cobertura'], ['c', 'netConnections', 'external', 'Adaptadores'], ['u', 'ms-settings:network', 'gear', 'Configuración']]);
       body.innerHTML = html;
@@ -1909,16 +1948,6 @@
     }
   }
   setInterval(checkReminders, 30000); setTimeout(checkReminders, 8000);
-
-  // ---------- click ripple on dock buttons
-  dock.addEventListener('pointerdown', (ev) => {
-    if (S && S.reduceMotion) return;
-    const t = ev.target.closest('.seg.click, .tg, .app, .ctl button');
-    if (!t) return;
-    const r = t.getBoundingClientRect(), d = Math.max(r.width, r.height) * 1.6;
-    const rip = el('span', 'ripple'); rip.style.cssText = `width:${d}px;height:${d}px;left:${ev.clientX - r.left - d / 2}px;top:${ev.clientY - r.top - d / 2}px`;
-    t.append(rip); setTimeout(() => rip.remove(), 600);
-  });
 
   // ---------- auto-hide dock: tuck it away, reveal at the screen edge
   // The tuck timer starts once when the pointer leaves and is never pushed back by more movement (before, every
@@ -2090,9 +2119,9 @@
   const relTime = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'Ahora' : m < 60 ? `Hace ${m} min` : m < 1440 ? `Hace ${Math.round(m / 60)} h` : `Hace ${Math.round(m / 1440)} días`; };
 
   const WIDGET_IMPL = { search: W_search, toggles: W_toggles, volume: W_volume, start: W_start, apps: W_apps, clock: W_clock, system: W_system, screentime: W_screentime, weather: W_weather, media: W_media, pomodoro: W_pomodoro, network: W_network, battery: W_battery, date: W_date, worldclock: W_worldclock, disk: W_disk, notes: W_notes, calendar: W_calendar,
-    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, settings: W_settings, map: W_map, lock: W_lock, trash: W_trash, downloads: W_downloads, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, claude: W_claude, topmem: W_topmem, tray: W_tray, devices: W_devices, notifications: W_notifications, taskview: W_taskview, spacer: W_spacer, separator: W_separator };
+    stopwatch: W_stopwatch, countdown: W_countdown, clipboard: W_clipboard, todo: W_todo, water: W_water, breaks: W_breaks, quote: W_quote, fx: W_fx, crypto: W_crypto, weeknum: W_weeknum, dayprogress: W_dayprogress, yearprogress: W_yearprogress, weekend: W_weekend, moon: W_moon, sun: W_sun, wind: W_wind, uv: W_uv, air: W_air, ip: W_ip, ping: W_ping, uptime: W_uptime, screenshot: W_screenshot, showdesktop: W_showdesktop, settings: W_settings, map: W_map, lock: W_lock, trash: W_trash, downloads: W_downloads, shelf: W_shelf, power: W_power, darkmode: W_darkmode, wintray: W_wintray, cleaner: W_cleaner, usb: W_usb, claude: W_claude, topmem: W_topmem, tray: W_tray, devices: W_devices, notifications: W_notifications, taskview: W_taskview, spacer: W_spacer, separator: W_separator };
   const WIDGET_ICON = { claude: 'spark', topmem: 'chip', search: 'search', toggles: 'toggle', volume: 'vol', start: 'start', apps: 'icons', clock: 'clock', system: 'chip', screentime: 'hourglass', weather: 'partly', media: 'music', pomodoro: 'timer', network: 'netdown', battery: 'battery', date: 'calendar', worldclock: 'globe', disk: 'disk', notes: 'note', calendar: 'calendar',
-    stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', settings: 'gear', map: 'map', lock: 'lock', trash: 'trash', downloads: 'import', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
+    stopwatch: 'timer', countdown: 'calendar', clipboard: 'copy', todo: 'check', water: 'drop', breaks: 'coffee', quote: 'note', fx: 'money', crypto: 'bitcoin', weeknum: 'calendar', dayprogress: 'clock', yearprogress: 'calendar', weekend: 'sun', moon: 'moon', sun: 'sun', wind: 'wind', uv: 'sun', air: 'leaf', ip: 'globe', ping: 'signal', uptime: 'power', screenshot: 'camera', showdesktop: 'desktop', settings: 'gear', map: 'map', lock: 'lock', trash: 'trash', downloads: 'import', shelf: 'shelf', power: 'power', darkmode: 'contrast', wintray: 'chevronUp', cleaner: 'spark', usb: 'usb', tray: 'chevronUp', devices: 'chip', notifications: 'spark', taskview: 'icons', spacer: 'drag', separator: 'drag' };
 
   const GADGET_ICON = { clock: 'clock', bigclock: 'clock', calendar: 'calendar', weather: 'partly', system: 'chip', network: 'netdown', note: 'note', todo: 'check', pomodoro: 'timer', countdown: 'hourglass', worldclock: 'globe', quote: 'star', photo: 'image', disks: 'disk', progress: 'hourglass', moon: 'moon', media: 'music', cassette: 'music', calc: 'calc', habits: 'star', stopwatch: 'timer', battery: 'battery', screentime: 'hourglass', water: 'drop', launcher: 'icons', zone: 'folder' };
 
@@ -2139,26 +2168,28 @@
     const dr = restingRect(dock);
     const ar = current.anchor && current.anchor.isConnected && dock.contains(current.anchor) ? restingRect(current.anchor) : current.anchor && current.anchor.isConnected ? current.anchor.getBoundingClientRect() : dr;
     const side = S.position === 'left' || S.position === 'right';
-    e.style.maxWidth = side ? `${Math.round(window.innerWidth - dr.width - 27)}px` : '';
-    const w = e.offsetWidth;
+    // the panel is zoomed by the text size: its own lengths are in unzoomed px, the screen's are not
+    const z = (S.textScale || 100) / 100, own = (px) => `${px / z}px`;
+    e.style.maxWidth = side ? own(Math.round(window.innerWidth - dr.width - 27)) : '';
+    const cs = getComputedStyle(e), w = parseFloat(cs.width) * z;
     if (side) {
       // next to the bar, centred on what opened it, inside the screen
-      const h = Math.min(e.offsetHeight || 560, window.innerHeight - 20);
+      const h = Math.min(parseFloat(cs.height) * z || 560, window.innerHeight - 20);
       const cy = ar.top + ar.height / 2;
       const top = clamp(cy - h / 2, 10, window.innerHeight - h - 10);
-      e.style.top = top + 'px'; e.style.bottom = ''; e.style.maxHeight = `${window.innerHeight - 20}px`;
-      if (S.position === 'left') { e.style.left = dr.right + 10 + 'px'; e.style.right = 'auto'; }
-      else { e.style.right = Math.round(window.innerWidth - dr.left + 10) + 'px'; e.style.left = ''; } // anchored by its right edge: width can change as it fills
-      e.style.setProperty('--ox', S.position === 'left' ? '0px' : `${w}px`);
-      e.style.setProperty('--oy', `${clamp(cy - top, 20, h - 20)}px`);
+      e.style.top = own(top); e.style.bottom = ''; e.style.maxHeight = own(window.innerHeight - 20);
+      if (S.position === 'left') { e.style.left = own(dr.right + 10); e.style.right = 'auto'; }
+      else { e.style.right = own(Math.round(window.innerWidth - dr.left + 10)); e.style.left = ''; } // anchored by its right edge: width can change as it fills
+      e.style.setProperty('--ox', S.position === 'left' ? '0px' : own(w));
+      e.style.setProperty('--oy', own(clamp(cy - top, 20, h - 20)));
       return;
     }
     const cx = ar.left + ar.width / 2;
     const left = clamp(cx - w / 2, 10, window.innerWidth - w - 10);
-    e.style.left = left + 'px'; e.style.right = '';
-    e.style.setProperty('--ox', `${clamp(cx - left, 20, w - 20)}px`);
-    if (S.position === 'top') { e.style.top = dr.bottom + 10 + 'px'; e.style.bottom = ''; e.style.maxHeight = `${window.innerHeight - dr.bottom - 20}px`; }
-    else { const gap = Math.max(10, window.innerHeight - dr.top + 10); e.style.bottom = gap + 'px'; e.style.top = ''; e.style.maxHeight = `${window.innerHeight - gap - 10}px`; } // never below the screen edge
+    e.style.left = own(left); e.style.right = '';
+    e.style.setProperty('--ox', own(clamp(cx - left, 20, w - 20)));
+    if (S.position === 'top') { e.style.top = own(dr.bottom + 10); e.style.bottom = ''; e.style.maxHeight = own(window.innerHeight - dr.bottom - 20); }
+    else { const gap = Math.max(10, window.innerHeight - dr.top + 10); e.style.bottom = own(gap); e.style.top = ''; e.style.maxHeight = own(window.innerHeight - gap - 10); } // never below the screen edge
   }
   function closePanel(instant) {
     if (!current) return;
@@ -2695,7 +2726,7 @@
         html += `<button class="day${d.getMonth() !== view.getMonth() ? ' other' : ''}${k === today ? ' today' : ''}${k === selDay ? ' sel' : ''}" data-d="${k}"><span class="n">${d.getDate()}</span><span class="dots">${evs.slice(0, 4).map((x) => `<i style="background:${EV_COLORS[x.color] || EV_COLORS.blue}"></i>`).join('')}</span></button>`;
       }
       grid.innerHTML = html;
-      if (dir) grid.animate([{ opacity: 0, transform: `translateX(${dir * 24}px)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.22,.8,.2,1)' });
+      if (dir) swap(grid, dir * 24, 0);
       $$('.day', grid).forEach((b) => { b.onclick = () => { selDay = b.dataset.d; $$('.day', grid).forEach((x) => x.classList.toggle('sel', x === b)); drawAgenda(); }; });
     }
     function drawAgenda() {
@@ -2724,7 +2755,7 @@
     const max = opts.max || Math.max(1, ...series.flatMap((s) => s.data));
     series.forEach((s) => {
       const n = s.data.length; if (n < 2) return;
-      const pts = s.data.map((v, i) => [(i / (90 - 1)) * w + (w - ((n - 1) / (90 - 1)) * w), h - 4 - (v / max) * (h - 8)]);
+      const pts = s.data.map((v, i) => [(i / (n - 1)) * w, h - 4 - (v / max) * (h - 8)]);
       g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
       g.strokeStyle = s.color; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
       g.lineTo(pts[n - 1][0], h); g.lineTo(pts[0][0], h); g.closePath();
@@ -2733,7 +2764,7 @@
     });
   }
   function SystemPanel() {
-    const e = el('section', 'data', head('Rendimiento', 'En vivo · último minuto y medio') + `<div class="pbody"><div class="kpis"><div class="kpi"><div class="k">CPU</div><div class="v c tabnum"></div></div><div class="kpi"><div class="k">Memoria</div><div class="v m tabnum"></div></div></div><div class="chartbox"><div class="h"><span>CPU y memoria</span><span><b style="color:${'#3d8bff'}">●</b> CPU <b style="color:#31d07c">●</b> RAM</span></div><canvas class="chart c1"></canvas></div><div class="chartbox"><div class="h"><span>Red</span><span class="nr tabnum"></span></div><canvas class="chart c2"></canvas></div><div class="kpis"><div class="kpi"><div class="k">Disco</div><div class="v dk tabnum"></div></div><div class="kpi"><div class="k">Encendida desde hace</div><div class="v up tabnum"></div></div></div></div>`);
+    const e = el('section', 'data', head('Rendimiento', 'En vivo') + `<div class="pbody"><div class="kpis"><div class="kpi"><div class="k">CPU</div><div class="v c tabnum"></div></div><div class="kpi"><div class="k">Memoria</div><div class="v m tabnum"></div></div></div><div class="chartbox"><div class="h"><span>CPU y memoria</span><span><b style="color:${'#3d8bff'}">●</b> CPU <b style="color:#31d07c">●</b> RAM</span></div><canvas class="chart c1"></canvas></div><div class="chartbox"><div class="h"><span>Red</span><span class="nr tabnum"></span></div><canvas class="chart c2"></canvas></div><div class="kpis"><div class="kpi"><div class="k">Disco</div><div class="v dk tabnum"></div></div><div class="kpi"><div class="k">Encendida desde hace</div><div class="v up tabnum"></div></div></div></div>`);
     wireClose(e);
     const upd = () => {
       put($('.c', e), `${T.cpu}<small>%</small>`, true);
@@ -2767,7 +2798,7 @@
       const body = $('.pbody', e);
       if (!w) { body.innerHTML = '<div class="empty">Sin datos del clima. Revisa tu conexión o cambia la ciudad en Ajustes → Sistema.</div>'; return; }
       const lo = Math.min(...w.daily.map((d) => d.lo)), hi = Math.max(...w.daily.map((d) => d.hi));
-      body.innerHTML = `<div class="wxhero"><span class="t tabnum">${w.temp}°</span>${I(!w.isDay && (w.icon === 'sun' || w.icon === 'partly') ? 'moon' : w.icon)}<div class="stack"><b>${esc(w.label)}</b><span class="muted">Máx ${w.hi}° · Mín ${w.lo}°</span><span class="muted">Sensación ${w.feels}° · Humedad ${w.humidity}% · Viento ${w.wind} ${w.units === 'f' ? 'mph' : 'km/h'}</span></div></div>
+      body.innerHTML = `<div class="wxhero"><span class="t tabnum">${w.temp}°</span>${I(!w.isDay && (w.icon === 'sun' || w.icon === 'partly') ? 'moon' : w.icon)}<div class="stack"><b>${esc(w.label)}</b><span class="muted">Máx ${w.hi}° · Mín ${w.lo}°</span><span class="muted">Se siente ${w.feels}° · Viento ${w.wind} ${w.units === 'f' ? 'mph' : 'km/h'}</span><span class="muted">Humedad ${w.humidity}%</span></div></div>
         <div class="hourly">${w.hourly.map((h, i) => `<div style="--i:${i}"><span class="muted">${i === 0 ? 'Ahora' : new Date(h.t).getHours() + ':00'}</span>${I(h.icon)}<b class="tabnum">${h.temp}°</b><span class="muted" style="font-size:10px">${h.pop ? h.pop + '%' : ''}</span></div>`).join('')}</div>
         <div class="daily">${w.daily.map((d, i) => { const dd = new Date(d.t + 'T12:00:00'); const l = ((d.lo - lo) / Math.max(1, hi - lo)) * 100, r = ((d.hi - lo) / Math.max(1, hi - lo)) * 100; return `<div><span>${i === 0 ? 'Hoy' : cap(dd.toLocaleDateString('es-MX', { weekday: 'short' }))}</span>${I(d.icon)}<span class="rng"><i style="left:${l}%;right:${100 - r}%"></i></span><span class="muted tabnum">${d.lo}°</span><b class="tabnum">${d.hi}°</b></div>`; }).join('')}</div>`;
     }
@@ -2847,7 +2878,7 @@
         `<div class="pbody"><div class="nowbox"></div><div class="lalt" hidden></div>${S.liquid ? `<div class="otabs segctl ltabs">${[['home', 'Playlists'], ['search', 'Buscar'], ['queue', 'A continuación'], ['eq', 'Ecualizador']].map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'sel' : ''}">${l}</button>`).join('')}</div><div class="lbody"></div>` : `<div class="tip-line">${I('liquid')} Activa Liquid en Ajustes → Widgets para escuchar tu música aquí.</div>`}</div>`;
       wireClose(e);
       const web = $('.lweb', e); if (web) web.onclick = () => api.liquid.open(true);
-      $$('.ltabs button', e).forEach((b) => { b.onclick = () => { tab = b.dataset.t; plOpen = null; $$('.ltabs button', e).forEach((x) => x.classList.toggle('sel', x === b)); drawBody(); }; });
+      $$('.ltabs button', e).forEach((b) => { b.onclick = () => { tab = b.dataset.t; plOpen = null; $$('.ltabs button', e).forEach((x) => x.classList.toggle('sel', x === b)); drawBody(); swap($('.lbody', e)); }; });
       drawNow();
       if (S.liquid) drawBody();
     }
@@ -2999,14 +3030,13 @@
 
     let drawn = '';
     function draw() { // choosing something redraws the tab: stay where you were
-      const at = drawn === tab ? pane.scrollTop : 0, p = pane; drawn = tab;
+      const at = drawn === tab ? pane.scrollTop : 0, p = pane, other = drawn && drawn !== tab; drawn = tab;
       drawTab();
-      p.scrollTop = at;
+      p.scrollTop = at; if (other) swap(p);
     }
     function drawTab() {
       previews.splice(0).forEach((p) => p.destroy());
       pane.innerHTML = '';
-      pane.style.animation = 'none'; void pane.offsetWidth; pane.style.animation = '';
       if (tab === 'home') {
         const now = new Date(), hr = now.getHours();
         const hi = hr < 6 ? 'Buenas noches' : hr < 12 ? 'Buenos días' : hr < 20 ? 'Buenas tardes' : 'Buenas noches';
@@ -3228,6 +3258,7 @@
           row('Abrir al iniciar sesión', '', sw('launchAtLogin', S.launchAtLogin)) +
           row('Historial del portapapeles', 'Solo texto, en memoria; se borra al cerrar SurfBar', sw('clipboardHistory', S.clipboardHistory)) +
           row('Recordatorio de agua', `Cada ${S.waterEvery} min · meta ${S.waterGoal} vasos`, sw('remindWater', S.remindWater)) +
+          row('Avisar al terminar una descarga', 'Con botones para abrirla o ver dónde quedó', sw('downloadNotices', S.downloadNotices)) +
           row('Recordatorio de pausas activas', `Cada ${S.breakEvery} min frente a la pantalla`, sw('remindBreaks', S.remindBreaks)) +
           row('Cuenta regresiva', 'Para el widget Cuenta regresiva', `<div style="display:flex;gap:6px"><input class="field cdt" style="width:130px" maxlength="40" placeholder="Título" value="${esc(S.countdown.title)}"><input class="field cdd" type="date" style="width:150px" value="${esc(S.countdown.date)}"></div>`, 'countdown') +
           row('Tipo de cambio', 'Para el widget Tipo de cambio', `<select class="field fxp" style="width:160px">${['USD-MXN', 'USD-EUR', 'EUR-MXN', 'USD-COP', 'USD-ARS', 'USD-CLP', 'USD-PEN', 'EUR-USD', 'USD-GBP', 'USD-JPY'].map((x) => `<option${x === S.fxPair ? ' selected' : ''}>${x}</option>`).join('')}</select>`) +
@@ -3283,7 +3314,7 @@
         $('.log', pane).onclick = () => api.openLog();
         api.diagnostics().then((d) => {
           const k = (label, v) => `<div class="kpi"><div class="k">${label}</div><div class="v" style="font-size:16px">${v}</div></div>`;
-          $('.diag', pane).innerHTML = k('Puente con Windows', d.helper ? '✓ activo' : P.isWin ? '✗ detenido' : 'n/a') + k('Respuesta media', d.tickAvgMs == null ? '—' : `${d.tickAvgMs} ms (máx ${d.tickMaxMs})`) + k('Memoria', `${d.memoryMB} MB`) + k('Barra de Windows', d.taskbarHidden ? 'Reemplazada' : 'Visible') + k('Versión', `${esc(d.version)} · Electron ${esc(d.electron)}`) + k('Abierto hace', `${d.uptimeMin} min`);
+          $('.diag', pane).innerHTML = k('Puente con Windows', d.helper ? 'Activo' : P.isWin ? 'Detenido' : 'No aplica') + k('Respuesta media', d.tickAvgMs == null ? '—' : `${d.tickAvgMs} ms (máx ${d.tickMaxMs})`) + k('Memoria', `${d.memoryMB} MB`) + k('Barra de Windows', d.taskbarHidden ? 'Reemplazada' : 'Visible') + k('Versión', `${esc(d.version)} · Electron ${esc(d.electron)}`) + k('Abierto hace', `${d.uptimeMin} min`);
         }).catch(() => {});
       } else if (tab === 'about') {
         pane.innerHTML = `<div class="about"><img class="logo" src="logo.svg" alt=""><h2>SurfBar</h2><p>Tu barra de tareas, reinventada.<br>Versión ${esc(P.version || '')} · ${esc(P.os || '')}</p><div style="display:flex;gap:8px;justify-content:center"><button class="btn pri up">${I('undo')}Buscar actualizaciones</button><button class="btn site">${I('globe')}Sitio web</button></div><p class="ust" style="margin-top:14px"></p></div>`;
@@ -3412,7 +3443,7 @@
     load();
     const t = setInterval(load, 700);
     cv.onmousemove = (ev) => {
-      const b = cv.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
+      const b = cv.getBoundingClientRect(), z = b.width / cv.clientWidth || 1, x = (ev.clientX - b.left) / z, y = (ev.clientY - b.top) / z; // the panel may be zoomed by the text size
       let h = -1; for (let i = hits.length - 1; i >= 0; i--) { const r = hits[i]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { h = i; break; } }
       if (h !== hover) { hover = h; cv.style.cursor = h >= 0 ? 'pointer' : ''; draw(); }
     };
@@ -3444,7 +3475,50 @@
   }
   if (api.onCanvas) api.onCanvas(onCanvasMove);
 
-  const PANELS = { calc: CalcPanel, claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, tiles: TilesPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
+  // ---------- Descargas, Escritorio y Repisa
+  function StackPanel(opts = {}) {
+    const NAMES = { downloads: 'Descargas', desktop: 'Escritorio', shelf: 'Repisa' };
+    let tab = NAMES[opts.tab] ? opts.tab : 'downloads', turn = 0, dir = '';
+    const e = el('section', 'stackp', head('Tus archivos', 'Arrástralos a cualquier app') + `<div class="otabs segctl">${Object.entries(NAMES).map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('')}</div><div class="pbody"></div><div class="sfooter"><span class="sub"></span><button class="btn sm emp">Vaciar</button><button class="btn sm all">${I('folder')}Abrir carpeta</button></div>`);
+    wireClose(e);
+    const body = $('.pbody', e);
+    const row = (f) => {
+      const r = el('div', 'fitem', `<button class="fgo" title="${esc(f.name)}"><span class="fth">${I(f.dir ? 'folder' : f.kind === 'Video' ? 'video' : f.kind === 'Imagen' ? 'image' : 'file')}</span><span class="tx"><div class="t">${esc(f.name)}</div><div class="s">${f.dir ? 'Carpeta' : f.size ? fmtBytes(f.size) : esc(f.kind || 'Archivo')}${f.mtime ? ` · ${relTime(f.mtime)}` : ''}</div></span></button><button class="iconbtn sh" title="Mostrar en su carpeta" aria-label="Mostrar ${esc(f.name)} en su carpeta">${I('folder')}</button>${tab === 'shelf' ? `<button class="iconbtn rm" title="Quitar de la repisa" aria-label="Quitar ${esc(f.name)} de la repisa">${I('x')}</button>` : ''}`);
+      r.draggable = true; r.path = f.path;
+      // Windows takes over the drag and answers when you let go; the panel stays open until then
+      r.ondragstart = async (ev) => { ev.preventDefault(); holdBlur++; dragLock = true; r.classList.add('dragging'); try { await api.files.drag([f.path]); } finally { r.classList.remove('dragging'); dragLock = false; setTimeout(() => holdBlur--, 300); } };
+      $('.fgo', r).onclick = async () => { closePanel(); const er = await api.files.open(f.path); if (er) toast(`No se pudo abrir ${f.name}`, { error: true }); };
+      $('.sh', r).onclick = () => { closePanel(); api.files.reveal(f.path); };
+      if ($('.rm', r)) $('.rm', r).onclick = () => api.os('shelf', 'remove', [f.path]);
+      return r;
+    };
+    async function draw() {
+      const me = ++turn; $$('.otabs button', e).forEach((b) => { b.classList.toggle('sel', b.dataset.t === tab); b.setAttribute('aria-pressed', b.dataset.t === tab); });
+      let items, total;
+      try { if (tab === 'shelf') { items = await api.os('shelf', ''); total = items.length; dir = ''; } else ({ items, total, dir } = await api.os('folder', tab)); }
+      catch (er) { if (me === turn) body.innerHTML = `<div class="empty">${esc(cleanErr(er))}</div>`; return; }
+      if (me !== turn) return;
+      if (!items.length) body.innerHTML = `<div class="empty">${I(tab === 'shelf' ? 'shelf' : 'import')}<div>${tab === 'shelf' ? 'Suelta aquí archivos de cualquier carpeta y llévatelos después todos juntos.' : `No hay nada en ${NAMES[tab]}.`}</div></div>`;
+      else body.replaceChildren(...items.map(row));
+      $('.sfooter .sub', e).textContent = tab === 'shelf' ? (total ? 'Los originales siguen en su carpeta' : '') : total > items.length ? `Los ${items.length} más recientes de ${total}` : '';
+      $('.emp', e).hidden = tab !== 'shelf' || !total; $('.all', e).lastChild.textContent = tab === 'shelf' ? 'Abrir en Archivos' : 'Abrir carpeta';
+      for (const r of $$('.fitem', body)) { if (me !== turn || !e.isConnected) return; const src = await api.files.thumb(r.path, 96).catch(() => null); if (src) $('.fth', r).innerHTML = `<img alt="" src="${src}">`; }
+    }
+    $$('.otabs button', e).forEach((b) => { b.onclick = () => { if (tab === b.dataset.t) return; tab = b.dataset.t; draw().then(() => {}); swap(body); }; });
+    $('.all', e).onclick = () => { closePanel(); if (tab === 'shelf') api.os('files', 'shelf:'); else api.files.open(dir); };
+    $('.emp', e).onclick = () => { const was = SHELF; api.os('shelf', 'clear'); toast('Repisa vacía', { ms: 6000, actions: [['Deshacer', () => api.os('shelf', 'add', was)]] }); };
+    takesFiles(e, 'over', (l) => { tab = 'shelf'; toShelf(l); draw(); });
+    draw();
+    return { el: e, tab: () => tab, refresh: (t) => { if (t === tab) draw(); }, cleanup: () => { turn++; } };
+  }
+  api.onShelf((l) => { SHELF = l; if (segs.shelf) segs.shelf.update(); if (current && current.name === 'stack') current.refresh('shelf'); });
+  api.onDownload((l) => {
+    if (current && current.name === 'stack') current.refresh('downloads');
+    const name = l[0].split(/[\\/]/).pop(), one = l.length === 1;
+    toast(one ? `Ya está en Descargas: ${name}` : `${l.length} archivos nuevos en Descargas`, { icon: 'import', ms: 8000, actions: one ? [['Abrir', () => api.files.open(l[0])], ['Mostrar', () => api.files.reveal(l[0])]] : [['Ver', () => openPanel('stack', null, { force: true, tab: 'downloads' })]] });
+  });
+
+  const PANELS = { stack: StackPanel, calc: CalcPanel, claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, tiles: TilesPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => applySettings(s));
@@ -3537,6 +3611,7 @@
     L = st.liquid || null;
     dock.classList.add('enter');
     applySettings(st.settings);
+    api.os('shelf', '').then((l) => { SHELF = (l || []).map((f) => f.path); if (segs.shelf) segs.shelf.update(); }).catch(() => {});
     requestAnimationFrame(() => requestAnimationFrame(() => dock.classList.remove('enter')));
     api.apps.list().then((a) => { APPS = a || []; if (current && current.refreshApps) current.refreshApps(); });
     setTimeout(() => api.apps.list(true).then((a) => { APPS = a || APPS; }), 30000);

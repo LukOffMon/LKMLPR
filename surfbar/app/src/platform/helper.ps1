@@ -1093,6 +1093,135 @@ namespace SurfNative {
     }
   }
 // ---------- 3.0: other apps' windows: where they are, how they look ----------
+  // The full Windows menu for files ("Más opciones"): the shell builds and draws it, so every program that adds an
+  // entry shows up. It lives on its own STA thread with a message loop, because some entries open windows of their own.
+  public static class ShellMenu {
+    delegate IntPtr WndProcD(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct WNDCLASSEX { public int cbSize; public uint style; public WndProcD lpfnWndProc; public int cbClsExtra; public int cbWndExtra; public IntPtr hInstance; public IntPtr hIcon; public IntPtr hCursor; public IntPtr hbrBackground; public string lpszMenuName; public string lpszClassName; public IntPtr hIconSm; }
+    [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr w; public IntPtr l; public uint time; public int x; public int y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct CMINVOKE { public int cbSize; public uint fMask; public IntPtr hwnd; public IntPtr lpVerb; public IntPtr lpParameters; public IntPtr lpDirectory; public int nShow; public uint dwHotKey; public IntPtr hIcon; }
+    [ComImport, Guid("000214E6-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellFolder {
+      void ParseDisplayName(); void EnumObjects(); void BindToObject(); void BindToStorage(); void CompareIDs();
+      [PreserveSig] int CreateViewObject(IntPtr hwnd, ref Guid iid, out IntPtr ppv);
+      void GetAttributesOf();
+      [PreserveSig] int GetUIObjectOf(IntPtr hwnd, uint n, [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] IntPtr[] pidls, ref Guid iid, IntPtr reserved, out IntPtr ppv);
+    }
+    [ComImport, Guid("000214E4-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IContextMenu {
+      [PreserveSig] int QueryContextMenu(IntPtr menu, uint index, uint first, uint last, uint flags);
+      [PreserveSig] int InvokeCommand(ref CMINVOKE ci);
+      [PreserveSig] int GetCommandString(IntPtr id, uint type, IntPtr reserved, IntPtr name, uint max);
+    }
+    [ComImport, Guid("BCFCE0A0-EC17-11D0-8D10-00A0C90F2719"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IContextMenu3 {
+      void a(); void b(); void c(); void d();
+      [PreserveSig] int HandleMenuMsg2(uint msg, IntPtr w, IntPtr l, out IntPtr result);
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHParseDisplayName(string name, IntPtr bc, out IntPtr pidl, uint inAttr, out uint outAttr);
+    [DllImport("shell32.dll")] static extern int SHBindToParent(IntPtr pidl, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IShellFolder folder, out IntPtr child);
+    [DllImport("shell32.dll")] static extern int SHBindToObject(IntPtr parent, IntPtr pidl, IntPtr bc, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IShellFolder folder);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassEx(ref WNDCLASSEX wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex, string cls, string title, int style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+    [DllImport("user32.dll")] static extern IntPtr DefWindowProc(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+    [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll")] static extern bool DestroyMenu(IntPtr m);
+    [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr m);
+    [DllImport("user32.dll")] static extern uint GetMenuItemID(IntPtr m, int pos);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr m, uint item, StringBuilder s, int max, uint flags);
+    [DllImport("user32.dll")] static extern int TrackPopupMenuEx(IntPtr m, uint flags, int x, int y, IntPtr h, IntPtr tpm);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] static extern bool EnumThreadWindows(uint thread, EnumD cb, IntPtr p);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+    delegate bool EnumD(IntPtr h, IntPtr p);
+    static readonly WndProcD proc = WndProc;
+    static System.Threading.Thread thread; static uint tid; static IntPtr hwnd;
+    static readonly System.Threading.AutoResetEvent done = new System.Threading.AutoResetEvent(false);
+    static IContextMenu3 cur3; static IContextMenu cur;
+    static string[] paths; static bool background, extended, dry; static int px, py; static string pick, result, error;
+
+    static IntPtr WndProc(IntPtr h, uint msg, IntPtr w, IntPtr l) {
+      // submenus such as "Abrir con" and entries that draw themselves ask the shell through us
+      if (cur3 != null && (msg == 0x0117 || msg == 0x002B || msg == 0x002C || msg == 0x0120)) {
+        IntPtr r; try { if (cur3.HandleMenuMsg2(msg, w, l, out r) == 0) return msg == 0x0120 ? r : (msg == 0x0117 ? IntPtr.Zero : new IntPtr(1)); } catch { }
+      }
+      if (msg == 0x8001) { try { Run(); } catch (Exception e) { error = e.Message; done.Set(); } return IntPtr.Zero; }
+      return DefWindowProc(h, msg, w, l);
+    }
+    static void Check(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
+    static string Verb(uint id) {
+      IntPtr b = Marshal.AllocCoTaskMem(1024); Marshal.WriteInt64(b, 0);
+      try { return cur.GetCommandString(new IntPtr(id), 4, IntPtr.Zero, b, 500) == 0 ? (Marshal.PtrToStringUni(b) ?? "") : ""; } catch { return ""; } finally { Marshal.FreeCoTaskMem(b); }
+    }
+    static void Run() {
+      var pidls = new List<IntPtr>(); IntPtr menu = IntPtr.Zero, unk = IntPtr.Zero; IShellFolder folder = null;
+      try {
+        Guid sf = new Guid("000214E6-0000-0000-C000-000000000046"), cm = new Guid("000214E4-0000-0000-C000-000000000046"); uint o;
+        var kids = new List<IntPtr>();
+        foreach (string p in paths) {
+          IntPtr pidl, child; Check(SHParseDisplayName(p, IntPtr.Zero, out pidl, 0, out o)); pidls.Add(pidl);
+          if (background) { Check(SHBindToObject(IntPtr.Zero, pidl, IntPtr.Zero, ref sf, out folder)); break; }
+          IShellFolder f; Check(SHBindToParent(pidl, ref sf, out f, out child)); if (folder == null) folder = f; kids.Add(child);
+        }
+        if (background) Check(folder.CreateViewObject(hwnd, ref cm, out unk)); else Check(folder.GetUIObjectOf(hwnd, (uint)kids.Count, kids.ToArray(), ref cm, IntPtr.Zero, out unk));
+        object obj = Marshal.GetObjectForIUnknown(unk); cur = (IContextMenu)obj; cur3 = obj as IContextMenu3;
+        menu = CreatePopupMenu(); Check(cur.QueryContextMenu(menu, 0, 1, 0x7FFF, extended ? 0x100u : 0u));
+        uint id = 0;
+        if (dry || pick != null) {
+          var list = new List<string>();
+          for (int i = 0; i < GetMenuItemCount(menu); i++) {
+            uint n = GetMenuItemID(menu, i); var t = new StringBuilder(256); GetMenuString(menu, (uint)i, t, 256, 0x400); if (t.Length == 0) continue;
+            string v = n == 0xFFFFFFFF || n == 0 ? "" : Verb(n - 1); list.Add(t.ToString().Replace("&", "") + "|" + v); if (pick != null && v == pick) id = n;
+          }
+          if (dry) { result = string.Join("\n", list.ToArray()); done.Set(); return; }
+          if (id == 0) throw new Exception("Acción no disponible");
+        } else {
+          Win.Focus(hwnd.ToInt64(), false); // without the foreground the menu would not close when you click elsewhere
+          id = (uint)TrackPopupMenuEx(menu, 0x0100 | 0x0002, px, py, hwnd, IntPtr.Zero); PostMessage(hwnd, 0, IntPtr.Zero, IntPtr.Zero);
+        }
+        if (id == 0) { result = ""; done.Set(); return; }
+        result = Verb(id - 1); if (result == "") result = "?";
+        // Archivos does these itself, so they show progress and can be undone there
+        bool ours = pick == null && !background && (result == "delete" || result == "rename" || result == "cut" || result == "copy");
+        done.Set(); if (ours) return;
+        IntPtr dir = Marshal.StringToHGlobalAnsi(background ? paths[0] : System.IO.Path.GetDirectoryName(paths[0]));
+        var ci = new CMINVOKE { cbSize = Marshal.SizeOf(typeof(CMINVOKE)), fMask = 0, hwnd = hwnd, lpVerb = new IntPtr(id - 1), lpDirectory = dir, nShow = 1 };
+        try { cur.InvokeCommand(ref ci); } finally { Marshal.FreeHGlobal(dir); }
+      } finally {
+        if (menu != IntPtr.Zero) DestroyMenu(menu); if (unk != IntPtr.Zero) Marshal.Release(unk);
+        cur3 = null; cur = null; foreach (IntPtr p in pidls) Marshal.FreeCoTaskMem(p);
+      }
+    }
+    static void Ensure() {
+      if (thread != null) return;
+      var ready = new System.Threading.ManualResetEvent(false);
+      thread = new System.Threading.Thread(delegate () {
+        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }
+        tid = GetCurrentThreadId();
+        var wc = new WNDCLASSEX { cbSize = Marshal.SizeOf(typeof(WNDCLASSEX)), lpfnWndProc = proc, hInstance = GetModuleHandle(null), lpszClassName = "SurfBarShellMenu" };
+        RegisterClassEx(ref wc);
+        hwnd = CreateWindowEx(0x80, "SurfBarShellMenu", "", unchecked((int)0x80000000), 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+        ready.Set(); MSG m; while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessage(ref m); }
+      });
+      thread.IsBackground = true; thread.SetApartmentState(System.Threading.ApartmentState.STA); thread.Start(); ready.WaitOne(5000);
+    }
+    // Returns the verb that was chosen ("" when the menu was closed). mode: "" shows it, "list" only reads it, "pick" runs `verb` without showing it.
+    public static string Show(string[] p, bool bg, int x, int y, bool ext, string mode, string verb) {
+      Ensure(); paths = p; background = bg; px = x; py = y; extended = ext; dry = mode == "list"; pick = mode == "pick" ? verb : null; result = ""; error = null;
+      done.Reset(); PostMessage(hwnd, 0x8001, IntPtr.Zero, IntPtr.Zero); done.WaitOne(); if (error != null) throw new Exception(error); return result;
+    }
+    // A window opened from the menu (Properties, a program's own dialog) belongs to this process: it can't be closed while one is open.
+    public static bool Busy() { bool v = false; if (thread != null) EnumThreadWindows(tid, delegate (IntPtr h, IntPtr l) { if (IsWindowVisible(h)) { v = true; return false; } return true; }, IntPtr.Zero); if (!v) foreach (ProcessThread t in Process.GetCurrentProcess().Threads) { EnumThreadWindows((uint)t.Id, delegate (IntPtr h, IntPtr l) { if (IsWindowVisible(h)) { v = true; return false; } return true; }, IntPtr.Zero); if (v) break; } return v; }
+  }
+
   public class WinRect { public long hwnd; public string title; public string path; public int x, y, w, h, wx, wy, ww, wh; public bool min, max, active, top; }
   public static class FileSpace {
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string path,uint access,uint share,IntPtr sa,uint disposition,uint flags,IntPtr template);
@@ -1760,12 +1889,15 @@ function Invoke-Cmd($cmd, $a) {
       if (!$a.name -or [Management.Automation.WildcardPattern]::ContainsWildcardCharacters($a.name)) { throw 'Nombre no válido' }
       $ps = @(Get-Process -Name $a.name -ErrorAction SilentlyContinue)
       foreach ($p in $ps) { if ($p.ProcessName -ne $a.name -or (Test-Protected $p)) { throw 'Proceso del sistema protegido' } }
-      $closed = 0
+      $asked = 0
       foreach ($p in $ps) {
-        if ($a.force) { try { $p.Kill(); $closed++ } catch {} }
-        elseif ($p.MainWindowHandle -ne 0) { if ($p.CloseMainWindow()) { $closed++ } }
+        if ($a.force) { try { $p.Kill(); $asked++ } catch {} }
+        elseif ($p.MainWindowHandle -ne 0) { if ($p.CloseMainWindow()) { $asked++ } }
       }
-      return $closed
+      # asking is not closing: an app with unsaved work stays open, so only what really ended counts
+      $clock = [Diagnostics.Stopwatch]::StartNew(); $left = $ps
+      while ($asked -and $left.Count -and $clock.ElapsedMilliseconds -lt 2000) { Start-Sleep -Milliseconds 100; $left = @($left | Where-Object { !$_.HasExited }) }
+      return $(if ($asked) { $ps.Count - $left.Count } else { 0 })
     }
     'brightness.get' {
       try { return [int](Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1).CurrentBrightness } catch { return $null }
@@ -1816,6 +1948,8 @@ function Invoke-Cmd($cmd, $a) {
       else { throw 'Acción no disponible' }
       [void][Diagnostics.Process]::Start($psi); return $true
     }
+    'shell.menu' { try { return [SurfNative.ShellMenu]::Show([string[]]@($a.paths), [bool]$a.background, [int]$a.x, [int]$a.y, [bool]$a.extended, [string]$a.mode, [string]$a.verb) } catch { throw $_.Exception.GetBaseException().Message } }
+    'shell.busy' { return [SurfNative.ShellMenu]::Busy() }
     'file.details' {
       $total = 0L; $ro = @(); $hid = @()
       foreach ($p in $a.paths) {

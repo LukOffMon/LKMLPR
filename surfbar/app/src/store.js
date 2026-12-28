@@ -46,6 +46,7 @@ const DEFAULTS = Object.freeze({
   breakEvery: 50,
   remindWater: false,
   remindBreaks: false,
+  downloadNotices: true,
   displayId: 0,
   autoHideDock: false,
   dockStyle: 'floating',
@@ -104,6 +105,7 @@ function sanitize(s) {
   o.glassShine = num(o.glassShine, 0, 100, DEFAULTS.glassShine);
   o.iconStyle = ['normal', 'glass', 'tint', 'dark'].includes(o.iconStyle) ? o.iconStyle : 'normal';
   o.windowPreviews = o.windowPreviews !== false;
+  o.downloadNotices = o.downloadNotices !== false;
   o.gadgetsShown = o.gadgetsShown !== false;
   o.gadgetSnap = o.gadgetSnap !== false;
   o.gadgetOpacity = num(o.gadgetOpacity, 40, 100, DEFAULTS.gadgetOpacity);

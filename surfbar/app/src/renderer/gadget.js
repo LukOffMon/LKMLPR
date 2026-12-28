@@ -62,7 +62,7 @@
     document.body.classList.toggle('theme-light', !dark);
     // colors from the wallpaper: the card takes the dark tint of its main hue
     const pal = dark && S.wallColors && S.wallPalette;
-    if (pal) st.setProperty('--surface', pal.surface.join(', ')); else st.removeProperty('--surface');
+    for (const k of ['surface', 'panel']) if (pal) st.setProperty('--' + k, pal[k].join(', ')); else st.removeProperty('--' + k);
     document.body.classList.toggle('contrast', !!S.highContrast);
     document.body.classList.toggle('reduce-motion', !!S.reduceMotion);
     document.body.classList.toggle('locked', !!S.gadgetLock);
@@ -120,13 +120,13 @@
     const load = async () => { try { WX = await api.net.weather(); err = ''; } catch (e) { err = 'Sin conexión'; } };
     return {
       every: 15 * 60000,
-      async mount(r) { r.innerHTML = `<div class="hd">${I('partly')}<span class="c"></span><span class="sp"></span><span class="hl tab"></span></div><div class="wx-now"><span class="wi"></span><div><div class="big tab tp">—</div><div class="muted lb"></div></div></div><div class="hours"></div><div class="days"></div>`; await load(); },
+      async mount(r) { r.innerHTML = `<div class="hd">${I('partly')}<span class="c"></span><span class="sp"></span><span class="hl tab"></span></div><div class="wx-now"><span class="wi"></span><div><div class="big tab tp">—</div><div class="muted lb" style="white-space:pre-line"></div></div></div><div class="hours"></div><div class="days"></div>`; await load(); },
       async update(fromTimer) {
         if (fromTimer) await load();
         if (!WX) { $('.c').textContent = S.city.name; $('.lb').textContent = err || 'Cargando…'; return; }
         const night = !WX.isDay && (WX.icon === 'sun' || WX.icon === 'partly');
         $('.c').textContent = WX.city; $('.hl').textContent = `${WX.hi}° / ${WX.lo}°`;
-        $('.wi').innerHTML = I(night ? 'moon' : WX.icon); $('.tp').textContent = `${WX.temp}°`; $('.lb').textContent = `${WX.label} · sensación ${WX.feels}°`;
+        $('.wi').innerHTML = I(night ? 'moon' : WX.icon); $('.tp').textContent = `${WX.temp}°`; $('.lb').textContent = `${WX.label}\nSe siente ${WX.feels}°`;
         $('.hours').innerHTML = (WX.hourly || []).slice(1, 7).map((h) => `<div><span class="muted">${new Date(h.t).getHours()}h</span>${I(h.icon)}<b class="tab">${h.temp}°</b></div>`).join('');
         $('.days').innerHTML = (WX.daily || []).slice(1, 6).map((d) => `<div title="${esc(d.label)}${d.pop ? ' · lluvia ' + d.pop + '%' : ''}"><span class="muted">${['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][new Date(d.t + 'T12:00').getDay()]}</span>${I(d.icon)}<span class="tab">${d.hi}°<span class="muted"> ${d.lo}°</span></span></div>`).join('');
       },
@@ -356,7 +356,7 @@
     },
     update() {
       const box = $('.list'); if (!box) return;
-      box.innerHTML = this.cities().map((c) => { const [tz, label] = C.CITIES[c]; const t = C.timeIn(tz, new Date(), !S.clock24); return `<div class="row"><div class="t"><div>${esc(label)}</div><div class="muted" style="font-size:.82em">${esc(t.day)} · ${esc(t.rel)}</div></div><b class="tab" style="font-size:1.35em">${esc(t.time)}</b></div>`; }).join('');
+      box.innerHTML = this.cities().map((c) => { const [tz, label] = C.CITIES[c]; const t = C.timeIn(tz, new Date(), !S.clock24); return `<div class="row"><div class="t"><div>${esc(label)}</div><div class="muted" title="${esc(t.day)} · ${esc(t.rel)}">${esc(t.rel.replace(/ respecto a.*/, ''))}</div></div><b class="tab" style="font-size:1.35em">${esc(t.time)}</b></div>`; }).join('');
     },
     menu: () => [{ id: 'edit', label: 'Cambiar ciudades' }],
     onMenu(id) { if (id === 'edit') this.draw(true); },
@@ -433,7 +433,7 @@
         $('.mn').innerHTML = `<circle cx="20" cy="20" r="17" fill="rgba(128,140,170,.25)"/><path fill="#f3efe0" d="M20 3 A17 17 0 0 ${right ? 1 : 0} 20 37 A${Math.abs(17 * k).toFixed(2)} 17 0 0 ${(right ? k > 0 : k < 0) ? 0 : 1} 20 3Z"/>`;
         $('.nm').textContent = name; $('.il').textContent = `${illum}% iluminada`;
         const t = (s) => (s ? new Date(s).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }) : '—');
-        $('.sr').textContent = `Amanece ${t(WX && WX.sunrise)}`; $('.ss').textContent = `Atardece ${t(WX && WX.sunset)}`;
+        $('.sr').textContent = t(WX && WX.sunrise); $('.ss').textContent = t(WX && WX.sunset);
       },
     };
   };

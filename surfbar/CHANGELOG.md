@@ -1,5 +1,33 @@
 # SurfBar — cambios
 
+## 3.5.0
+**SurfBar se ve como una sola app, tus archivos llegan al dock y los fondos animados pesan menos.**
+
+### Diseño
+- **Un solo estilo** en el dock, los paneles, la barra superior, el lanzador, los gadgets y Archivos. Tu color de acento tiñe toda la app.
+- **El tamaño del texto** ahora sí cambia todos los paneles. El alto contraste se ve completo.
+- **Animaciones** más cortas que puedes interrumpir: pestañas, carpetas, tema y arrastrar iconos. Con «Reducir movimiento» no se mueve nada.
+
+### Dock
+- **Suelta archivos sobre una app** y se abren con ella.
+- **Descargas y Escritorio** en un panel con lo más reciente. Abre o arrastra desde ahí.
+- **Repisa en el dock:** junta archivos de varias carpetas y llévalos juntos.
+- **Aviso al terminar una descarga,** con Abrir y Mostrar. Se apaga en Ajustes.
+- **Mayús+clic** abre otra ventana. **Ctrl+Mayús+clic** abre como administrador.
+
+### Archivos
+- **«Más opciones de Windows»:** el menú completo, con lo que agregan tus programas. También con Mayús+F10.
+- **Menú más corto,** con lo parecido agrupado.
+- **Tab al renombrar** pasa al archivo siguiente.
+- Arrastrar archivos sobre una pestaña ya la abre.
+
+### Optimizar
+- Al cerrar una app, solo dice «cerrado» si de verdad se cerró. Si te pregunta por guardar, te avisa.
+
+### Rendimiento
+- **Fondos animados** rehechos: se ven igual y casi todos usan menos procesador y tarjeta gráfica.
+- Agrandar los iconos y reordenarlos ya no vuelve a dibujar todo el dock.
+
 ## 3.4.0
 **Archivos ya hace lo que esperas de un explorador, el optimizador dice la verdad y SurfBar trabaja menos.**
 
