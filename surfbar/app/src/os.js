@@ -114,6 +114,15 @@ function createOs(d) {
     return wins.map((w) => { const t = by.get(w.hwnd); return { hwnd: w.hwnd, title: w.title, path: w.path, min: w.min, w: w.w, h: w.h, shot: t && !t.isEmpty() && !w.min ? 'data:image/jpeg;base64,' + t.toJPEG(80).toString('base64') : '' }; });
   }
 
+  // 3.3: small pictures of some windows, for the previews over the dock
+  let shotsAt = 0, shotsJob = null;
+  async function shots(hwnds) {
+    if (!shotsJob || Date.now() - shotsAt > 1500) { shotsAt = Date.now(); shotsJob = desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 400, height: 240 } }).catch(() => []); }
+    const want = new Set((Array.isArray(hwnds) ? hwnds : []).map(Number)), out = {};
+    for (const s of await shotsJob) { const id = Number(s.id.split(':')[1]); if (want.has(id) && !s.thumbnail.isEmpty()) out[id] = 'data:image/jpeg;base64,' + s.thumbnail.toJPEG(80).toString('base64'); }
+    return out;
+  }
+
   // ---------------------------------------------------------------- tiling
   const undoRects = [];
   const pinned = new Set();
@@ -222,6 +231,7 @@ function createOs(d) {
     files: (p) => { openFiles(typeof p === 'string' ? p : ''); return true; }, launcher: () => openStage('launcher'), overview: () => openStage('overview'), rest: () => openStage('rest'), boot: () => openStage('boot'),
     look: applyLook, lookUndo: undoLook, set: (p) => { d.updateSettings({ os: { ...OS(), ...p } }); return true; },
     tile, arrange, untile, only, pin, fade, monitor, sceneSave, sceneApply, sceneDelete: (n) => { store.data.scenes = scenes().filter((s) => s.name !== n); store.saveData(); return true; },
+    shots,
     state: () => ({ scenes: scenes().map((s) => ({ name: s.name, n: s.wins.length })), canUndoLook: !!store.data.lookBefore, displays: screen.getAllDisplays().length }),
     exTweaks: () => platform.explorerTweaks(), exTweak: (id, v) => platform.setExplorerTweak(id, v),
   };

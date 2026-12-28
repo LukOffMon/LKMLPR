@@ -112,6 +112,47 @@
         g.fillStyle = c(0.14 + a * 0.8, a * (1 - j / rows) * 90); g.fill();
       }
     },
+    // 3.3 · lines of a landscape, one behind the other; the nearest ones move most
+    contour(g, v, { x, y, w, h }, c, k, t) {
+      const rows = 14, n = 64, val = resample(v, n / 2);
+      g.lineWidth = Math.max(1, 1.2 * k); g.lineJoin = 'round';
+      for (let r = 0; r < rows; r++) {
+        const near = r / (rows - 1), base = y + h * (0.34 + 0.62 * near), amp = h * (0.1 + 0.22 * near);
+        g.beginPath();
+        for (let i = 0; i <= n; i++) {
+          const u = i / n, d = Math.abs(u - 0.5) * 2, hill = Math.pow(1 - d, 1.4), q = val[Math.min(n / 2 - 1, Math.floor(d * n / 2))];
+          const up = hill * (q + 0.1 + 0.07 * Math.sin(u * 19 + r * 0.7 + t * 0.8)) * amp;
+          if (i) g.lineTo(x + u * w, base - up); else g.moveTo(x, base - up);
+        }
+        g.strokeStyle = c(0.16 + near * 0.74, near * 70); g.stroke();
+      }
+    },
+    // a sun over a floor of lines that comes towards you
+    horizon(g, v, { x, y, w, h }, c, k, t) {
+      const bass = (v[0] + v[1] + v[2] + v[3]) / 4, hy = y + h * 0.58, cx = x + w / 2, R = Math.min(w * 0.2, h * 0.36) * (1 + bass * 0.22), val = resample(v, 24);
+      g.save(); g.beginPath(); g.rect(x, y, w, hy - y); g.clip();
+      g.beginPath(); g.arc(cx, hy, R, 0, Math.PI * 2); const s = g.createLinearGradient(0, hy - R, 0, hy); s.addColorStop(0, c(0.95, 80)); s.addColorStop(1, c(0.35)); g.fillStyle = s; g.fill();
+      g.restore();
+      const bw = w / 48;
+      for (let i = 0; i < 48; i++) { const d = i < 24 ? 23 - i : i - 24, bh = val[d] * h * 0.3; g.fillStyle = c(0.3 + val[d] * 0.4, 30); g.fillRect(x + i * bw + bw * 0.2, hy - bh, bw * 0.6, bh); }
+      g.save(); g.beginPath(); g.rect(x, hy, w, y + h - hy); g.clip(); g.lineWidth = Math.max(1, k);
+      g.strokeStyle = c(0.45 + bass * 0.4, 20);
+      for (let i = -12; i <= 12; i++) { g.beginPath(); g.moveTo(cx + i * w * 0.045, hy); g.lineTo(cx + i * w * 0.2, y + h); g.stroke(); }
+      for (let i = 0; i < 8; i++) { const p = ((i + t * 0.6) % 8) / 8, ly = hy + (y + h - hy) * p * p; g.beginPath(); g.moveTo(x, ly); g.lineTo(x + w, ly); g.stroke(); }
+      g.restore();
+    },
+    // two eyes made of lights: they blink, look around and open wide with the bass
+    eyes(g, v, { x, y, w, h }, c, k, t) {
+      const bass = (v[0] + v[1] + v[2] + v[3]) / 4, loud = v.reduce((a, b) => a + b, 0) / v.length;
+      const cols = 6, rows = 8, step = Math.min(w / (cols * 2 + 5), h / (rows + 2)), blink = t % 4.6 < 0.16 ? 0.12 : 1;
+      const open = blink * Math.min(1, 0.62 + bass * 0.6), look = Math.sin(t * 0.7) * step * 0.9, bob = -loud * step * 1.5;
+      for (const side of [-1, 1]) for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+        if ((i === 0 || i === cols - 1) && (j === 0 || j === rows - 1)) continue; // round corners
+        const cy = (j - (rows - 1) / 2) * step, lit = Math.abs(cy) <= (rows / 2) * step * open;
+        g.beginPath(); g.arc(x + w / 2 + look + side * step * (cols / 2 + 1.25) + (i - (cols - 1) / 2) * step, y + h / 2 + bob + cy, step * (lit ? 0.4 : 0.14), 0, Math.PI * 2);
+        g.fillStyle = c(lit ? 0.95 : 0.18, lit ? 90 : 0); g.fill();
+      }
+    },
     // rays around a core that swells with the bass
     ring(g, v, { x, y, w, h }, c, k, t) {
       const R = Math.min(w, h) / 2, n = 72, val = resample(v, n / 2), bass = (v[0] + v[1] + v[2] + v[3]) / 4, cx = x + w / 2, cy = y + h / 2, r0 = R * (0.4 + bass * 0.12);
@@ -157,5 +198,5 @@
     });
   }
 
-  window.SurfViz = { subscribe, draw, get status() { return status; }, get bands() { return bands; }, N, STYLES: [['bars', 'Barras'], ['mirror', 'Espejo'], ['wave', 'Onda'], ['tide', 'Marea'], ['dots', 'Luces'], ['ring', 'Anillo']] };
+  window.SurfViz = { subscribe, draw, get status() { return status; }, get bands() { return bands; }, N, STYLES: [['bars', 'Barras'], ['mirror', 'Espejo'], ['wave', 'Onda'], ['tide', 'Marea'], ['dots', 'Luces'], ['ring', 'Anillo'], ['contour', 'Relieve'], ['horizon', 'Horizonte'], ['eyes', 'Ojos']] };
 })();

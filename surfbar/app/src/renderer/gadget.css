@@ -169,3 +169,21 @@ body.playing .media .art { transform: scale(1.04); }
 .g-buddy canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .g-visualizer .viz-hint { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(12px * var(--k)); opacity: 0; transition: opacity .6s; pointer-events: none; }
 .g-visualizer.quiet .viz-hint { opacity: .8; }
+
+/* 3.3: casetera */
+.g-cassette .media { flex-direction: column; align-items: stretch; gap: calc(8px * var(--k)); min-height: 0; }
+.g-cassette .art { display: none; }
+.tapebox { flex: 1; min-height: 0; width: 100%; }
+.tapebox .shell { fill: var(--faint); stroke: var(--line); }
+.tapebox .label { fill: rgba(var(--accent-rgb), .22); }
+.tapebox .window { fill: rgba(0, 0, 0, .42); }
+.tapebox .foot { fill: var(--faint); stroke: var(--line); }
+.tapebox .tape { fill: #17120f; stroke: rgba(255, 255, 255, .14); }
+.tapebox .hub { fill: #e9edf4; } .tapebox .tooth { fill: #59616f; } .tapebox .hole { fill: #17120f; }
+.tapebox .reel { animation: reel 3.4s linear infinite paused; }
+body.playing .tapebox .reel { animation-play-state: running; }
+@keyframes reel { to { transform: rotate(360deg); } }
+.g-cassette .meta { flex: none; display: grid; grid-template-columns: 1fr auto; column-gap: 8px; }
+.g-cassette .src { display: none; } .g-cassette .ti, .g-cassette .ar { grid-column: 1; margin: 0; }
+.g-cassette .ctl { grid-column: 2; grid-row: 1 / 3; margin: 0; align-items: center; } .g-cassette .bar { grid-column: 1 / 3; }
+@media (prefers-reduced-motion: reduce) { .tapebox .reel { animation: none; } }

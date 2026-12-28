@@ -506,6 +506,7 @@
     progress: { label: 'Progreso', desc: 'Cuánto va del día, semana, mes y año', w: 320, h: 150, words: ['progreso', 'progress', 'progreso del ano', 'progreso del dia'] },
     moon: { label: 'Luna y sol', desc: 'Fase lunar, amanecer y atardecer', w: 250, h: 170, words: ['luna', 'moon', 'sol', 'amanecer', 'atardecer'] },
     media: { label: 'Reproductor', desc: 'Liquid, o la música que suene en Windows', w: 310, h: 150, words: ['reproductor', 'musica', 'media', 'player', 'spotify', 'liquid'] },
+    cassette: { label: 'Casetera', desc: 'Tu música en un casete con carretes que giran', w: 330, h: 216, words: ['casetera', 'casete', 'cassette', 'cinta'] },
     calc: { label: 'Calculadora', desc: 'Cuentas rápidas con historial', w: 240, h: 300, words: ['calculadora', 'calculator', 'calc', 'cuentas'] },
     habits: { label: 'Hábitos', desc: 'Marca tus hábitos de cada día', w: 310, h: 240, words: ['habitos', 'habits', 'rutina', 'racha'] },
     stopwatch: { label: 'Cronómetro', desc: 'Mide tiempo y marca vueltas', w: 230, h: 210, words: ['cronometro', 'stopwatch', 'vueltas'] },
@@ -770,7 +771,7 @@
   // ctx: { settings, toggles: {id: bool}, volume }
   // Profiles: a named snapshot of how SurfBar looks (colors, bar, widgets, animated background), to switch
   // between "trabajo", "noche" or "juego" in one step. Only these keys are saved and restored.
-  const PROFILE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockStyle', 'autoHideDock', 'glass', 'wallColors', 'accentFromWindows', 'wallpaper', 'widgets', 'compact', 'textScale', 'gadgetsShown'];
+  const PROFILE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockStyle', 'autoHideDock', 'glass', 'glassBlur', 'glassShine', 'iconStyle', 'wallColors', 'accentFromWindows', 'wallpaper', 'widgets', 'compact', 'textScale', 'gadgetsShown'];
   const PROFILE_MAX = 8;
   const profileName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 24);
   function profileSnapshot(settings) {
@@ -1228,6 +1229,12 @@
     if ((m = q.match(/^(?:modo |plan )?(alto rendimiento|rendimiento maximo|equilibrado|ahorro de energia|economizador)$/))) { const key = /alto|maximo/.test(m[1]) ? 'high' : /equilibrado/.test(m[1]) ? 'balanced' : 'saver'; push({ key: 'plan:' + key, type: 'powerplan', plan: key, icon: 'bolt', title: `Plan de energía: ${m[1]}`, sub: 'Windows · se puede cambiar cuando quieras', primary: 'Aplicar', done: `Plan: ${m[1]}` }); }
     // 1.6: what the Windows taskbar gave and SurfBar didn't
     const panel = (key, panelName, opts, icon, title, sub) => push({ key, type: 'panel', panel: panelName, opts, icon, title, sub, primary: 'Abrir', direct: true });
+    // 3.3
+    if (/^(centro de control|control center|controles|panel de control rapido)$/.test(q)) panel('panel:control', 'toggles', {}, 'toggle', 'Centro de control', 'Música, volumen, brillo, temporizador e interruptores');
+    if (/^(calculadora|calculator|calc)$/.test(q)) panel('panel:calc', 'calc', {}, 'calc', 'Abrir la calculadora', 'En el dock, con teclado');
+    if (/^(ecualizador|equalizer|eq|graves|agudos)$/.test(q)) panel('panel:eq', 'media', { tab: 'eq' }, 'wave', 'Ecualizador de Liquid', '10 bandas y 8 estilos');
+    const ICONS = [['glass', 'de vidrio', /^(iconos de (vidrio|cristal)|iconos transparentes|glass icons)$/], ['tint', 'teñidos', /^(iconos (tenidos|de color|del color de acento)|tinted icons)$/], ['dark', 'oscuros', /^(iconos oscuros|dark icons)$/], ['normal', 'normales', /^(iconos (normales|originales)|normal icons)$/]];
+    for (const [v, l, re] of ICONS) if (re.test(q)) push({ key: 'icons:' + v, type: 'setting', setting: 'iconStyle', value: v, icon: 'icons', title: `Iconos ${l} en el dock`, sub: 'Acción · apariencia', done: `Iconos ${l}`, primary: 'Aplicar', direct: true });
     if (/^(dispositivos|devices|mis dispositivos|hardware|ver dispositivos|equipo conectado|que tengo conectado)$/.test(q)) panel('panel:devices', 'devices', null, 'chip', 'Dispositivos de esta PC', 'Bluetooth, sonido, gráficos, impresoras, USB y problemas');
     if (/^(administrador de dispositivos|device manager|devmgmt|drivers|controladores|ver drivers|ver controladores)$/.test(q)) { panel('panel:devices:all', 'devices', { tab: 'all' }, 'chip', 'Todos los dispositivos y sus controladores', 'Como el Administrador de dispositivos, con detalles'); push({ key: 'sys:devmgmt', type: 'system', cmd: 'devmgmt', icon: 'gear', title: 'Abrir el Administrador de dispositivos', sub: 'Windows', primary: 'Abrir', done: 'Administrador de dispositivos' }); }
     if (/^(dispositivos con problemas|problemas de hardware|drivers con error|controladores con error|algo no funciona|dispositivo no funciona)$/.test(q)) panel('panel:devices:problems', 'devices', { tab: 'all', problems: true }, 'chip', 'Dispositivos con problemas', 'Los que Windows marca con error y por qué');
