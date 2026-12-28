@@ -86,7 +86,7 @@ class WinHelper {
 // icon requests at start-up get their own helper process, so a click on the dock never waits behind them.
 // Only stateless commands go to the side lanes; hooks, tray, taskbar and audio stay on the main helper.
 const LANES = {
-  slow: new Set(['apps', 'taskbar.pins', 'recycle.size', 'startup.list', 'procs.top', 'usb.list', 'usb.eject', 'devices.list', 'device.props', 'bt.list', 'gpu.list', 'printers.list', 'printer.default', 'wifi.list', 'dns.flush', 'drives', 'db.read']),
+  slow: new Set(['apps', 'taskbar.pins', 'recycle.size', 'file.details', 'file.verb', 'startup.list', 'procs.top', 'procs.names', 'usb.list', 'usb.eject', 'devices.list', 'device.props', 'bt.list', 'gpu.list', 'printers.list', 'printer.default', 'wifi.list', 'dns.flush', 'drives', 'db.read']),
   icon: new Set(['icon']),
 };
 function laneOf(cmd) { for (const [k, set] of Object.entries(LANES)) if (set.has(cmd)) return k; return 'main'; }
@@ -196,6 +196,7 @@ function createPlatform() {
     async recycleSize() { return helper ? call('recycle.size', {}, 30000) : null; },
     async startupList() { return helper ? arr(await call('startup.list', {}, 15000)) : []; },
     async startupSet(source, name, enabled) { if (!helper) throw new Error('Solo en Windows'); return call('startup.set', { source, name, enabled }); },
+    async processNames() { return helper ? arr(await call('procs.names', {}, 10000)) : null; },
     async procsTop() { return helper ? arr(await call('procs.top', {}, 15000)) : []; },
     async procsClose(name, force) { if (!helper) throw new Error('Solo en Windows'); return call('procs.close', { name, force: !!force }); },
     async usbList() { return helper ? arr(await call('usb.list', {}, 20000)) : []; },
@@ -242,6 +243,9 @@ function createPlatform() {
     async sqlite(file, sql) { return helper ? String((await call('db.read', { path: file, sql }, 30000)) || '').split('\x1e').slice(0, -1).map((r) => r.split('\x1f').slice(0, -1)) : []; },
     async clipFiles() { const r = helper ? (await call('clip.files', {})) || {} : {}; return { files: arr(r.files).map(String), cut: !!r.cut }; },
     async setClipFiles(files, cut) { return helper ? call('clip.setfiles', { files, cut: !!cut }) : false; },
+    async fileVerb(path, verb) { return helper ? call('file.verb', { path, verb }, 60000) : false; },
+    async fileDetails(paths) { return helper ? call('file.details', { paths }, 60000) : {}; },
+    async fileVolume(path, label) { return helper ? call('file.volume', { path, label }) : false; },
     async fileProps(p) { return helper ? call('file.props', { path: p }) : false; },
     async taskbarGet() { return helper ? call('taskbar.get') : null; },
     async taskbarHide(work, saved) { return helper ? call('taskbar.hide', { work, saved: saved || null }) : false; },

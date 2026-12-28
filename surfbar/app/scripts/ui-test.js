@@ -114,8 +114,9 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
   // v1.4
   await p.evaluate(() => SurfUI.setSettings({ autoHideDock: false, theme: 'dark', glass: true })); await p.waitForTimeout(800);
   await shot('38-glass');
-  for (const [name, file, opts] of [['desktop', '39-desktop', {}], ['optimize', '40-opt-clean', { tab: 'clean' }], ['optimize', '41-opt-startup', { tab: 'startup' }], ['optimize', '42-opt-procs', { tab: 'procs' }], ['optimize', '43-opt-power', { tab: 'power' }], ['usb', '44-usb', {}]]) {
+  for (const [name, file, opts] of [['desktop', '39-desktop', {}], ['optimize', '40-opt-clean', { tab: 'clean' }], ['optimize', '40b-opt-resumen', { tab: 'summary' }], ['optimize', '40c-opt-surfbar', { tab: 'surf' }], ['optimize', '40d-opt-discos', { tab: 'disks' }], ['optimize', '41-opt-startup', { tab: 'startup' }], ['optimize', '42-opt-procs', { tab: 'procs' }], ['optimize', '43-opt-power', { tab: 'power' }], ['usb', '44-usb', {}]]) {
     await p.evaluate(([n, o]) => SurfUI.openPanel(n, null, { force: true, ...o }), [name, opts]); await p.waitForTimeout(1100);
+    if (opts.tab === 'summary') { await p.click('.optp .an'); await p.waitForSelector('.optp .ap'); }
     await shot(file);
     await p.evaluate(() => SurfUI.closePanel()); await p.waitForTimeout(250);
   }

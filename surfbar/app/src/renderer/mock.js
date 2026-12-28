@@ -2,6 +2,7 @@
    Inside the real app, preload.js provides window.surf and this file does nothing. */
 (function () {
   if (window.surf) return;
+  let TB = false;
   const TW = { transparency: true, animations: true, gameMode: true }; // demo of the quick tweaks
   const listeners = {};
   const on = (ch) => (cb) => { (listeners[ch] = listeners[ch] || []).push(cb); return () => {}; };
@@ -23,7 +24,7 @@
     dockToggles: ['wifi', 'bluetooth', 'mute', 'awake'], pinned: APPS.slice(0, 7).map(({ icon, ...a }) => a), pinnedSeeded: true,
     city: { name: 'Ciudad de México', lat: 19.43, lon: -99.13 }, units: 'c', worldCity: 'tokio', hotkey: 'Alt+Space', hideTaskbar: false, launchAtLogin: true,
     autoHideFullscreen: true, showRunning: true, searchEngine: 'google', recent: ['radio de esquinas 100', 'ponlo rosa'], firstRun: false,
-    os: window.SurfOS.sanitizeOs({}), browser: 'firefox', webBookmarks: true, webHistory: false, liquid: true, winKey: true, taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, glassBlur: 50, glassShine: 30, iconStyle: 'normal', windowPreviews: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, desktopCanvas: true, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
+    os: window.SurfOS.sanitizeOs({}), browser: 'firefox', webBookmarks: true, webHistory: false, liquid: true, winKey: true, perfMode: 'auto', autoClean: 'off', taskbarAsked: true, pinsImported: true, clipboardHistory: true, glass: true, glassBlur: 50, glassShine: 30, iconStyle: 'normal', windowPreviews: true, gadgetsShown: true, gadgetLock: false, gadgetSnap: true, gadgetOpacity: 94, textScale: 100, highContrast: false, wallpaper: { enabled: false, style: 'waves', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' }, wallColors: false, wallPalette: null, desktopCanvas: true, countdown: { title: 'Año nuevo', date: '' }, fxPair: 'USD-MXN', waterGoal: 8, waterEvery: 60, breakEvery: 50, remindWater: false, remindBreaks: false,
   };
   try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
   if (params.has('reset')) store.settings = { ...defaults };
@@ -160,11 +161,14 @@
     async importCalendar() { return []; },
     care: {
       tweaks: async () => ({ ...TW }), setTweak: async (k, v) => { TW[k] = !!v; return true; }, flushDns: async () => true, restartExplorer: async () => true,
-      async scan() { return { items: [{ id: 'temp', label: 'Archivos temporales', desc: 'Lo que dejan instaladores y apps en tu carpeta Temp', bytes: 1.84e9, files: 3412 }, { id: 'crash', label: 'Volcados de errores', desc: 'Copias de memoria de apps que se cerraron solas', bytes: 3.1e8, files: 6 }, { id: 'wer', label: 'Informes de errores de Windows', desc: 'Reportes ya enviados o en cola', bytes: 4.2e7, files: 58 }], recycle: { bytes: 6.4e8, items: 37 } }; },
-      async clean() { return { freed: 2.19e9, removed: 3476, skipped: 12 }; },
+      async scan() { const I = (id, label, desc, bytes, files, after, o) => ({ id, label, desc, bytes, files, after, ...o }); return { items: [I('temp', 'Archivos temporales', 'Restos de apps e instaladores', 1.84e9, 3412, 'Revisa que ya no necesites estos archivos.'), I('chrome', 'Chrome', 'Caché de Chrome', 0, 0, '', { note: 'Cierra la app y vuelve a analizar.' }), I('discord', 'Discord', 'Caché de Discord', 4.6e8, 1290, 'La primera carga puede tardar más.'), I('crash', 'Volcados de errores', 'Memoria de apps que fallaron', 3.1e8, 6, 'Pierdes estos datos de diagnóstico.'), I('thumbs', 'Miniaturas', 'Vistas previas de Windows', 4.2e7, 12, 'Se vuelven a generar.', { safe: true }), I('npm', 'npm', 'Paquetes en caché', 9.2e8, 8120, 'Puede ser necesario descargarlos otra vez.', { dev: true }), I('installers', 'Instaladores en Descargas', '', 1.2e8, 1, '', { review: [{ id: 'r1', name: 'Setup-editor.exe', bytes: 1.2e8 }] })], recycle: { bytes: 6.4e8, items: 37 } }; },
+      async clean() { return { freed: 2.19e9, removed: 3476, recycled: 0, skipped: 12, before: 171e9, after: 173.19e9 }; }, progress() {}, async cancel() {},
+      async large() { return { items: [{ name: 'Vacaciones 4K.mp4', path: 'C:\\Users\\tú\\Videos\\Vacaciones 4K.mp4', bytes: 8.4e9 }, { name: 'Respaldo.zip', path: 'D:\\Respaldo.zip', bytes: 3.1e9 }] }; }, async show() {},
+      async state() { return { turbo: TB, history: [{ id: 'h1', time: Date.now() - 864e5, label: 'Limpieza', freed: 1.2e9, before: 170e9, after: 171.2e9 }] }; }, async turbo(on) { TB = !!on; return true; }, async change() { return true; }, async undo() { return true; },
+      async metrics() { return [{ name: 'Principal', cpu: .4, bytes: 9e7 }, { name: 'GPU', cpu: .6, bytes: 1.6e8 }, { name: 'Dock', cpu: .3, bytes: 8.4e7 }]; },
       async startup() { return [{ name: 'Discord', command: 'C:\\Users\\tú\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe', source: 'user', editable: true, enabled: true }, { name: 'Spotify', command: 'C:\\Users\\tú\\AppData\\Roaming\\Spotify\\Spotify.exe /minimized', source: 'user', editable: true, enabled: false }, { name: 'SecurityHealth', command: '%windir%\\system32\\SecurityHealthSystray.exe', source: 'machine', editable: false, enabled: true }]; },
       async setStartup() { return true; },
-      async procs() { return [{ name: 'chrome', count: 23, memMB: 2140, title: 'Google Chrome', protected: false }, { name: 'Code', count: 9, memMB: 980, title: 'Visual Studio Code', protected: false }, { name: 'Discord', count: 5, memMB: 610, title: 'Discord', protected: false }, { name: 'explorer', count: 1, memMB: 180, title: '', protected: true }]; },
+      async procs() { return [{ name: 'chrome', count: 23, memMB: 2140, cpu: 12.4, title: 'Google Chrome', protected: false }, { name: 'Code', count: 9, memMB: 980, cpu: 3.1, title: 'Visual Studio Code', protected: false }, { name: 'Discord', count: 5, memMB: 610, cpu: 0.8, title: 'Discord', protected: false }, { name: 'explorer', count: 1, memMB: 180, cpu: 0.1, title: '', protected: true }]; },
       async closeProc() { return 1; },
       async plans() { return { active: '381b4222-f694-41f0-9685-ff5bb260df2e', plans: [{ guid: '381b4222-f694-41f0-9685-ff5bb260df2e', name: 'Equilibrado', active: true }, { guid: '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', name: 'Alto rendimiento' }] }; },
       async setPlan() { return true; },

@@ -5,17 +5,19 @@
   const C = window.SurfCore;
   const N = 64;
   const inApp = /Electron/i.test(navigator.userAgent) && !!(window.surf || window.wall);
-  let stream = null, ctx = null, an = null, bytes = null, raf = 0, last = 0;
-  let bands = new Array(N).fill(0);
+  let stream = null, ctx = null, an = null, bytes = null, timer = 0, state, generation = 0;
+  const bands = new Array(N).fill(0), next = bands.slice();
   let status = 'idle'; // idle | starting | live | demo | error
   const subs = new Set();
 
-  async function open() {
+  async function open(id) {
     // Electron gives the whole desktop's sound when both tracks ask for the desktop (Windows loopback)
-    stream = await navigator.mediaDevices.getUserMedia({
+    const input = await navigator.mediaDevices.getUserMedia({
       audio: { mandatory: { chromeMediaSource: 'desktop' } },
       video: { mandatory: { chromeMediaSource: 'desktop', maxWidth: 16, maxHeight: 16, maxFrameRate: 1 } },
     });
+    if (id !== generation) { input.getTracks().forEach(t => t.stop()); return; }
+    stream = input;
     if (!stream.getAudioTracks().length) throw new Error('sin audio del sistema');
     // the picture is not used: keep the track (stopping it can end the sound on some PCs) but switch it off
     stream.getVideoTracks().forEach((t) => { t.enabled = false; });
@@ -28,11 +30,11 @@
     stream.getAudioTracks()[0].addEventListener('ended', () => { if (subs.size) restart(); });
   }
   function close() {
-    cancelAnimationFrame(raf); raf = 0;
+    generation++; clearTimeout(timer); state = null;
     try { stream && stream.getTracks().forEach((t) => t.stop()); } catch { /* gone */ }
     try { ctx && ctx.close(); } catch { /* gone */ }
     stream = null; ctx = null; an = null; bytes = null;
-    bands = new Array(N).fill(0);
+    bands.fill(0);
     status = 'idle';
   }
   let retry = 0;
@@ -41,64 +43,79 @@
     if (status === 'live' || status === 'starting' || status === 'demo') return;
     if (!inApp) { status = 'demo'; loop(); return; }
     status = 'starting';
-    try { await open(); status = 'live'; retry = 0; loop(); }
+    const id = generation;
+    try { await open(id); if (id !== generation) return; status = 'live'; retry = 0; loop(); }
     catch (e) {
-      close(); status = 'error';
+      if (id !== generation) return;
+      close(); status = 'error'; notify(true);
       if (window.surf && window.surf.reportError && retry === 0) window.surf.reportError('visualizer: ' + (e && e.message));
       // try again later (audio device changed, PC just woke up…)
-      if (subs.size && retry < 5) { retry++; setTimeout(() => { if (subs.size && status === 'error') { status = 'idle'; start(); } }, 4000 * retry); }
-      else loop(); // keep painting flat bars
+      if (subs.size && retry < 5) { retry++; timer = setTimeout(() => { if (subs.size && status === 'error') { status = 'idle'; start(); } }, 4000 * retry); }
     }
   }
   function demoBands(t) {
     const beat = Math.pow(Math.max(0, Math.sin(t * Math.PI * 2 * 1.9)), 8);
-    return Array.from({ length: N }, (_, i) => {
+    for (let i = 0; i < N; i++) {
       const x = i / N;
       const v = 0.55 * Math.exp(-x * 2.4) * (0.6 + 0.4 * beat) + 0.22 * Math.abs(Math.sin(t * 1.3 + i * 0.45)) * (1 - x * 0.6) + 0.08 * Math.abs(Math.sin(t * 3.1 + i * 1.7));
-      return Math.min(1, v);
-    });
+      next[i] = Math.min(1, v);
+    }
   }
-  function loop(now = performance.now()) {
-    raf = requestAnimationFrame(loop);
-    if (now - last < 1000 / 40) return; // 40 fps is smooth and cheap
-    last = now;
-    let next;
-    if (status === 'live' && an) { an.getByteFrequencyData(bytes); next = C.vizBands(bytes, ctx.sampleRate, an.fftSize, N); }
-    else if (status === 'demo') next = demoBands(now / 1000);
-    else next = new Array(N).fill(0);
-    bands = C.vizSmooth(bands, next);
-    for (const cb of subs) { try { cb(bands); } catch { /* a painter error stays local */ } }
+  function notify(clear) {
+    for (const cb of subs) { try { cb(bands, clear); } catch { /* isolate painters */ } }
   }
+  function loop() {
+    if (!subs.size) return;
+    const now = performance.now();
+    if (status === 'live' && an) {
+      try { an.getByteFrequencyData(bytes); } catch { restart(); return; }
+      state = C.vizState(state, bytes.some(audible), now);
+      if (state.asleep) {
+        if (state.clear) { bands.fill(0); notify(true); }
+        timer = setTimeout(loop, state.delay); return;
+      }
+      C.vizBands(bytes, ctx.sampleRate, an.fftSize, N, 50, 12000, next);
+    } else if (status === 'demo') demoBands(now / 1000);
+    else return;
+    C.vizSmooth(bands, next, 0.6, 0.12, bands);
+    notify(false);
+    timer = setTimeout(loop, Math.max(1, Math.ceil(34 - (performance.now() - now))));
+  }
+  const audible = v => v > 2;
   function subscribe(cb) {
     subs.add(cb);
-    if (subs.size === 1) start(); else if (!raf) loop();
+    if (subs.size === 1) start(); else if (state?.asleep || status === 'error') cb(bands, true);
     return () => { subs.delete(cb); if (!subs.size) close(); };
   }
 
   // ---------- painter ----------
-  const hexRgb = (h) => { const n = parseInt(String(h || '#3d8bff').slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const valTide = new Float32Array(60), low = new Float32Array(60), radii = [0, 0, 0, 0];
+  let buffer = new Float32Array(256);
   // Resample N bands to `count` bars (linear), so any width looks right.
   function resample(src, count) {
     if (count === src.length) return src;
-    return Array.from({ length: count }, (_, i) => {
+    if (count > buffer.length) buffer = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
       const f = (i / Math.max(1, count - 1)) * (src.length - 1), a = Math.floor(f), b = Math.min(src.length - 1, a + 1);
-      return src[a] + (src[b] - src[a]) * (f - a);
-    });
+      buffer[i] = src[a] + (src[b] - src[a]) * (f - a);
+    }
+    return buffer;
   }
   // 2.0 · scenes that fill the whole box
   const SCENES = {
     // three ribbons of water, thicker where the sound is
     tide(g, v, { x, y, w, h }, c, k, t) {
-      const n = 60, raw = resample(v, n), val = raw.map((_, i) => { let s = 0, m = 0; for (let j = -4; j <= 4; j++) { const q = raw[i + j]; if (q != null) { const e = 5 - Math.abs(j); s += q * e; m += e; } } return s / m; });
+      const n = 60, raw = resample(v, n), val = valTide; for (let i = 0; i < n; i++) { let s = 0, m = 0; for (let j = -4; j <= 4; j++) { const q = raw[i + j]; if (i + j >= 0 && i + j < n) { const e = 5 - Math.abs(j); s += q * e; m += e; } } val[i] = s / m; }
       for (let r = 0; r < 3; r++) {
-        const top = [], low = [];
+        g.beginPath();
         for (let i = 0; i < n; i++) {
           const u = i / (n - 1), px = x + u * w, edge = Math.sin(u * Math.PI);
           const mid = y + h / 2 + Math.sin(u * (5 + r * 2) + t * (0.9 + r * 0.35) + r * 2) * h * 0.13 * edge;
           const th = k + val[Math.round(Math.abs(u - 0.5) * 2 * (n - 1) * (1 - r * 0.25))] * h * (0.34 - r * 0.07) * edge;
-          top.push([px, mid - th]); low.unshift([px, mid + th]);
+          if (i) g.lineTo(px, mid - th); else g.moveTo(px, mid - th); low[i] = mid + th;
         }
-        g.beginPath(); [...top, ...low].forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath();
+        for (let i = n - 1; i >= 0; i--) g.lineTo(x + i / (n - 1) * w, low[i]);
+        g.closePath();
         g.fillStyle = c(0.32 + r * 0.16, r * 45); g.fill();
       }
     },
@@ -146,7 +163,7 @@
       const bass = (v[0] + v[1] + v[2] + v[3]) / 4, loud = v.reduce((a, b) => a + b, 0) / v.length;
       const cols = 6, rows = 8, step = Math.min(w / (cols * 2 + 5), h / (rows + 2)), blink = t % 4.6 < 0.16 ? 0.12 : 1;
       const open = blink * Math.min(1, 0.62 + bass * 0.6), look = Math.sin(t * 0.7) * step * 0.9, bob = -loud * step * 1.5;
-      for (const side of [-1, 1]) for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+      for (let side = -1; side <= 1; side += 2) for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
         if ((i === 0 || i === cols - 1) && (j === 0 || j === rows - 1)) continue; // round corners
         const cy = (j - (rows - 1) / 2) * step, lit = Math.abs(cy) <= (rows / 2) * step * open;
         g.beginPath(); g.arc(x + w / 2 + look + side * step * (cols / 2 + 1.25) + (i - (cols - 1) / 2) * step, y + h / 2 + bob + cy, step * (lit ? 0.4 : 0.14), 0, Math.PI * 2);
@@ -168,9 +185,10 @@
   function draw(g, data, box, opts = {}) {
     const { x, y, w, h } = box;
     const style = opts.style || 'bars', k = opts.scale || 1;
-    const [r, gg, b] = hexRgb(opts.color);
+    const rgb = parseInt((opts.color || '#3d8bff').slice(1), 16), r = rgb >> 16 & 255, gg = rgb >> 8 & 255, b = rgb & 255;
+    const liftBy = (q, v) => Math.round(Math.min(255, q + (v || 0)));
     const alpha = opts.alpha == null ? 0.9 : opts.alpha;
-    if (SCENES[style]) { SCENES[style](g, data, box, (a, lift) => `rgba(${[r, gg, b].map((q) => Math.round(Math.min(255, q + (lift || 0)))).join(',')},${a * alpha})`, k, opts.time == null ? performance.now() / 1000 : opts.time); return; }
+    if (SCENES[style]) { SCENES[style](g, data, box, (a, lift) => `rgba(${liftBy(r, lift)},${liftBy(gg, lift)},${liftBy(b, lift)},${a * alpha})`, k, opts.time == null ? performance.now() / 1000 : opts.time); return; }
     const barW = Math.max(2 * k, (opts.barWidth || 7) * k), gap = Math.max(1 * k, (opts.gap || 3) * k);
     const count = Math.max(4, Math.floor((w + gap) / (barW + gap)));
     const vals = resample(data, count);
@@ -182,20 +200,20 @@
     if (style === 'wave') {
       g.beginPath();
       g.moveTo(x, y + h);
-      vals.forEach((v, i) => { const px = x + (i / (count - 1)) * w, py = y + h - Math.max(1.5 * k, v * h); if (i === 0) g.lineTo(px, py); else { const pv = vals[i - 1], ppx = x + ((i - 1) / (count - 1)) * w, ppy = y + h - Math.max(1.5 * k, pv * h); g.quadraticCurveTo(ppx, ppy, (px + ppx) / 2, (py + ppy) / 2); } });
+      for (let i = 0; i < count; i++) { const v = vals[i]; const px = x + (i / (count - 1)) * w, py = y + h - Math.max(1.5 * k, v * h); if (i === 0) g.lineTo(px, py); else { const pv = vals[i - 1], ppx = x + ((i - 1) / (count - 1)) * w, ppy = y + h - Math.max(1.5 * k, pv * h); g.quadraticCurveTo(ppx, ppy, (px + ppx) / 2, (py + ppy) / 2); } }
       g.lineTo(x + w, y + h); g.closePath(); g.fill();
       return;
     }
     const rad = Math.min(barW / 2, 4 * k);
-    vals.forEach((v, i) => {
+    for (let i = 0; i < count; i++) { const v = vals[i];
       const bh = Math.max(2 * k, v * (style === 'mirror' ? h / 2 : h));
       const bx = x0 + i * (barW + gap);
       const by = style === 'mirror' ? y + h / 2 - bh : y + h - bh;
       const hh = style === 'mirror' ? bh * 2 : bh;
       g.beginPath();
-      if (g.roundRect) g.roundRect(bx, by, barW, hh, style === 'mirror' ? rad : [rad, rad, 0, 0]); else g.rect(bx, by, barW, hh);
+      radii[0] = radii[1] = rad; if (g.roundRect) g.roundRect(bx, by, barW, hh, style === 'mirror' ? rad : radii); else g.rect(bx, by, barW, hh);
       g.fill();
-    });
+    }
   }
 
   window.SurfViz = { subscribe, draw, get status() { return status; }, get bands() { return bands; }, N, STYLES: [['bars', 'Barras'], ['mirror', 'Espejo'], ['wave', 'Onda'], ['tide', 'Marea'], ['dots', 'Luces'], ['ring', 'Anillo'], ['contour', 'Relieve'], ['horizon', 'Horizonte'], ['eyes', 'Ojos']] };

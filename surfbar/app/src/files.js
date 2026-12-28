@@ -20,39 +20,44 @@ const KINDS = [
 ];
 const kindOf = (name, dir) => (dir ? 'Carpeta' : (KINDS.find(([re]) => re.test(name)) || [null, 'Archivo'])[1]);
 
-function roots() {
+async function roots() {
   const h = os.homedir();
   const names = ['Desktop', 'Escritorio', 'Documents', 'Documentos', 'Downloads', 'Descargas', 'Pictures', 'Imágenes', 'Videos', 'Vídeos', 'Music', 'Música', 'OneDrive'];
   const set = new Set();
   for (const n of names) {
     const p = path.join(h, n);
-    try { if (fs.statSync(p).isDirectory()) set.add(fs.realpathSync(p)); } catch { /* missing */ }
+    try { if ((await fs.promises.stat(p)).isDirectory()) set.add(await fs.promises.realpath(p)); } catch { /* missing */ }
   }
   return [...set];
 }
 
 class FileIndex {
   constructor() { this.items = []; this.building = false; this.builtAt = 0; }
+  pause(value) { this.paused = value; if (!value && this.resume) { this.resume(); this.resume = null; } }
+  refresh() { if (!this.paused && Date.now() - this.builtAt > 20 * 60000) this.build().catch(() => {}); }
 
   async build(max = 80000) {
     if (this.building) return;
     this.building = true;
     const out = [];
-    const stack = roots().map((r) => [r, 0]);
+    const stack = (await roots()).map((r) => [r, 0]);
     const seen = new Set();
     let n = 0;
     try {
       while (stack.length && out.length < max) {
+        if (this.paused) await new Promise(resolve => { this.resume = resolve; });
         const [dir, depth] = stack.pop();
         if (seen.has(dir)) continue; seen.add(dir);
         let entries;
         try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { continue; }
         for (const e of entries) {
+          if (out.length >= max) break;
+          if (out.length && out.length % 512 === 0) await new Promise(resolve => setImmediate(resolve));
+          if (e.isSymbolicLink()) continue;
           if (e.name.startsWith('.') || e.name.startsWith('~$') || SKIP.has(e.name) || /^desktop\.ini$|^thumbs\.db$/i.test(e.name)) continue;
-          const full = path.join(dir, e.name);
-          const isDir = e.isDirectory();
-          out.push({ name: e.name, lower: norm(e.name), path: full, dir: isDir });
-          if (isDir && depth < 7) stack.push([full, depth + 1]);
+          const isDir = e.isDirectory(), lower = norm(e.name);
+          out.push({ name: e.name, lower: lower === e.name ? e.name : lower, folder: dir, dir: isDir });
+          if (isDir && depth < 7) stack.push([path.join(dir, e.name), depth + 1]);
         }
         if (++n % 200 === 0) await new Promise((r) => setImmediate(r)); // stay responsive
       }
@@ -64,6 +69,7 @@ class FileIndex {
   search(query, limit = 8) {
     const q = norm(String(query || '')).trim();
     if (q.length < 2) return [];
+    this.refresh();
     const parts = q.split(/\s+/);
     const scored = [], word = new RegExp(`(^|[\\s_\\-.])${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
     for (const it of this.items) {
@@ -73,19 +79,20 @@ class FileIndex {
       if (base === q) s += 100;
       if (it.lower.startsWith(q)) s += 50;
       if (word.test(it.lower)) s += 25;
-      s -= it.path.length / 40;
+      s -= (it.folder.length + 1 + it.name.length) / 40;
       if (it.dir) s += 5;
       scored.push([s, it]);
     }
     scored.sort((a, b) => b[0] - a[0]);
     const out = [];
     for (const [, it] of scored) {
-      let st; try { st = fs.statSync(it.path); } catch { continue; } // deleted since the last index
-      out.push({ name: it.name, path: it.path, dir: it.dir, kind: kindOf(it.name, it.dir), folder: path.dirname(it.path), mtime: st.mtimeMs, size: st.size });
+      const file = path.join(it.folder, it.name);
+      let st; try { st = fs.statSync(file); } catch { continue; } // deleted since the last index
+      out.push({ name: it.name, path: file, dir: it.dir, kind: kindOf(it.name, it.dir), folder: it.folder, mtime: st.mtimeMs, size: st.size });
       if (out.length >= limit) break;
     }
     return out;
   }
 }
 
-module.exports = { FileIndex, kindOf };
+module.exports = { FileIndex, kindOf, roots };

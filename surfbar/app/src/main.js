@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
-const { createStore } = require('./store');
+const { createStore, turboController } = require('./store');
 const layout = require('./layout');
 const C = require('./renderer/core.js');
 const { createPlatform, isWin } = require('./platform');
@@ -202,11 +202,16 @@ function createWindow() {
 // { forward: true } does that with a mouse hook for ALL of Windows that runs on this thread: whenever this
 // process was busy, every mouse movement on the PC waited up to 300 ms for it. Asking where the pointer is
 // costs almost nothing and can never hold the mouse back.
-let mouseThrough = true, mouseAt = '';
+let mouseThrough = true, mouseAt = '', areas = [], mouseTimer, lastX, lastY, bounds;
+function nextMouse(delay) { clearTimeout(mouseTimer); mouseTimer = setTimeout(pollMouse, delay); }
 function pollMouse() {
   if (!mouseThrough || screenLocked || suspended || !win || win.isDestroyed() || !win.isVisible()) return;
-  const p = screen.getCursorScreenPoint(), b = win.getBounds(), x = p.x - b.x, y = p.y - b.y;
-  const at = x >= 0 && y >= 0 && x < b.width && y < b.height ? `${x},${y}` : '';
+  const p = screen.getCursorScreenPoint(), b = bounds || (bounds = win.getBounds());
+  const x = p.x - b.x, y = p.y - b.y, moved = x !== lastX || y !== lastY;
+  lastX = x; lastY = y;
+  const { hit, delay } = C.mousePoll(x, y, areas, moved);
+  nextMouse(delay);
+  const at = (hit || !areas.length) && x >= 0 && y >= 0 && x < b.width && y < b.height ? x + ',' + y : '';
   if (at === mouseAt) return;
   mouseAt = at; win.webContents.send('mouse:at', at ? { x, y } : null);
 }
@@ -254,6 +259,8 @@ function updateSettings(patch, opts = {}) {
   if (patch.os && patch.os.topbar && !before.os.topbar && patch.hideTaskbar !== true && !before.hideTaskbar) patch = { ...patch, hideTaskbar: true };
   if (patch.hideTaskbar === false && (patch.os || before.os).topbar) patch = { ...patch, os: { ...(patch.os || before.os), topbar: false } };
   const s = store.setSettings(patch);
+  if ('autoClean' in patch && s.autoClean !== before.autoClean) { store.data.lastClean = Date.now(); store.saveData(); }
+  if ('perfMode' in patch || 'reduceMotion' in patch) wallSettings();
   if (osx) osx.settingsChanged(patch);
   if ('os' in patch) { if (before.os.winE !== s.os.winE) applyWinKey(); if (before.os.tileKeys !== s.os.tileKeys) registerExtraShortcuts(); if (before.os.topbar !== s.os.topbar && s.hideTaskbar && !('hideTaskbar' in patch)) applyTaskbarSoon(); }
   if ('hotkey' in patch) registerHotkey();
@@ -339,7 +346,17 @@ async function tick() {
   const t0 = Date.now();
   try { await tickOnce(); } finally { ticking = false; tickMs.push(Date.now() - t0); if (tickMs.length > 30) tickMs.shift(); }
 }
-let fullSeen = 0;
+let fullSeen = 0, wantHistory = false, dockAsleep = false, dockSnapshot = false;
+function pauseDesktop() {
+  const blocked = suspended || screenLocked || !!turbo?.enabled;
+  gadgets?.setPaused(blocked);
+  files?.pause(blocked || !!lastTick?.saver);
+  setWallPaused(blocked || !!lastTick?.fullscreen || !!lastTick?.covered || !!lastTick?.saver || (store.settings.wallpaper.battery && onBattery()));
+}
+function wallSettings() {
+  const s = store.settings;
+  if (wallWin && !wallWin.isDestroyed()) wallWin.webContents.send('wall:settings', { ...s.wallpaper, accent: s.accent, still: s.perfMode === 'light' || s.reduceMotion });
+}
 async function tickOnce() {
   let t = null;
   const keepHidden = store.settings.hideTaskbar && taskbarApplied && Date.now() > peekUntil;
@@ -364,7 +381,6 @@ async function tickOnce() {
   // one reading is not enough: a window that flashes over the screen made the bar vanish and come back
   if (t) { fullSeen = t.fullscreen ? fullSeen + 1 : 0; t.fullscreen = fullSeen >= 2; }
   if (gadgets && t) gadgets.setFullscreen(!!t.fullscreen);
-  setWallPaused(!!(t && (t.fullscreen || t.covered)) || screenLocked || (store.settings.wallpaper.battery && onBattery()));
   if (t && store.settings.autoHideFullscreen && win) {
     if (t.fullscreen && win.isVisible() && !win.isFocused()) win.hide();
     else if (!t.fullscreen && !win.isVisible() && !manualHidden) win.showInactive();
@@ -375,18 +391,33 @@ async function tickOnce() {
     windows: t ? (Array.isArray(t.windows) ? t.windows : t.windows ? [t.windows] : []) : (prev.windows || []),
     volume: t ? (typeof t.volume === 'number' ? t.volume : null) : (prev.volume ?? null), muted: t ? !!t.muted : !!prev.muted,
     cpu, mem, memTotal: os.totalmem(), rx: rxs, tx: txs, uptime: os.uptime(), awake: awakeId !== null,
-    history, disk: diskInfo(), screen: screenToday(), covered: !!(t && t.covered),
+    disk: diskInfo(), screen: screenToday(), covered: t ? !!t.covered : !!prev.covered,
+    fullscreen: t ? !!t.fullscreen : !!prev.fullscreen, saver: t ? !!t.saver : !!prev.saver,
   };
-  if (osx && t) osx.onTick({ ...lastTick, fullscreen: !!t.fullscreen });
-  send('tick', lastTick);
+  pauseDesktop();
+  if (osx && t) osx.onTick(lastTick);
+  const delta = C.tickDiff(prev, lastTick);
+  gadgets?.tick(delta, { ...lastTick, history });
+  const bar = {};
+  for (const k of ['windows','covered','volume','muted','cpu','mem']) if (k in delta) bar[k] = delta[k];
+  if (Object.keys(bar).length) osx?.broadcast('tick', bar);
+  if (win && !win.isDestroyed()) {
+    const asleep = dockAsleep || !win.isVisible();
+    if (asleep) dockSnapshot = true;
+    const patch = asleep ? ('covered' in delta ? { covered: delta.covered } : {}) : dockSnapshot ? { ...lastTick } : delta;
+    if (!asleep) dockSnapshot = false;
+    if (wantHistory && !asleep) patch.history = history;
+    if (Object.keys(patch).length) win.webContents.send('tick', patch);
+  }
 }
 let manualHidden = false;
 
-let mediaSig = '';
+let mediaSig = '', readingMedia = false;
 async function mediaTick() {
-  const wanted = store.settings.widgets.includes('media') || (gadgets && gadgets.list().some((g) => g.type === 'media' || g.type === 'buddy'));
-  if (screenLocked || suspended || !wanted) return;
-  try { lastMedia = await platform.media(); } catch { lastMedia = null; }
+  const wanted = store.settings.widgets.includes('media') || store.settings.os.barMusic || (!turbo.enabled && gadgets?.list().some(g => g.type === 'media' || g.type === 'buddy'));
+  if (readingMedia || screenLocked || suspended || !wanted) return;
+  readingMedia = true;
+  try { lastMedia = await platform.media(); } catch { lastMedia = null; } finally { readingMedia = false; }
   // the same answer as last time (nothing playing, or paused) is not sent again
   const sig = JSON.stringify(lastMedia); if (sig === mediaSig) return;
   mediaSig = sig; send('media', lastMedia);
@@ -395,7 +426,7 @@ async function mediaTick() {
 // screen time: count active (non-idle, unlocked) seconds per day and per hour
 function screenToday() {
   const d = store.data.screen[todayKey()];
-  return d ? { total: d.total, hours: d.hours } : { total: 0, hours: new Array(24).fill(0) };
+  return d ? { total: d.total, hours: d.hours.slice() } : { total: 0, hours: new Array(24).fill(0) };
 }
 function screenTick(step) {
   let idle = 0; try { idle = powerMonitor.getSystemIdleTime(); } catch { /* unsupported */ }
@@ -520,10 +551,10 @@ async function launchApp(a) {
 async function iconFor(key) {
   const k = crypto.createHash('sha1').update(JSON.stringify(key)).digest('hex');
   const file = path.join(iconDir, k + '.png');
-  try { return 'data:image/png;base64,' + fs.readFileSync(file).toString('base64'); } catch { /* not cached */ }
+  try { return 'data:image/png;base64,' + (await fs.promises.readFile(file)).toString('base64'); } catch { /* not cached */ }
   let b64 = null;
   const cands = [];
-  if (key.target && /\.(exe|ico)$/i.test(key.target) && fs.existsSync(key.target)) cands.push(key.target);
+  if (key.target && /\.(exe|ico)$/i.test(key.target)) cands.push(key.target);
   if (key.appId && isWin) cands.push(`shell:AppsFolder\\${key.appId}`);
   if (key.lnk) cands.push(key.lnk);
   if (key.path) cands.push(key.path);
@@ -538,7 +569,7 @@ async function iconFor(key) {
     }
   }
   if (!b64) return null;
-  try { fs.writeFileSync(file, Buffer.from(b64, 'base64')); } catch { /* cache is optional */ }
+  try { await fs.promises.writeFile(file, Buffer.from(b64, 'base64'), { flag: 'wx' }); } catch { /* cache is optional */ }
   return 'data:image/png;base64,' + b64;
 }
 
@@ -597,6 +628,106 @@ const run = (exe, args = []) => { try { spawn(exe, args, { detached: true, stdio
 // Device instance ids are like PCI\VEN_10DE&DEV_2D83\4&1A2B: letters, digits and a few separators only.
 const validDeviceId = (id) => typeof id === 'string' && id.length < 400 && /^[\w\\&.#{}\-~ ]+$/.test(id);
 
+let turbo, careJob = null, review = new Map(), largeFiles = [];
+function rememberCare(row) {
+  const log = store.data.careHistory;
+  log.unshift({ id: crypto.randomUUID(), time: Date.now(), ...row });
+  log.splice(10); store.saveData();
+}
+async function withJob(work, quiet = false) {
+  if (careJob) throw new Error('Ya hay un análisis o una limpieza en curso.');
+  const job = careJob = new AbortController();
+  const progress = quiet ? () => {} : p => send('care:progress', p);
+  try { return await work({ signal: job.signal, progress }); }
+  finally { careJob = null; }
+}
+const careTargets = () => cleaner.targets(process.env, app.getPath('userData'), app.getPath('downloads'));
+async function runningApps() {
+  try { const running = await platform.processNames(); if (running?.length) return { running }; } catch { /* fail closed */ }
+  return { unknownApps: true };
+}
+async function scanCare(widget) {
+  return withJob(async opt => {
+    const entries = new Map();
+    const bin = platform.recycleSize().catch(() => null);
+    const items = await cleaner.scanAsync(careTargets().filter(t => !widget || !t.review), { ...opt, review: entries, ...await runningApps() });
+    if (!widget && !opt.signal.aborted) review = entries;
+    return { items, recycle: opt.signal.aborted ? null : await bin, cancelled: opt.signal.aborted };
+  }, widget);
+}
+const freeSpace = () => diskSpace(app.getPath('downloads')).then(d => d.free, () => null);
+async function cleanCare(selection, automatic = false) {
+  return withJob(async opt => {
+    const targets = careTargets().filter(t => !automatic || t.safe);
+    const ids = automatic ? targets.map(t => t.id) : Array.isArray(selection) ? [...new Set(selection.filter(k => typeof k === 'string'))] : [];
+    const labels = targets.filter(t => !t.review && ids.includes(t.id)).map(t => t.label);
+    const installers = automatic ? [] : ids.filter(k => review.has(k));
+    if (!labels.length && !installers.length) throw new Error('Elige qué limpiar.');
+    if (!automatic) {
+      const detail = [labels.length ? 'Se borrarán de forma permanente los archivos de más de 24 horas en ' + labels.join(', ') + '.' : '',
+        installers.length ? 'A la papelera · ' + installers.map(k => path.basename(review.get(k).file)).join(', ') : ''].filter(Boolean).join('\n');
+      const answer = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Cancelar', 'Confirmar limpieza'], cancelId: 0, defaultId: 0, message: '¿Quieres limpiar lo elegido?', detail });
+      if (answer.response !== 1 || opt.signal.aborted) return { cancelled: true };
+    }
+    const before = await freeSpace();
+    const r = await cleaner.cleanAsync(targets, ids, { ...opt, review, trash: file => shell.trashItem(file), ...(automatic ? {} : await runningApps()) });
+    const after = await freeSpace();
+    if (!automatic) review.clear();
+    if (!r.cancelled || r.removed || r.recycled) rememberCare({ label: automatic ? 'Limpieza automática' : 'Limpieza', before, after, ...r });
+    return { ...r, before, after };
+  }, automatic);
+}
+async function automaticCare() {
+  const freq = store.settings.autoClean;
+  if (freq === 'off' || careJob || turbo.enabled || screenLocked || suspended || powerMonitor.getSystemIdleTime() < 300) return;
+  if (Date.now() - (store.data.lastClean || 0) < (freq === 'weekly' ? 7 : 30) * cleaner.DAY) return;
+  const r = await cleanCare([], true);
+  if (!r.cancelled) { store.data.lastClean = Date.now(); store.saveData(); }
+  if (r.removed) send('toast', { text: 'Limpieza automática · ' + r.freed.toLocaleString('es-MX') + ' bytes eliminados' });
+}
+async function activatePlan(key) {
+  const guid = Object.hasOwn(PLANS, key) ? PLANS[key] : String(key);
+  if (!/^[0-9a-f-]{36}$/i.test(guid) || !isWin) return false;
+  await powercfg(['/setactive', guid]); return (await powerPlans()).active === guid;
+}
+const tweaks = { transparency: 'Transparencia', animations: 'Animaciones', gameMode: 'Modo de juego' };
+async function careChange(kind, key, value, source, undo) {
+  let read, write, label;
+  if (kind === 'startup' && ['folder','user'].includes(source)) {
+    label = String(key);
+    read = async () => (await platform.startupList()).find(x => x.source === source && x.name === key && x.editable)?.enabled;
+    write = () => platform.startupSet(source, key, value);
+  } else if (kind === 'tweak' && Object.hasOwn(tweaks, key)) {
+    label = tweaks[key]; read = async () => (await platform.tweaks())?.[key]; write = () => platform.setTweak(key, value);
+  } else if (kind === 'plan' && !turbo.enabled) {
+    label = 'Plan de energía'; read = async () => (await powerPlans()).active;
+    write = () => activatePlan(value);
+  } else if (kind === 'perf' && ['auto','light','full'].includes(value)) {
+    label = 'Rendimiento de SurfBar'; read = () => store.settings.perfMode; write = () => updateSettings({ perfMode: value });
+  } else if (kind === 'auto' && ['off','weekly','monthly'].includes(value)) {
+    label = 'Limpieza automática'; read = () => store.settings.autoClean; write = () => updateSettings({ autoClean: value });
+  } else return false;
+  const before = await read();
+  if (before == null || typeof before !== typeof value || (undo && before !== undo.after)) return false;
+  if (before === value) return true;
+  if (await write() === false || await read() !== value) return false;
+  if (undo) { undo.undone = true; store.saveData(); }
+  else rememberCare({ kind, key, source, label, before, after: value });
+  return true;
+}
+function partMetrics() {
+  const windows = new Map();
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w.isDestroyed()) continue;
+    const file = path.basename(w.webContents.getURL().split('?')[0]);
+    const name = w === win ? 'Dock' : w === wallWin ? 'Fondo' : w === liquidWin ? 'Liquid' : w.gadgetId ? 'Gadget' :
+      ({ 'topbar.html': 'Barra superior', 'files.html': 'Archivos', 'stage.html': 'Vistas' })[file] || 'Ventana';
+    windows.set(w.webContents.getOSProcessId(), name);
+  }
+  return app.getAppMetrics().map(m => ({ pid: m.pid, name: windows.get(m.pid) || ({ Browser: 'Principal', GPU: 'GPU', Utility: 'Servicio' })[m.type] || 'Otro',
+    cpu: m.cpu?.percentCPUUsage, bytes: m.memory?.workingSetSize == null ? null : m.memory.workingSetSize * 1024 }));
+}
+
 // ---------------------------------------------------------------- IPC
 function ipc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
@@ -616,7 +747,21 @@ function ipc() {
     if (gadgets) gadgets.broadcast('data', payload);
     return true;
   });
-  ipcMain.on('mouse:ignore', (_e, ignore) => { mouseThrough = !!ignore; mouseAt = ''; if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(mouseThrough); });
+  ipcMain.on('mouse:areas', (e, rects) => {
+    if (e.sender !== win?.webContents || !Array.isArray(rects)) return;
+    areas = rects.slice(0, 24); mouseAt = ''; nextMouse(0);
+  });
+  ipcMain.on('tick:view', (e, view) => {
+    if (e.sender !== win?.webContents) return;
+    const wake = dockAsleep && !view.asleep;
+    dockAsleep = !!view.asleep; wantHistory = !!view.history;
+    if (wake || wantHistory) { dockSnapshot = false; e.sender.send('tick', { ...lastTick, ...(wantHistory ? { history } : {}) }); }
+  });
+  ipcMain.on('mouse:ignore', (e, ignore) => {
+    if (e.sender !== win?.webContents) return;
+    mouseThrough = !!ignore; mouseAt = ''; win.setIgnoreMouseEvents(mouseThrough);
+    if (mouseThrough) nextMouse(0);
+  });
   ipcMain.on('win:focus', () => { if (win) { win.focus(); } });
   ipcMain.on('win:release', () => { if (win && win.isFocused() && isWin) win.blur(); });
   h('apps:list', (refresh) => listApps(refresh));
@@ -830,17 +975,23 @@ function ipc() {
   h('apps:importTaskbar', () => importTaskbarPins(true));
   // desktop + system care
   h('wall:preview', () => ({ accent: store.settings.accent }));
-  h('clean:scan', async () => {
-    const list = cleaner.targets(process.env, app.getPath('userData'));
-    const res = cleaner.scan(list);
-    let bin = null; try { bin = await platform.recycleSize(); } catch { bin = null; }
-    return { items: res, recycle: bin };
-  });
-  h('clean:run', async (ids) => {
-    const list = cleaner.targets(process.env, app.getPath('userData'));
-    const r = cleaner.clean(list, Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : []);
-    console.warn(`cleanup: freed ${r.freed} bytes, ${r.removed} files, ${r.skipped} in use`);
-    return r;
+  h('clean:scan', widget => scanCare(widget === true));
+  h('clean:run', ids => cleanCare(ids));
+  h('care:cancel', () => { careJob?.abort(); });
+  h('care:large', () => withJob(async opt => {
+    const roots = await require('./files').roots();
+    for (const key of ['downloads','desktop','documents','music','pictures','videos']) roots.push(app.getPath(key));
+    largeFiles = await cleaner.largest(roots, opt);
+    return { items: largeFiles, cancelled: opt.signal.aborted };
+  }));
+  h('care:show', file => { if (largeFiles.some(x => x.path === file)) osx.openFiles(path.dirname(file), file); });
+  h('care:state', () => ({ turbo: turbo.enabled, history: store.data.careHistory }));
+  h('care:metrics', partMetrics);
+  h('care:turbo', on => !quitting && turbo.set(on === true));
+  h('care:change', (kind, key, value, source) => careChange(kind, key, value, source));
+  h('care:undo', id => {
+    const log = store.data.careHistory.find(x => x.id === id && x.kind && !x.undone);
+    return log ? careChange(log.kind, log.key, log.before, log.source, log) : false;
   });
   h('desk:plan', () => organizer.plan(app.getPath('desktop')));
   h('desk:organize', () => {
@@ -883,7 +1034,7 @@ function ipc() {
   h('procs:top', () => platform.procsTop());
   h('procs:close', (name, force) => platform.procsClose(String(name), !!force));
   h('power:plans', () => powerPlans());
-  h('power:set', async (key) => { const guid = PLANS[key] || (/^[0-9a-f-]{36}$/i.test(key) ? key : null); if (!guid || !isWin) return false; await powercfg(['/setactive', guid]); return (await powerPlans()).active === guid; });
+  h('power:set', key => !turbo.enabled && activatePlan(key));
   h('usb:list', () => platform.usbList());
   h('usb:eject', (letter) => platform.usbEject(String(letter)));
   h('disks:list', async () => {
@@ -1106,27 +1257,28 @@ async function applyWallpaper() {
     if (!ok) { wallWin.destroy(); wallWin = null; send('toast', { text: 'Windows no permitió poner el fondo animado detrás de los iconos', error: true }); updateSettings({ wallpaper: { ...w, enabled: false } }); return; }
     wallWin.showInactive();
     wallImageStamp = ''; // a new window has no picture yet
+    wallPaused = false; pauseDesktop();
   }
   const now = store.settings.wallpaper; // it may have changed while the window was opening
   if (now.style === 'gallery' && !galleryPath()) {
     if (now.pic.startsWith('art:')) send('gallery:need', { id: now.pic.slice(4), ...wallSize() }); // drawn once per screen size, then kept
     else { send('toast', { text: 'Esa imagen ya no está en tu galería', error: true }); updateSettings({ wallpaper: { ...now, style: 'photo', pic: '' } }); return; }
   }
-  wallWin.webContents.send('wall:settings', { ...now, accent: store.settings.accent });
+  wallSettings();
   if (now.style === 'photo' || now.style === 'gallery') sendWallImage();
   watchWallpaper();
 }
 
 // "Tu fondo": the Windows wallpaper itself, drawn by the animated wallpaper (so the visualizer can go on top)
 let wallImageStamp = '';
-function sendWallImage(force) {
+function sendWallImage(force, cached) {
   if (!wallWin || wallWin.isDestroyed()) return;
-  const p = wallpaperPath(); if (!p) { wallWin.webContents.send('wall:image', null); return; }
-  const stamp = p + '|' + wallpaperStamp();
+  const p = cached ? watchedPath : wallpaperPath(); if (!p) { wallWin.webContents.send('wall:image', null); return; }
+  const stamp = p + '|' + (cached ? wallSeen : wallpaperStamp());
   if (!force && stamp === wallImageStamp) return;
   wallImageStamp = stamp;
   try {
-    const img = nativeImage.createFromPath(p);
+    const img = cached || nativeImage.createFromPath(p);
     if (img.isEmpty()) { wallWin.webContents.send('wall:image', null); return; }
     const d = targetDisplay(), width = Math.min(img.getSize().width, Math.round(d.bounds.width * d.scaleFactor), 3840);
     wallWin.webContents.send('wall:image', img.resize({ width, quality: 'good' }).toJPEG(90).toString('base64'));
@@ -1136,24 +1288,38 @@ function wallpaperStamp() { try { const p = wallpaperPath(); return p ? fs.statS
 
 // Colors from the wallpaper: one strong hue becomes the accent; the dock and panels take a dark tint of it.
 let wallColorsStamp = 0;
-function applyWallColors(force, announce) {
+function applyWallColors(force, announce, cached) {
   const s = store.settings;
   if (!s.wallColors) return null;
-  const p = wallpaperPath();
+  const p = cached ? watchedPath : wallpaperPath();
   if (!p) { if (announce) send('toast', { text: 'No encontré tu fondo de pantalla de Windows', error: true }); return null; }
-  const stamp = wallpaperStamp();
+  const stamp = cached ? wallSeen : wallpaperStamp();
   if (!force && stamp === wallColorsStamp) return null;
   wallColorsStamp = stamp;
   let pal = null;
-  try { const img = nativeImage.createFromPath(p); if (!img.isEmpty()) pal = C.paletteFromPixels(img.resize({ width: 120, quality: 'good' }).toBitmap()); } catch (e) { console.warn('wallpaper colors', e.message); }
+  try { const img = cached || nativeImage.createFromPath(p); if (!img.isEmpty()) pal = C.paletteFromPixels(img.resize({ width: 120, quality: 'good' }).toBitmap()); } catch (e) { console.warn('wallpaper colors', e.message); }
   if (!pal || !pal.accent) { if (announce) send('toast', { text: 'Tu fondo casi no tiene color: dejé el acento como estaba' }); return null; }
   const next = { accent: pal.accent, surface: pal.surface, panel: pal.panel };
   if (JSON.stringify(next) !== JSON.stringify(s.wallPalette) || s.accent !== pal.accent) updateSettings({ accent: pal.accent, wallPalette: next }, { fromWall: true });
   return next;
 }
-// Windows has no "wallpaper changed" event we can hear: a cheap file check every 20 s is enough.
-let wallSeen = 0;
+let wallSeen = 0, watchedPath = '';
+async function checkWallpaper() {
+  if (!watchedPath || !isWin) return;
+  const p = watchedPath;
+  const stamp = await fs.promises.stat(p).then(s => s.mtimeMs, () => 0);
+  if (p !== watchedPath || stamp === wallSeen) return;
+  const data = await fs.promises.readFile(p).catch(() => null);
+  if (p !== watchedPath || !data) return;
+  wallSeen = stamp;
+  const img = nativeImage.createFromBuffer(data);
+  if (img.isEmpty()) return;
+  sendGlass(img);
+  applyWallColors(false, false, img);
+  if (store.settings.wallpaper.enabled && ['photo','gallery'].includes(store.settings.wallpaper.style)) sendWallImage(true, img);
+}
 function watchWallpaper() {
+  watchedPath = wallpaperPath() || (isWin ? path.join(process.env.APPDATA || '', 'Microsoft/Windows/Themes/TranscodedWallpaper') : '');
   const st = wallpaperStamp();
   if (st === wallSeen) return;
   wallSeen = st;
@@ -1268,17 +1434,17 @@ function windowsWallpaper() {
   } catch { /* none */ }
   return null;
 }
-function sendGlass() {
+function sendGlass(cached) {
   if (!win || win.isDestroyed()) return;
   const s = store.settings;
   if (!s.glass) { send('glass', null); if (osx) osx.setGlass(null); return; }
-  const p = wallpaperPath();
+  const p = cached ? watchedPath : wallpaperPath();
   let url = null;
   try {
-    if (p) { const img = nativeImage.createFromPath(p); if (!img.isEmpty()) url = 'data:image/jpeg;base64,' + img.resize({ width: 1280 }).toJPEG(82).toString('base64'); } // sharp enough for glass with little blur
+    if (p) { const img = cached || nativeImage.createFromPath(p); if (!img.isEmpty()) url = 'data:image/jpeg;base64,' + img.resize({ width: 1280 }).toJPEG(82).toString('base64'); } // sharp enough for glass with little blur
   } catch { url = null; }
-  let own = url; // the card «Tu fondo» always shows the Windows wallpaper
-  if (galleryPath()) { try { const q = windowsWallpaper(), img = q && nativeImage.createFromPath(q); own = img && !img.isEmpty() ? img.resize({ width: 240 }).toDataURL() : null; } catch { own = null; } }
+  let own = null;
+  if (!cached && galleryPath()) { try { const q = windowsWallpaper(), img = q && nativeImage.createFromPath(q); own = img && !img.isEmpty() ? img.resize({ width: 240 }).toDataURL() : null; } catch { own = null; } }
   const d = targetDisplay(), b = win.getBounds();
   const g = { url, own, screenW: d.bounds.width, screenH: d.bounds.height, offsetX: b.x - d.bounds.x, offsetY: b.y - d.bounds.y };
   send('glass', g); if (osx) osx.setGlass(g);
@@ -1393,7 +1559,7 @@ async function selfTest(outFile) {
   await step('printers', async () => ({ count: (await platform.printers()).length }));
   await step('net.info', () => platform.netInfo());
   await step('files', async () => { await files.build(5000); return { indexed: files.items.length }; });
-  await step('clean.scan', async () => { const r = cleaner.scan(cleaner.targets(process.env, app.getPath('userData'))); return r.map((x) => `${x.id}:${x.files}`).join(' '); });
+  await step('clean.scan', async () => { const r = await cleaner.scanAsync(cleaner.targets(process.env, app.getPath('userData'))); return r.map((x) => `${x.id}:${x.files}`).join(' '); });
   await step('desk.plan', async () => { const p = organizer.plan(app.getPath('desktop')); return { loose: p.moves.length }; });
   // PowershellSurf: the native console is really in this build and answers
   await step('console', async () => {
@@ -1503,6 +1669,8 @@ async function boot() {
   fs.mkdirSync(iconDir, { recursive: true });
   platform = createPlatform();
   files = new FileIndex();
+  turbo = turboController(store, powerPlans, activatePlan, PLANS.high, pauseDesktop);
+  if (!selfTestOut && store.data.turboPlan && !await turbo.set(false)) console.warn('pending power plan restore');
   web = createWeb((url, opts) => net.fetch(url, opts));
 
   if (restoreOnly) {
@@ -1550,23 +1718,33 @@ async function boot() {
   win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
   win.webContents.once('did-finish-load', () => setTimeout(announceUpdate, 3000));
   { const t = C.cliRunText(argv); if (t) win.webContents.once('did-finish-load', () => setTimeout(() => send('cli:run', t), 2500)); }
-  setInterval(watchWallpaper, 20 * 1000); // picks up wallpaper changes (glass, colors, "Tu fondo")
-  setTimeout(() => { wallSeen = wallpaperStamp(); applyWallColors(true); }, 2500);
+  watchWallpaper();
   // room first, bar after: the other way round it opened on top of your maximized windows and they jumped a moment later
   platform.start().then(async () => { if (store.settings.os.splash) osx.openStage('boot').catch((e) => console.error('splash', e.message)); await applyTaskbar(); osx.start(); listApps(); applyWallpaper(); applyTrayHost(); applyCanvas(); }).catch((e) => { console.error('helper', e.message); listApps(); });
-  setInterval(tick, 1000);
-  setInterval(pollMouse, 40);
-  setInterval(mediaTick, 2000);
-  setInterval(() => screenTick(10), 10000);
-  setTimeout(() => files.build(), 4000);
-  setInterval(() => files.build(), 20 * 60 * 1000);
-
-  powerMonitor.on('lock-screen', () => { screenLocked = true; });
-  powerMonitor.on('unlock-screen', () => { screenLocked = false; });
-  powerMonitor.on('suspend', () => { suspended = true; });
-  powerMonitor.on('resume', () => { suspended = false; applyTaskbar(); });
+  let mediaAt = 0, screenAt = Date.now(), autoAt = 0, wallAt = 0;
+  function heartbeat() {
+    if (quitting) return;
+    const now = Date.now();
+    if (!suspended && !screenLocked) {
+      tick();
+      if (now >= mediaAt) { mediaAt = now + (lastMedia?.playing ? 2000 : 5000); mediaTick(); }
+      if (now - screenAt >= 30000) { screenTick(Math.min(30, Math.round((now - screenAt) / 1000))); screenAt = now; }
+      if (now >= autoAt) { autoAt = now + 60000; automaticCare().catch(() => {}); }
+      if (now >= wallAt && !turbo.enabled) { wallAt = now + 60000; checkWallpaper(); }
+    } else screenAt = now;
+    setTimeout(heartbeat, store.settings.perfMode === 'light' ? 2000 : 1000);
+  }
+  setTimeout(heartbeat, 1000);
+  const moved = () => { bounds = null; mouseAt = ''; nextMouse(0); };
+  for (const event of ['show','move','resize']) win.on(event, moved);
+  moved();
+  setTimeout(() => files.refresh(), 4000);
+  powerMonitor.on('lock-screen', () => { screenLocked = true; pauseDesktop(); });
+  powerMonitor.on('unlock-screen', () => { screenLocked = false; moved(); pauseDesktop(); });
+  powerMonitor.on('suspend', () => { suspended = true; pauseDesktop(); });
+  powerMonitor.on('resume', () => { suspended = false; moved(); pauseDesktop(); applyTaskbar(); });
   // log off / shut down: give the Windows taskbar back before Windows closes us
-  win.on('query-session-end', () => { if (taskbarApplied) restoreTaskbar(); });
+  win.on('query-session-end', () => { turbo.set(false); if (taskbarApplied) restoreTaskbar(); });
   win.on('session-end', () => { if (taskbarApplied) restoreTaskbar(); store.flush(); });
   watchDisplays();
   const relayout = () => { layoutWindow(); osx.layout(); };
@@ -1586,6 +1764,8 @@ if (!restoreOnly && !selfTestOut && !app.requestSingleInstanceLock()) {
     if (quitting) return;
     e.preventDefault();
     quitting = true;
+    careJob?.abort();
+    if (turbo) await turbo.set(false).catch(() => false);
     try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
     try { if (store && store.settings.hideTaskbar) await Promise.race([restoreTaskbar(), new Promise((r) => setTimeout(r, 3000))]); } catch { /* ignore */ }
     try { if (trayOn) await Promise.race([platform.trayStop(), new Promise((r) => setTimeout(r, 2500))]); } catch { /* ignore */ }

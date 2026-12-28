@@ -55,6 +55,7 @@ const DEFAULTS = Object.freeze({
   shortcuts: true,
   wallpaper: { enabled: false, style: 'waves', pic: '', clock: true, speed: 1, battery: true, viz: false, vizStyle: 'bars' },
   wallColors: false,
+  perfMode: 'auto', autoClean: 'off',
   wallPalette: null,
   glass: true,
   glassBlur: 50, // 50 = the 22 px it always had
@@ -94,6 +95,8 @@ function sanitize(s) {
   o.wallpaper = { enabled: !!wp.enabled, style: ['photo', 'gallery', 'waves', 'aurora', 'particles', 'gradient', 'snow', 'mountains', 'stars'].includes(wp.style) && (wp.style !== 'gallery' || PIC.test(wp.pic || '')) ? wp.style : 'waves', pic: PIC.test(wp.pic || '') ? wp.pic : '', clock: wp.clock !== false, speed: num(wp.speed, 0.25, 3, 1), battery: wp.battery !== false, viz: !!wp.viz, vizStyle: ['bars', 'mirror', 'wave', 'tide', 'dots', 'ring', 'contour', 'horizon', 'eyes'].includes(wp.vizStyle) ? wp.vizStyle : 'bars' };
   // colors taken from the Windows wallpaper: accent + tinted dock and panels
   o.wallColors = !!o.wallColors;
+  if (!['auto', 'light', 'full'].includes(o.perfMode)) o.perfMode = 'auto';
+  if (!['off', 'weekly', 'monthly'].includes(o.autoClean)) o.autoClean = 'off';
   const pal = o.wallPalette, trip = (c) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255);
   o.wallPalette = pal && typeof pal === 'object' && /^#[0-9a-f]{6}$/i.test(pal.accent) && trip(pal.surface) && trip(pal.panel) ? { accent: pal.accent.toLowerCase(), surface: pal.surface.slice(), panel: pal.panel.slice() } : null;
   o.glass = o.glass !== false;
@@ -186,19 +189,29 @@ class JsonFile {
     this.fallback = fallback;
     this.data = fallback();
     try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first run or corrupt: defaults */ }
-    this.timer = null;
+    this.timer = null; this.pending = Promise.resolve(); this.version = 0;
   }
   save(now) {
     clearTimeout(this.timer);
-    const write = () => {
+    const version = ++this.version;
+    if (now) {
       try {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
         const tmp = this.file + '.tmp';
         fs.writeFileSync(tmp, JSON.stringify(this.data, null, 1));
         fs.renameSync(tmp, this.file);
-      } catch (e) { console.error('save failed', this.file, e.message); }
-    };
-    if (now) write(); else this.timer = setTimeout(write, 400);
+        return true;
+      } catch (e) { console.error('save failed', this.file, e.message); return false; }
+    }
+    this.timer = setTimeout(() => {
+      this.pending = this.pending.then(async () => {
+        const tmp = this.file + '.pending';
+        await fs.promises.mkdir(path.dirname(this.file), { recursive: true });
+        await fs.promises.writeFile(tmp, JSON.stringify(this.data, null, 1));
+        // A newer save (including quit) wins even if the disk was slow.
+        if (version === this.version) await fs.promises.rename(tmp, this.file);
+      }).catch(e => console.error('save failed', this.file, e.message));
+    }, 400);
   }
 }
 
@@ -217,6 +230,7 @@ function createStore(dir) {
   d.usage = d.usage && typeof d.usage === 'object' && !Array.isArray(d.usage) ? d.usage : {};
   d.organizeLog = Array.isArray(d.organizeLog) ? d.organizeLog : [];
   d.gadgets = sanitizeGadgets(d.gadgets);
+  d.careHistory = Array.isArray(d.careHistory) ? d.careHistory.slice(0, 10) : [];
   d.snippets = Array.isArray(d.snippets) ? d.snippets.filter((x) => typeof x === 'string').slice(0, 50) : [];
   return {
     get settings() { return settingsFile.data; },
@@ -247,9 +261,32 @@ function createStore(dir) {
       return this.setSettings(p);
     },
     data: dataFile.data,
-    saveData(now) { dataFile.save(now); },
+    saveData(now) { return dataFile.save(now); },
     flush() { settingsFile.save(true); dataFile.save(true); },
   };
 }
 
-module.exports = { createStore, sanitize, sanitizeGadgets, DEFAULTS };
+// Journal before switching plans. Keep the journal if recovery fails so the next launch can retry.
+function turboController(store, plans, activate, high, pause) {
+  let enabled = false, chain = Promise.resolve();
+  async function change(on) {
+    if (on && enabled) return true;
+    if (on && store.data.turboPlan && !await change(false)) return false;
+    if (on) {
+      const info = await plans();
+      if (info.active && info.active !== high && info.plans.some(p => p.guid === high)) {
+        store.data.turboPlan = info.active;
+        if (!store.saveData(true)) { delete store.data.turboPlan; return false; }
+        if (!await activate(high)) { await change(false); return false; }
+      }
+    } else if (store.data.turboPlan) {
+      if (!await activate(store.data.turboPlan)) return false;
+      delete store.data.turboPlan; store.saveData(true);
+    }
+    if (enabled !== on) { enabled = on; pause(on); }
+    return true;
+  }
+  return { get enabled() { return enabled; }, set(on) { chain = chain.catch(() => false).then(() => change(!!on)); return chain; } };
+}
+
+module.exports = { turboController, createStore, sanitize, sanitizeGadgets, DEFAULTS };

@@ -44,6 +44,77 @@
   const layer = $('#layer');
   const toasts = $('#toasts');
 
+  let sleeping = false, areaFrame = 0;
+  const visualTimers = new Set();
+  function visualTimer(fn, ms) {
+    const rec = { fn, ms, id: sleeping ? 0 : setInterval(fn, ms) };
+    visualTimers.add(rec);
+    return () => { clearInterval(rec.id); visualTimers.delete(rec); };
+  }
+  function put(node, value, html = false) {
+    if (html) { if (node._markup !== value) node.innerHTML = node._markup = value; }
+    else if (node.textContent !== String(value)) node.textContent = value;
+  }
+  function reportAreas() {
+    if (!api.mouseAreas || areaFrame) return;
+    areaFrame = requestAnimationFrame(() => {
+      areaFrame = 0;
+      const rects = $$('#dock,.panel,.toast,.wprev').map(node => {
+        const r = node.getBoundingClientRect(), pad = node === dock ? 24 : 8;
+        return { left: r.left - pad, right: r.right + pad, top: r.top - pad, bottom: r.bottom + pad };
+      });
+      if (S?.autoHideDock) {
+        const r = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+        if (S.position === 'top') r.bottom = 7; else if (S.position === 'left') r.right = 7;
+        else if (S.position === 'right') r.left = innerWidth - 7; else r.top = innerHeight - 7;
+        rects.push(r);
+      }
+      api.mouseAreas(rects);
+    });
+  }
+  const areaSize = new ResizeObserver(reportAreas);
+  areaSize.observe(dock);
+  const overlays = new MutationObserver(changes => {
+    for (const change of changes) {
+      for (const n of change.addedNodes) if (n.nodeType === 1) areaSize.observe(n);
+      for (const n of change.removedNodes) if (n.nodeType === 1) areaSize.unobserve(n);
+    }
+    reportAreas();
+  });
+  for (const node of [layer, toasts, document.body]) overlays.observe(node, { childList: true });
+  window.addEventListener('resize', reportAreas);
+  dock.addEventListener('transitionend', e => { if (e.target === dock) reportAreas(); });
+  function syncView() {
+    const asleep = document.hidden || (!current && (dock.classList.contains('tucked') || (T.covered && S?.autoHideDock && !dock.matches(':hover'))));
+    api.tickView?.({ asleep, history: current?.name === 'system' });
+    if (!!asleep === sleeping) return;
+    sleeping = !!asleep;
+    document.body.classList.toggle('idle-view', sleeping);
+    for (const t of visualTimers) { clearInterval(t.id); if (!sleeping) { t.id = setInterval(t.fn, t.ms); t.fn(); } }
+    if (!sleeping) {
+      for (const k of ['volume','system','screentime','network','disk','apps','media','toggles','uptime','date','worldclock','calendar','pomodoro','stopwatch','clock']) segs[k]?.update?.();
+      reportAreas();
+    }
+  }
+  document.addEventListener('visibilitychange', syncView);
+  dock.addEventListener('mouseenter', () => { if (sleeping) syncView(); });
+  const jobs = new Map();
+  function syncJobs() {
+    const has = (...names) => names.some(k => segs[k]);
+    const job = (fn, ms, on) => {
+      if (!on) { clearInterval(jobs.get(fn)); jobs.delete(fn); }
+      else if (!jobs.has(fn)) jobs.set(fn, setInterval(() => { if (!sleeping || fn === remind) fn(); }, ms));
+    };
+    job(refreshOutName, 30000, has('volume'));
+    job(refreshToggles, 15000, has('toggles'));
+    job(loadNet, 30000, has('ip','ping'));
+    job(loadFx, 1800000, has('fx','crypto'));
+    job(loadAir, 1800000, has('air','uv'));
+    job(loadClean, 1800000, has('cleaner'));
+    job(loadWeather, 900000, has('weather','sun','wind') || current?.name === 'weather');
+    job(remind, 60000, S.remindBreaks || S.remindWater || has('breaks'));
+  }
+
   // ------------------------------------------------------------------ click-through
   let ignoring = true, dragLock = false;
   function setIgnore(v) { if (v === ignoring) return; ignoring = v; api.ignoreMouse(v); }
@@ -76,6 +147,7 @@
   function getIcon(a) {
     const k = JSON.stringify(appKey(a));
     if (!iconCache.has(k)) iconCache.set(k, api.apps.icon(appKey(a)).catch(() => null));
+    if (iconCache.size > 192) iconCache.delete(iconCache.keys().next().value);
     return iconCache.get(k);
   }
   function iconInto(container, a) {
@@ -97,6 +169,7 @@
   darkMQ.addEventListener('change', () => { if (S && S.theme === 'auto') applySettings(S); });
   function applySettings(next) {
     S = next;
+    document.body.classList.toggle('light-perf', S.perfMode === 'light');
     const bar = Math.round(30 + 34 * S.dockSize / 100);
     const root = document.documentElement.style;
     root.setProperty('--accent', S.accent);
@@ -134,6 +207,7 @@
     if (structure !== lastStructure) { lastStructure = structure; buildDock(); }
     else { for (const s of Object.values(segs)) s.update && s.update(); requestAnimationFrame(fitDock); }
     if (typeof paintGlass === 'function') requestAnimationFrame(() => paintGlass());
+    syncJobs(); reportAreas(); syncView();
     if (current && current.onSettings) current.onSettings();
   }
   async function setSettings(patch) {
@@ -243,8 +317,10 @@
   ];
   const tdef = (id) => TOGGLE_DEFS.find((t) => t.id === id);
   async function refreshToggles() {
+    const was = JSON.stringify(TOG);
     try { TOG = { ...TOG, ...(await api.sys.toggles()) }; } catch { /* keep last */ }
     if (T.muted !== undefined) TOG.mute = !!T.muted;
+    if (was === JSON.stringify(TOG)) return;
     segs.toggles && segs.toggles.update();
     if (current && current.name === 'toggles') current.refresh();
   }
@@ -300,9 +376,9 @@
     const generic = /^(altavoces|speakers|auriculares|headphones|aud[ií]fonos?|micr[oó]fono|microphone|headset|digital audio|salida digital)$/i;
     return (generic.test(String(name).trim()) && adapter ? adapter.replace(/\s*\(R\)/gi, '') : String(name)).slice(0, 28);
   }
-  setTimeout(refreshOutName, 1500); setInterval(refreshOutName, 30000);
+  setTimeout(() => { if (segs.volume && !sleeping) refreshOutName(); }, 1500);
   const W_volume = () => {
-    const e = el('div', '', `<div class="row"><span class="vi"></span><span class="name">Altavoces</span><span class="pct tabnum"></span></div><div class="bar"><i></i></div>`);
+    const e = el('div', '', `<div class="row"><button class="vi" aria-label="Silenciar o activar sonido"></button><button class="name" aria-label="Abrir Sonido">Altavoces</button><span class="pct tabnum"></span></div><div class="bar"><i></i></div>`);
     let dragging = false, lastSend = 0, pending = null;
     const setFromX = (x) => {
       const r = $('.bar', e).getBoundingClientRect();
@@ -327,9 +403,9 @@
     e.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); openPanel('sound', e); });
     function upd() {
       const v = T.volume;
-      $('.vi', e).innerHTML = I(T.muted || v === 0 ? 'mute' : 'vol');
-      $('.pct', e).textContent = v == null ? '—' : `${v}%`;
-      $('.name', e).textContent = OUT_NAME || 'Altavoces';
+      put($('.vi', e), I(T.muted || v === 0 ? 'mute' : 'vol'), true);
+      put($('.pct', e), v == null ? '—' : `${v}%`);
+      put($('.name', e), OUT_NAME || 'Altavoces');
       $('.bar i', e).style.width = `${v ?? 0}%`;
       e.classList.toggle('muted', !!T.muted);
     }
@@ -519,7 +595,7 @@
         it.el.classList.toggle('run', wins.length > 0);
         it.el.classList.toggle('active', wins.some((w) => w.active));
         let badge = it.el.querySelector('.badge');
-        if (wins.length > 1) { if (!badge) { badge = el('span', 'badge'); it.el.append(badge); } badge.textContent = wins.length; } else if (badge) badge.remove();
+        if (wins.length > 1) { if (!badge) { badge = el('span', 'badge'); it.el.append(badge); } put(badge, wins.length); } else if (badge) badge.remove();
         if (wins.length) it.el.classList.remove('bounce');
       }
     }
@@ -548,9 +624,9 @@
       $$('.app', e).forEach((a) => { a.style.width = a.style.height = ''; });
       baseCenters = null;
     }
-    e.addEventListener('mouseenter', () => { if (S.magnification > 1.01) { recordCenters(); e.classList.add('mag'); } });
+    e.addEventListener('mouseenter', () => { if (S.perfMode !== 'light' && S.magnification > 1.01) { recordCenters(); e.classList.add('mag'); } });
     e.addEventListener('mousemove', (ev) => {
-      if (S.magnification <= 1.01 || dragIdx >= 0) return;
+      if (S.perfMode === 'light' || S.magnification <= 1.01 || dragIdx >= 0) return;
       if (!baseCenters) { recordCenters(); e.classList.add('mag'); }
       mx = document.body.classList.contains('vert') ? ev.clientY : ev.clientX;
       if (!raf) raf = requestAnimationFrame(magFrame);
@@ -604,9 +680,12 @@
   const W_clock = () => {
     const e = el('button', 'click stack', `<div class="time tabnum"><span class="hm"></span><span class="s"></span><span class="ap"></span></div><div class="date"></div>`);
     e.onclick = () => openPanel('calendar', e);
-    let last = '';
+    let last = '', clockTimer;
     function upd() {
-      const d = new Date();
+      clearTimeout(clockTimer);
+      if (sleeping) return;
+      const d = new Date(), period = S.showSeconds ? 1000 : 60000;
+      clockTimer = setTimeout(upd, period - d.getTime() % period + 10);
       let h = d.getHours(); const ap = h >= 12 ? 'pm' : 'am';
       if (!S.clock24) { h = h % 12 || 12; }
       const hm = `${S.clock24 ? pad(h) : h}:${pad(d.getMinutes())}`;
@@ -614,15 +693,14 @@
         const box = $('.hm', e);
         box.innerHTML = [...hm].map((c, i) => `<span class="digit${last && last[i] !== c ? ' roll' : ''}">${c}</span>`).join('');
         last = hm;
-        $('.date', e).textContent = cap(`${WD[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`);
+        put($('.date', e), cap(`${WD[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`));
       }
-      $('.s', e).textContent = S.showSeconds ? pad(d.getSeconds()) : '';
+      put($('.s', e), S.showSeconds ? pad(d.getSeconds()) : '');
       $('.s', e).style.display = S.showSeconds ? '' : 'none';
-      $('.ap', e).textContent = S.clock24 ? '' : ap;
+      put($('.ap', e), S.clock24 ? '' : ap);
     }
     upd();
-    const iv = setInterval(upd, 1000);
-    return { el: e, update: () => { last = ''; upd(); }, destroy: () => clearInterval(iv) };
+    return { el: e, update: upd, destroy: () => clearTimeout(clockTimer) };
   };
 
   // ---------- system (cpu/ram)
@@ -633,8 +711,8 @@
     return {
       el: e,
       update() {
-        $('.bar.c i', e).style.width = T.cpu + '%'; $('.v.c', e).textContent = T.cpu + '%'; lvl($('.bar.c', e), T.cpu);
-        $('.bar.m i', e).style.width = T.mem + '%'; $('.v.m', e).textContent = T.mem + '%'; lvl($('.bar.m', e), T.mem);
+        if ($('.v.c', e).textContent !== T.cpu + '%') { $('.bar.c i', e).style.width = T.cpu + '%'; $('.v.c', e).textContent = T.cpu + '%'; lvl($('.bar.c', e), T.cpu); }
+        if ($('.v.m', e).textContent !== T.mem + '%') { $('.bar.m i', e).style.width = T.mem + '%'; $('.v.m', e).textContent = T.mem + '%'; lvl($('.bar.m', e), T.mem); }
       },
     };
   };
@@ -647,7 +725,7 @@
       el: e,
       update() {
         const sc = T.screen || { total: 0, hours: [] };
-        $('.val', e).textContent = fmtDur(sc.total || 0);
+        put($('.val', e), fmtDur(sc.total || 0));
         const h = new Date().getHours();
         const hrs = sc.hours || [];
         const slice = []; for (let i = h - 7; i <= h; i++) slice.push(hrs[(i + 24) % 24] || 0);
@@ -694,7 +772,7 @@
     return { liquid: false, title: m ? m.title : 'Nada sonando', sub: m ? m.artist || appLabel(m.app) : 'Pon música en cualquier app', playing: !!(m && m.playing), cover: '', hue: m ? hash(m.title + m.artist) % 360 : 350, time: m ? m.position : 0, duration: m ? m.duration : 0, app: m ? appLabel(m.app) : '' };
   }
   const W_media = () => {
-    const e = el('div', '', `<button class="art">${I('music')}</button><button class="stack info"><span class="ttl"></span><span class="art2"></span></button><div class="ctl"><button class="pv" title="Anterior">${I('prev')}</button><button class="pp" title="Reproducir / pausar"></button><button class="nx" title="Siguiente">${I('next')}</button></div>`);
+    const e = el('div', '', `<button class="art" aria-label="Abrir reproductor">${I('music')}</button><button class="stack info"><span class="ttl"></span><span class="art2"></span></button><div class="ctl"><button class="pv" title="Anterior">${I('prev')}</button><button class="pp" title="Reproducir / pausar"></button><button class="nx" title="Siguiente">${I('next')}</button></div>`);
     e.addEventListener('wheel', (ev) => {
       ev.preventDefault();
       if (which() === 'liquid' && L && L.track) { const v = clamp((L.volume ?? 80) + (ev.deltaY < 0 ? 4 : -4), 0, 100); L.volume = v; api.liquid.cmd('volume', v); showDone(`Volumen de Liquid ${v}%`); return; }
@@ -775,10 +853,13 @@
         api.notify('SurfBar', `${timer.label}: ¡tiempo!`);
       }
     }
-    segs.pomodoro && segs.pomodoro.update();
-    if (current && current.name === 'timer') current.refresh();
+    clearTimeout(timerJob);
+    if (timer.running) timerJob = setTimeout(updTimer, sleeping ? Math.min(2147483647, timer.remaining * 1000) : 250);
+    if (!sleeping) segs.pomodoro?.update();
+    if (current?.name === 'timer') current.refresh();
+    current?.drawTimer?.();
   }
-  setInterval(() => { if (timer.running) updTimer(); }, 250);
+  let timerJob;
   const fmtClock = (s) => { s = Math.ceil(s); const h = Math.floor(s / 3600); return h ? `${h}:${pad(Math.floor(s % 3600 / 60))}:${pad(s % 60)}` : `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
   const ringSvg = () => `<svg class="ring" viewBox="0 0 36 36"><circle class="bg" cx="18" cy="18" r="15"/><circle class="fg" cx="18" cy="18" r="15" stroke-dasharray="94.25" stroke-dashoffset="0"/></svg>`;
   const W_pomodoro = () => {
@@ -798,10 +879,10 @@
 
   // ---------- small widgets
   const W_network = () => {
-    const e = el('button', 'click', `<div class="mini" style="grid-template-columns:auto auto"><span class="k" style="display:flex;gap:4px;align-items:center">${I('netdown')}</span><span class="v d tabnum" style="text-align:left"></span><span class="k" style="display:flex;gap:4px;align-items:center">${I('netup')}</span><span class="v u tabnum" style="text-align:left"></span></div>`);
+    const e = el('button', 'click', `<div class="mini" style="grid-template-columns:auto auto"><span class="k" style="display:flex;gap:4px;align-items:center">${I('netdown')}</span><span class="v d tabnum"></span><span class="k" style="display:flex;gap:4px;align-items:center">${I('netup')}</span><span class="v u tabnum"></span></div>`);
     $$('.ic', e).forEach((i) => { i.style.width = i.style.height = '13px'; });
     e.onclick = () => openPanel('system', e);
-    return { el: e, update() { $('.d', e).textContent = fmtRate(T.rx || 0); $('.u', e).textContent = fmtRate(T.tx || 0); } };
+    return { el: e, update() { put($('.d', e), fmtRate(T.rx || 0)); put($('.u', e), fmtRate(T.tx || 0)); } };
   };
   const W_battery = () => {
     const e = el('div', '', `<span class="bi">${I('battery')}</span><div class="stack"><span class="val tabnum">—</span><span class="lbl">Batería</span></div>`);
@@ -820,8 +901,8 @@
     e.onclick = () => openPanel('calendar', e);
     const upd = () => { const d = new Date(); $('.day', e).textContent = d.getDate(); $('.w', e).textContent = cap(d.toLocaleDateString('es-MX', { weekday: 'long' })); $('.m', e).textContent = cap(MONTHS[d.getMonth()]) + ' ' + d.getFullYear(); };
     upd();
-    const iv = setInterval(upd, 60000);
-    return { el: e, update: upd, destroy: () => clearInterval(iv) };
+    const iv = visualTimer(upd, 60000);
+    return { el: e, update: upd, destroy: iv };
   };
   const W_worldclock = () => {
     const e = el('div', '', `${I('globe')}<div class="stack"><span class="val t tabnum"></span><span class="lbl c"></span></div>`);
@@ -832,8 +913,8 @@
       e.title = `${c[1]} · ${t.day} · ${t.rel}`;
     };
     upd();
-    const iv = setInterval(upd, 15000);
-    return { el: e, update: upd, destroy: () => clearInterval(iv) };
+    const iv = visualTimer(upd, 15000);
+    return { el: e, update: upd, destroy: iv };
   };
   const W_disk = () => {
     const e = el('button', 'click', `${I('disk')}<div class="stack" style="width:92px;gap:4px"><span class="lbl t"></span><div class="bar"><i></i></div></div>`);
@@ -857,8 +938,8 @@
       $('.w', e).textContent = next ? (soon ? `Hoy · ${soon}` : `${next.date === today ? 'Hoy' : relDay(next.date)}${next.time ? ' · ' + next.time : ''}`) : 'Agenda libre';
     };
     upd();
-    const iv = setInterval(upd, 60000);
-    return { el: e, update: upd, destroy: () => clearInterval(iv) };
+    const iv = visualTimer(upd, 60000);
+    return { el: e, update: upd, destroy: iv };
   };
   const relDay = (date) => { const d = new Date(date + 'T12:00:00'); const diff = Math.round((d - new Date(ymd(new Date()) + 'T12:00:00')) / 86400000); return diff === 1 ? 'Mañana' : diff > 1 && diff < 7 ? cap(d.toLocaleDateString('es-MX', { weekday: 'long' })) : `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`; };
 
@@ -866,12 +947,12 @@
   // ================================================================== v1.1 widgets
   const dayPct = () => { const n = new Date(); return ((n.getHours() * 3600 + n.getMinutes() * 60 + n.getSeconds()) / 86400) * 100; };
   const yearPct = () => { const n = new Date(), a = new Date(n.getFullYear(), 0, 1), b = new Date(n.getFullYear() + 1, 0, 1); return ((n - a) / (b - a)) * 100; };
-  const ticker = (fn, ms) => { fn(); const iv = setInterval(fn, ms); return () => clearInterval(iv); };
+  const ticker = (fn, ms) => { fn(); return visualTimer(fn, ms); };
   const btnW = (icon, title, onClick) => () => { const e = el('button', 'click', I(icon)); e.title = title; e.style.padding = '0'; e.style.width = 'calc(var(--bar) - 10px)'; e.style.justifyContent = 'center'; e.onclick = () => onClick(e); return { el: e }; };
   const infoW = (icon, render, ms, onClick) => () => {
     const e = el(onClick ? 'button' : 'div', onClick ? 'click' : '', `<span class="wi">${I(icon)}</span><div class="stack"><span class="val v"></span><span class="lbl l"></span></div>`);
     if (onClick) e.onclick = () => onClick(e);
-    const upd = () => { const r = render(); if (!r) return; $('.v', e).textContent = r[0]; $('.l', e).textContent = r[1]; if (r[2]) $('.wi', e).innerHTML = I(r[2]); if (r[3]) e.title = r[3]; };
+    const upd = () => { const r = render(); if (!r) return; put($('.v', e), r[0]); put($('.l', e), r[1]); if (r[2]) put($('.wi', e), I(r[2]), true); if (r[3]) e.title = r[3]; };
     const stop = ms ? ticker(upd, ms) : (upd(), null);
     return { el: e, update: upd, destroy: () => stop && stop() };
   };
@@ -888,8 +969,14 @@
     reset() { this.acc = 0; this.running = false; swUpd(); },
     ms() { return this.acc + (this.running ? Date.now() - this.t0 : 0); } };
   const fmtSw = (ms) => { const s = Math.floor(ms / 1000); return `${s >= 3600 ? Math.floor(s / 3600) + ':' : ''}${pad(Math.floor(s % 3600 / 60))}:${pad(s % 60)}.${Math.floor(ms % 1000 / 100)}`; };
-  function swUpd() { segs.stopwatch && segs.stopwatch.update(); }
-  setInterval(() => { if (stopwatch.running) swUpd(); }, 100);
+  let stopwatchJob;
+  function swUpd() {
+    clearTimeout(stopwatchJob);
+    if (!sleeping && segs.stopwatch) {
+      segs.stopwatch.update();
+      if (stopwatch.running) stopwatchJob = setTimeout(swUpd, 100);
+    }
+  }
   const W_stopwatch = () => {
     const e = el('button', 'click', `${I('timer')}<div class="stack"><span class="lbl">Cronómetro</span><span class="bigtime tabnum t"></span></div>`);
     e.title = 'Clic: iniciar/pausar · clic derecho: reiniciar';
@@ -944,7 +1031,6 @@
     try { const r = await api.net.rates('BTC'); btcVal = r.rates.USD || null; } catch { /* offline */ }
     segs.fx && segs.fx.update(); segs.crypto && segs.crypto.update();
   }
-  setInterval(() => { if (S && (S.widgets.includes('fx') || S.widgets.includes('crypto'))) loadFx(); }, 30 * 60 * 1000);
   const W_fx = infoW('money', () => { const [a, b] = S.fxPair.split('-'); return [fxVal ? `$${C.fmtNum(fxVal, 2)}` : '—', `1 ${a} en ${b}`]; }, 0, () => openPanel('search', segs.search && segs.search.el, { force: true, query: `100 ${S.fxPair.split('-')[0].toLowerCase()} a ${S.fxPair.split('-')[1].toLowerCase()}` }));
   const W_crypto = infoW('bitcoin', () => [btcVal ? `$${Math.round(btcVal).toLocaleString('en-US')}` : '—', 'Bitcoin · USD'], 0);
   // calendar-ish
@@ -966,7 +1052,7 @@
     return { name: n[1], emoji: n[2], illum: Math.round((1 - Math.cos((2 * Math.PI * p) / 29.53)) / 2 * 100) };
   }
   const W_moon = () => {
-    const e = el('div', '', `<span class="mo" style="font-size:calc(var(--bar)*.42);line-height:1"></span><div class="stack"><span class="val n"></span><span class="lbl i"></span></div>`);
+    const e = el('div', '', `<span class="mo"></span><div class="stack"><span class="val n"></span><span class="lbl i"></span></div>`);
     const upd = () => { const m = moonPhase(); $('.mo', e).textContent = m.emoji; $('.n', e).textContent = m.name; $('.i', e).textContent = `${m.illum}% iluminada`; };
     return { el: e, update: upd, destroy: ticker(upd, 3600000) };
   };
@@ -976,14 +1062,12 @@
   const W_wind = infoW('wind', () => (WX ? [`${WX.wind} ${WX.units === 'f' ? 'mph' : 'km/h'}`, `Humedad ${WX.humidity}%`] : ['—', 'Viento']), 600000, (e) => openPanel('weather', e));
   let AIR = null;
   async function loadAir() { try { AIR = await api.net.air(); } catch { AIR = null; } segs.air && segs.air.update(); segs.uv && segs.uv.update(); }
-  setInterval(() => { if (S && (S.widgets.includes('air') || S.widgets.includes('uv'))) loadAir(); }, 30 * 60 * 1000);
   const uvLabel = (u) => (u < 3 ? 'Bajo' : u < 6 ? 'Moderado' : u < 8 ? 'Alto' : u < 11 ? 'Muy alto' : 'Extremo');
   const W_uv = infoW('sun', () => (AIR && AIR.uv != null ? [`UV ${Math.round(AIR.uv)}`, uvLabel(AIR.uv)] : ['UV —', 'Índice UV']), 0);
   const W_air = infoW('leaf', () => (AIR ? [`AQI ${AIR.aqi}`, AIR.label] : ['AQI —', 'Calidad del aire']), 0);
   // network
   let IP = null, PING = null;
   async function loadNet() { try { IP = await api.net.ip(); } catch { IP = null; } try { PING = await api.net.ping(); } catch { PING = null; } segs.ip && segs.ip.update(); segs.ping && segs.ping.update(); }
-  setInterval(() => { if (segs.ip || segs.ping) loadNet(); }, 30000);
   const W_ip = infoW('globe', () => [IP || '—', 'IP local'], 0, () => { if (IP) { api.copy(IP); toast('IP copiada', { icon: 'copy' }); } });
   const W_ping = infoW('signal', () => [PING == null ? 'Sin conexión' : `${PING} ms`, 'Latencia'], 0, () => loadNet());
   const W_uptime = infoW('power', () => [fmtDur(T.uptime || 0), 'Encendida'], 60000);
@@ -1000,10 +1084,9 @@
   const W_wintray = btnW('chevronUp', 'Mostrar la barra de Windows y su bandeja un momento', async () => { const ok = await api.sys.peekTaskbar(); if (!ok) toast('Solo en Windows con la barra oculta', { icon: 'desktop' }); });
   // system care widgets
   let CLEAN = null;
-  async function loadClean() { try { CLEAN = await api.care.scan(); } catch { CLEAN = null; } segs.cleaner && segs.cleaner.update(); }
-  const totalClean = () => (CLEAN ? CLEAN.items.reduce((n, i) => n + i.bytes, 0) + ((CLEAN.recycle && CLEAN.recycle.bytes) || 0) : 0);
+  async function loadClean() { try { CLEAN = await api.care.scan(true); } catch { CLEAN = null; } segs.cleaner && segs.cleaner.update(); }
+  const totalClean = () => (CLEAN ? CLEAN.items.reduce((n, i) => n + (i.review ? 0 : i.bytes), 0) + ((CLEAN.recycle && CLEAN.recycle.bytes) || 0) : 0);
   const W_cleaner = infoW('spark', () => [CLEAN ? fmtBytes(totalClean()) : '—', 'para liberar'], 0, (e) => openPanel('optimize', e, { tab: 'clean' }));
-  setInterval(() => { if (S && S.widgets.includes('cleaner')) loadClean(); }, 30 * 60 * 1000);
   const W_usb = btnW('usb', 'Expulsar una memoria USB', (e) => openPanel('usb', e));
   // 1.14 · Claude Code usage, read from this PC's own logs (idea from Norbanner and Lucent)
   let CLAUDE = null;
@@ -1098,11 +1181,11 @@
   const W_spacer = () => { const e = el('div', ''); e.style.cssText = 'width:calc(var(--bar)*.6);background:transparent;padding:0'; return { el: e }; };
   const W_separator = () => { const e = el('div', ''); e.style.cssText = 'width:1px;padding:0;margin:0 2px;height:55%;align-self:center;background:var(--line)'; return { el: e }; };
   // reminders
-  setInterval(() => {
+  function remind() {
     if (!S) return;
     if (S.remindWater) { const last = +(sessionStorage.getItem('surf-water-at') || 0); if (Date.now() - last > S.waterEvery * 60000) { sessionStorage.setItem('surf-water-at', String(Date.now())); if (last) { toast('Hora de un vaso de agua 💧', { icon: 'drop', ms: 6000 }); api.notify('SurfBar', 'Hora de un vaso de agua 💧'); } } }
     if ((S.remindBreaks || S.widgets.includes('breaks')) && Date.now() - lastBreak > S.breakEvery * 60000) { lastBreak = Date.now(); toast('Pausa activa: estira y mira lejos 20 s', { icon: 'coffee', ms: 8000 }); api.notify('SurfBar', 'Pausa activa: estira y mira lejos 20 segundos'); }
-  }, 60000);
+  }
 
   // ================================================================== v1.1 panels
   function ClipboardPanel() {
@@ -1351,85 +1434,162 @@
     return { el: e, cleanup: () => previews.forEach((p) => p.destroy()), onSettings: () => {} };
   }
 
-  // ---------- Optimizar: cleanup, startup apps, heavy processes, power plan, disks
+  // ---------- Optimizar: what can be freed, what opens with Windows, what is heavy now, and what SurfBar itself costs
   function OptimizePanel(opts) {
-    let tab = opts.tab || 'clean';
-    const e = el('section', 'settings optp', head('Optimizar', 'Más espacio, arranque más rápido, menos carga') + '<div class="otabs segctl"></div><div class="pbody"></div>');
+    let tab = opts.tab || 'summary', turn = 0, stop = null, job = false, sort = 'memMB';
+    const e = el('section', 'settings optp', head('Optimizar', 'Todo lo que ves aquí está medido en tu PC') + '<div class="otabs segctl" role="tablist"></div><div class="pbody"></div>');
     wireClose(e);
-    const tabsEl = $('.otabs', e), body = $('.pbody', e);
-    const TABS = [['clean', 'Limpieza'], ['tweaks', 'Ajustes rápidos'], ['startup', 'Al iniciar'], ['procs', 'Procesos'], ['power', 'Energía'], ['disks', 'Discos']];
-    tabsEl.innerHTML = TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'sel' : ''}">${l}</button>`).join('');
-    $$('button', tabsEl).forEach((b) => { b.onclick = () => { tab = b.dataset.t; $$('button', tabsEl).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; });
-    const wait = (t) => { body.innerHTML = `<div class="empty">${t}</div>`; };
-    async function draw() {
-      if (tab === 'clean') {
-        wait('Analizando… (solo lee, no borra nada)');
-        let r; try { r = await api.care.scan(); } catch { wait('No se pudo analizar.'); return; }
+    const tabsEl = $('.otabs', e), body = $('.pbody', e), care = api.care;
+    const TABS = [['summary', 'Resumen'], ['clean', 'Limpieza'], ['startup', 'Al iniciar'], ['procs', 'Procesos'], ['tweaks', 'Ajustes'], ['power', 'Energía'], ['disks', 'Discos'], ['surf', 'SurfBar']];
+    tabsEl.innerHTML = TABS.map(([k, l]) => `<button role="tab" data-t="${k}">${l}</button>`).join('');
+    const open = (t) => { tab = t; draw(); };
+    $$('button', tabsEl).forEach((b) => { b.onclick = () => open(b.dataset.t); });
+    const note = (t) => `<div class="onote">${t}</div>`, wait = (t) => { body.innerHTML = `<div class="empty">${t}</div>`; };
+    const row = (t, s, end, cls = '') => `<div class="srow ${cls}"><div class="tx"><div class="t">${t}</div><div class="s">${s}</div></div>${end}</div>`;
+    const sw = (on, attrs, label) => `<button class="sw2${on ? ' on' : ''}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" ${attrs}></button>`;
+    const flip = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-checked', on); };
+    const oops = (err) => toast(cleanErr(err), { error: true });
+    const n1 = (n, one, many) => `${n.toLocaleString('es-MX')} ${n === 1 ? one : many}`;
+    // Windows' own questions take the focus: they must not close this panel
+    const held = async (fn) => { holdBlur++; try { return await fn(); } finally { setTimeout(() => holdBlur--, 400); } };
+    const change = async (...a) => { try { if (await care.change(...a)) return true; toast('Windows no aceptó el cambio', { error: true }); } catch (err) { oops(err); } return false; };
+    const off = care.progress((p) => { const s = $('.prog', body); if (s) s.textContent = `${p.label} · ${n1(p.checked || 0, 'archivo revisado', 'archivos revisados')}`; });
+    // a long read: says where it is and can be cancelled
+    async function reading(title, fn) {
+      body.innerHTML = `<div class="empty"><b>${title}</b><span class="prog">Solo lee, no borra nada</span><button class="btn sm">Cancelar</button></div>`; $('.btn', body).onclick = () => care.cancel();
+      job = true; try { return await fn(); } finally { job = false; }
+    }
+    const cleaned = (r) => { if (r.cancelled && !r.removed && !r.recycled) return toast('No se borró nada'); toast([r.removed ? `Liberaste ${fmtBytes(r.freed)}` : '', r.recycled ? `${n1(r.recycled, 'instalador', 'instaladores')} en la papelera` : '', r.skipped ? `${n1(r.skipped, 'archivo en uso se dejó', 'archivos en uso se dejaron')}` : ''].filter(Boolean).join(' · ') || 'No había nada que borrar', { icon: 'spark', ms: 6000 }); };
+
+    const views = {
+      async summary(live) {
+        const log = async () => {
+          const h = (await care.state()).history || [], box = $('.olog', body); if (!live() || !box) return;
+          const val = (v) => v === true ? 'activado' : v === false ? 'desactivado' : ({ auto: 'automático', light: 'ligero', full: 'completo', off: 'nunca', weekly: 'cada semana', monthly: 'cada mes' })[v] || 'cambiado';
+          box.innerHTML = h.length ? '<div class="sect">Lo último que hiciste</div>' + h.map((x) => row(esc(x.label), `${new Date(x.time).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })} · ${x.kind ? `${x.kind === 'plan' ? 'cambiado' : `antes ${val(x.before)}, ahora ${val(x.after)}`}${x.undone ? ' · deshecho' : ''}` : `${fmtBytes(x.freed || 0)} borrados${x.before != null && x.after != null ? ` · disco: ${fmtBytes(x.before)} libres antes, ${fmtBytes(x.after)} después` : ''}`}`, x.kind && !x.undone ? `<button class="btn sm un" data-id="${esc(x.id)}">${I('undo')}Deshacer</button>` : '')).join('') : '';
+          $$('.un', box).forEach((b) => { b.onclick = async () => { b.disabled = true; if (!await care.undo(b.dataset.id).catch(() => false)) toast('Ya cambió desde entonces: no lo toqué', { error: true }); log(); }; });
+        };
+        body.innerHTML = `<div class="empty"><b>Mira qué ocupa y qué frena tu PC</b><span>Analizar solo lee. Tú eliges qué hacer con lo que encuentre.</span><button class="btn pri an">${I('spark')}Analizar</button></div><div class="olog"></div>`; log();
+        $('.an', body).onclick = async () => {
+          const safe = (p) => p.catch(() => null);
+          const [scan, start, procs, disks, tw] = await reading('Analizando…', () => Promise.all([safe(care.scan()), safe(care.startup()), safe(care.procs()), safe(care.disks()), safe(care.tweaks())])); if (!live()) return;
+          if (scan?.cancelled) return draw();
+          const found = [], add = (weight, t, s, o) => found.push({ weight, t, s, ...o });
+          for (const d of disks || []) if (d.total && d.free / d.total < .1) add(1e15, `Al disco ${esc(d.letter)} le quedan ${fmtBytes(d.free)}`, `${Math.round(100 - d.free / d.total * 100)}% ocupado. Los archivos grandes son lo que más libera.`, { go: 'disks' });
+          const ids = (scan?.items || []).filter((i) => !i.review && !i.dev && i.bytes > 0), total = ids.reduce((n, i) => n + i.bytes, 0);
+          if (total) add(total, `${fmtBytes(total)} en temporales y cachés`, esc(ids.slice().sort((a, b) => b.bytes - a.bytes).slice(0, 4).map((i) => i.label).join(', ')) + '. Restos de más de un día y cachés que se crean otra vez.', { act: 'clean', on: true });
+          if (scan?.recycle?.items) add(scan.recycle.bytes || 0, `${fmtBytes(scan.recycle.bytes || 0)} en la papelera`, n1(scan.recycle.items, 'elemento', 'elementos'), { go: 'clean' });
+          const heavy = (procs || []).filter((p) => !p.protected && (p.cpu >= 20 || p.memMB >= 1500)).sort((a, b) => (b.cpu || 0) - (a.cpu || 0) || b.memMB - a.memMB)[0];
+          if (heavy) add(5e8, `${esc(heavy.title || heavy.name)} usa ${fmtBytes(heavy.memMB * 1048576)} de memoria${heavy.cpu != null ? ` y ${heavy.cpu}% del procesador` : ''}`, 'Es la app más pesada en este momento.', { go: 'procs' });
+          const auto = (start || []).filter((x) => x.enabled && x.editable); if (auto.length) add(4e8, `${n1(auto.length, 'app abre', 'apps abren')} junto con Windows`, esc(auto.slice(0, 5).map((x) => x.name).join(', ')), { go: 'startup' });
+          if (tw?.transparency) add(3, 'Transparencias de Windows encendidas', 'Apagarlas le quita trabajo a la tarjeta gráfica.', { act: 'transparency' });
+          if (tw?.animations) add(2, 'Animaciones de Windows encendidas', 'Sin ellas las ventanas aparecen al instante.', { act: 'animations' });
+          if (tw && tw.gameMode === false) add(1, 'Modo de juego apagado', 'Encendido, Windows da prioridad al juego.', { act: 'gameMode' });
+          found.sort((a, b) => b.weight - a.weight);
+          body.innerHTML = (found.length ? found.map((f, i) => row(f.t, f.s, f.go ? `<button class="btn sm" data-go="${f.go}">Ver</button>` : sw(f.on, `data-f="${i}"`, 'Elegir: ' + f.t))).join('') : '<div class="empty"><b>Todo en orden</b><span>No encontré nada que valga la pena cambiar.</span></div>')
+            + `<div class="ogo">${found.some((f) => f.act) ? `<button class="btn pri ap">${I('check')}Aplicar lo elegido</button>` : ''}<button class="btn re">Analizar otra vez</button></div><div class="olog"></div>`; log();
+          const paint = () => { const b = $('.ap', body); if (b) b.disabled = !found.some((f) => f.act && f.on); }; paint();
+          $$('[data-go]', body).forEach((b) => { b.onclick = () => open(b.dataset.go); });
+          $$('[data-f]', body).forEach((b) => { b.onclick = () => { const f = found[+b.dataset.f]; f.on = !f.on; flip(b, f.on); paint(); }; });
+          $('.re', body).onclick = () => { draw(); $('.an', body)?.click(); };
+          const ap = $('.ap', body); if (ap) ap.onclick = async () => {
+            ap.disabled = true; ap.textContent = 'Aplicando…';
+            for (const f of found.filter((x) => x.act && x.on)) if (f.act === 'clean') { try { cleaned(await held(() => care.clean(ids.map((i) => i.id)))); } catch (err) { oops(err); } } else if (await change('tweak', f.act, f.act === 'gameMode')) toast('Listo. Puedes deshacerlo aquí abajo.', { icon: 'check' });
+            loadClean(); if (live()) draw();
+          };
+        };
+      },
+      async clean(live) {
+        let r; try { r = await reading('Analizando…', () => care.scan()); } catch (err) { if (live()) wait(esc(cleanErr(err))); return; } if (!live()) return;
+        if (r.cancelled) { body.innerHTML = '<div class="empty"><b>Análisis cancelado</b><button class="btn sm">Analizar otra vez</button></div>'; $('.btn', body).onclick = draw; return; }
         CLEAN = r; segs.cleaner && segs.cleaner.update();
-        const sel = new Set(r.items.filter((i) => i.bytes > 0).map((i) => i.id));
-        const paint = () => {
-          const total = r.items.filter((i) => sel.has(i.id)).reduce((n, i) => n + i.bytes, 0);
-          body.innerHTML = r.items.map((i) => `<div class="srow"><div class="tx"><div class="t">${esc(i.label)}</div><div class="s">${esc(i.desc)} · ${i.files} archivos de más de 1 día</div></div><b class="tabnum" style="min-width:70px;text-align:right">${fmtBytes(i.bytes)}</b><button class="sw2${sel.has(i.id) ? ' on' : ''}" data-id="${i.id}"${i.bytes ? '' : ' disabled style="opacity:.35"'}></button></div>`).join('')
-            + (r.recycle ? `<div class="srow"><div class="tx"><div class="t">Papelera de reciclaje</div><div class="s">${r.recycle.items} elementos · se vacía con confirmación</div></div><b class="tabnum" style="min-width:70px;text-align:right">${fmtBytes(r.recycle.bytes || 0)}</b><button class="btn sm bin"${r.recycle.items ? '' : ' disabled'}>${I('trash')}Vaciar</button></div>` : '')
-            + `<div style="display:flex;gap:10px;align-items:center;padding:14px 0 4px"><button class="btn pri go"${total ? '' : ' disabled'}>${I('spark')}Limpiar ${fmtBytes(total)}</button><span class="muted" style="font-size:12px">Solo archivos regenerables de más de 24 h. Lo que esté en uso se salta.</span></div>`;
-          $$('.sw2[data-id]', body).forEach((b) => { b.onclick = () => { if (b.disabled) return; sel.has(b.dataset.id) ? sel.delete(b.dataset.id) : sel.add(b.dataset.id); paint(); }; });
-          const bin = $('.bin', body); if (bin) bin.onclick = async () => { holdBlur++; try { await api.sys.command('emptyTrash'); } finally { setTimeout(() => holdBlur--, 300); } setTimeout(draw, 1500); };
-          $('.go', body).onclick = async () => { const go = $('.go', body); go.disabled = true; go.textContent = 'Limpiando…'; const res = await api.care.clean([...sel]); toast(`Liberaste ${fmtBytes(res.freed)} · ${res.removed} archivos${res.skipped ? ` · ${res.skipped} en uso se dejaron` : ''}`, { icon: 'spark', ms: 6000 }); draw(); };
-        };
-        paint();
-      } else if (tab === 'startup') {
+        // developer caches and installers are never chosen for you
+        const sel = new Set(r.items.filter((i) => i.bytes > 0 && !i.dev && !i.review).map((i) => i.id)), size = new Map(r.items.flatMap((i) => i.review ? i.review.map((f) => [f.id, f.bytes]) : [[i.id, i.bytes]]));
+        const main = r.items.filter((i) => !i.review && !i.dev).sort((a, b) => b.bytes - a.bytes), dev = r.items.filter((i) => i.dev), rev = r.items.flatMap((i) => i.review || []).sort((a, b) => b.bytes - a.bytes);
+        const line = (i) => row(esc(i.label), esc(i.note || `${i.desc} · ${n1(i.files, 'archivo', 'archivos')} de más de 1 día · ${i.after || ''}`), `<b class="tabnum">${i.note ? '' : fmtBytes(i.bytes)}</b>${sw(sel.has(i.id), `data-id="${esc(i.id)}"${i.bytes ? '' : ' disabled'}`, i.label)}`, i.bytes ? '' : 'off');
+        body.innerHTML = main.map(line).join('')
+          + (r.recycle ? row('Papelera de reciclaje', `${n1(r.recycle.items, 'elemento', 'elementos')} · Windows te pregunta antes de vaciarla`, `<b class="tabnum">${fmtBytes(r.recycle.bytes || 0)}</b><button class="btn sm bin"${r.recycle.items ? '' : ' disabled'}>${I('trash')}Vaciar</button>`) : '')
+          + (dev.length ? '<div class="sect">Para desarrolladores</div>' + dev.map(line).join('') : '')
+          + (rev.length ? '<div class="sect">Instaladores viejos en Descargas · van a la papelera</div>' + rev.map((f) => row(esc(f.name), 'De hace más de 30 días', `<b class="tabnum">${fmtBytes(f.bytes)}</b>${sw(false, `data-id="${esc(f.id)}"`, f.name)}`)).join('') : '')
+          + `<div class="sect">Limpieza automática</div>${row('Limpiar sin preguntar', 'Solo miniaturas e iconos viejos, cuando no estés usando la PC', `<div class="segctl au">${[['off', 'Nunca'], ['weekly', 'Cada semana'], ['monthly', 'Cada mes']].map(([k, l]) => `<button data-k="${k}" class="${S.autoClean === k ? 'sel' : ''}">${l}</button>`).join('')}</div>`)}
+          <div class="ogo stick"><button class="btn pri go">${I('spark')}<span></span></button><span class="onote">No toca contraseñas, historial ni sesiones. Lo que esté en uso se salta.</span></div>`;
+        const go = $('.go', body), paint = () => { const t = [...sel].reduce((n, k) => n + (size.get(k) || 0), 0); $('span', go).textContent = `Limpiar ${fmtBytes(t)}`; go.disabled = !t; }; paint();
+        $$('.sw2[data-id]', body).forEach((b) => { b.onclick = () => { const k = b.dataset.id, on = !sel.has(k); if (on) sel.add(k); else sel.delete(k); flip(b, on); paint(); }; });
+        $$('.au button', body).forEach((b) => { b.onclick = async () => { if (await change('auto', 'autoClean', b.dataset.k)) $$('.au button', body).forEach((x) => x.classList.toggle('sel', x === b)); }; });
+        const bin = $('.bin', body); if (bin) bin.onclick = async () => { await held(() => api.sys.command('emptyTrash')); setTimeout(() => live() && draw(), 1500); };
+        go.onclick = async () => { go.disabled = true; $('span', go).textContent = 'Limpiando…'; try { cleaned(await held(() => care.clean([...sel]))); } catch (err) { oops(err); } if (live()) draw(); };
+      },
+      async startup(live) {
         wait('Leyendo las apps que abren con Windows…');
-        let list = []; try { list = await api.care.startup(); } catch { list = []; }
-        if (!list.length) { wait(P.isWin ? 'No hay apps configuradas para abrir al iniciar.' : 'Solo en Windows.'); return; }
-        body.innerHTML = `<div class="s muted" style="padding:4px 2px 8px;font-size:12px">Desactivar no desinstala nada: es el mismo interruptor del Administrador de tareas y se puede volver a activar.</div>` + list.map((a, i) => `<div class="srow"><div class="tx"><div class="t">${esc(a.name)}</div><div class="s" title="${esc(a.command)}">${a.source === 'machine' ? 'Para todos los usuarios · requiere administrador' : a.source === 'folder' ? 'Carpeta de inicio' : 'Tu usuario'} · ${esc(String(a.command).slice(0, 70))}</div></div>${a.editable ? `<button class="sw2${a.enabled ? ' on' : ''}" data-i="${i}"></button>` : `<span class="muted">${I('lock')}</span>`}</div>`).join('');
-        $$('.sw2[data-i]', body).forEach((b) => { b.onclick = async () => { const a = list[+b.dataset.i]; try { await api.care.setStartup(a.source, a.name, !a.enabled); a.enabled = !a.enabled; b.classList.toggle('on', a.enabled); toast(`${a.name}: ${a.enabled ? 'abrirá' : 'ya no abrirá'} al iniciar Windows`, { icon: 'power' }); } catch (err) { toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { error: true }); } }; });
-      } else if (tab === 'procs') {
-        wait('Midiendo…');
-        let list = []; try { list = await api.care.procs(); } catch { list = []; }
-        if (!list.length) { wait(P.isWin ? 'No pude leer los procesos.' : 'Solo en Windows.'); return; }
-        const max = Math.max(...list.map((p) => p.memMB), 1);
-        body.innerHTML = list.map((p, i) => `<div class="srow"><div class="tx"><div class="t">${esc(p.title || p.name)}${p.count > 1 ? ` <span class="muted">×${p.count}</span>` : ''}</div><div class="s">${esc(p.name)} · ${p.memMB} MB</div><div class="bar" style="margin-top:6px;height:5px"><i style="width:${(p.memMB / max) * 100}%"></i></div></div>${p.protected ? `<span class="muted" title="Proceso del sistema">${I('lock')}</span>` : `<button class="btn sm cl" data-i="${i}">Cerrar</button>`}</div>`).join('');
-        $$('.cl', body).forEach((b) => { b.onclick = async () => {
-          const p = list[+b.dataset.i]; const force = b.dataset.force === '1';
-          try { const n = await api.care.closeProc(p.name, force); if (n) { toast(`${p.name} cerrado`, { icon: 'check' }); setTimeout(draw, 800); } else { b.dataset.force = '1'; b.classList.add('pri'); b.textContent = 'Forzar cierre'; toast(`${p.name} no tiene ventana para cerrar o pidió confirmación · clic otra vez para forzar (perderás lo no guardado)`, { icon: 'chip', ms: 7000 }); } }
-          catch (err) { toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { error: true }); }
-        }; });
-      } else if (tab === 'power') {
-        wait('Leyendo planes…');
-        let r = { plans: [] }; try { r = await api.care.plans(); } catch { /* none */ }
-        const KNOWN = [['balanced', '381b4222-f694-41f0-9685-ff5bb260df2e', 'Equilibrado', 'Lo recomendado por Windows'], ['high', '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'Alto rendimiento', 'Más velocidad, más consumo'], ['saver', 'a1841308-3334-4fc9-8f63-a17a2d0f9b03', 'Economizador', 'Más batería, menos velocidad']];
-        const avail = KNOWN.filter(([, g]) => r.plans.some((p) => p.guid === g));
-        if (!avail.length) { wait(P.isWin ? 'Este equipo usa los modos de energía de Configuración.' : 'Solo en Windows.'); return; }
-        body.innerHTML = `<div class="kpis">${avail.map(([k, g, n, d]) => `<button class="kpi pl${r.active === g ? ' cur' : ''}" data-k="${k}" style="text-align:left"><div class="k">${d}</div><div class="v" style="font-size:16px">${n}${r.active === g ? ' ✓' : ''}</div></button>`).join('')}</div><div class="s muted" style="padding:8px 4px;font-size:12px">Puedes volver al plan anterior cuando quieras.</div>`;
-        $$('.pl', body).forEach((b) => { b.onclick = async () => { const ok = await api.care.setPlan(b.dataset.k); toast(ok ? 'Plan de energía cambiado' : 'No se pudo cambiar el plan', { error: !ok, icon: 'bolt' }); draw(); }; });
-      } else if (tab === 'tweaks') {
-        wait('Leyendo ajustes…');
-        let t = null; try { t = await api.care.tweaks(); } catch { /* not Windows */ }
-        if (!t) { wait('Solo en Windows.'); return; }
-        // [key, title, what it does, value that saves resources]
-        const SW = [
-          ['transparency', 'Efectos de transparencia', 'El vidrio de Inicio, la barra y las ventanas. Apagado, la tarjeta gráfica trabaja menos y algunas PCs se sienten más ágiles.', false],
-          ['animations', 'Animaciones de Windows', 'Ventanas que crecen al abrir y se encogen al minimizar. Apagadas, todo aparece al instante.', false],
-          ['gameMode', 'Modo de juego', 'Cuando juegas, Windows da prioridad al juego y pospone actualizaciones y tareas de fondo.', true],
-        ];
-        body.innerHTML = `<div class="s muted" style="padding:2px 4px 10px;font-size:12px">Son los mismos ajustes de Configuración de Windows: cámbialos cuando quieras, nada se borra.</div>
-          ${SW.map(([k, n, d, eco]) => `<div class="srow"><div class="tx"><div class="t">${n}${t[k] !== eco ? ' <span class="chip-btn" style="cursor:default;font-size:10.5px;padding:1px 7px">puede ir más rápido</span>' : ''}</div><div class="s">${d}</div></div><button class="sw2 tw${t[k] ? ' on' : ''}" data-k="${k}"></button></div>`).join('')}
-          <div class="sect">Arreglos de un clic</div>
-          <div class="srow"><div class="tx"><div class="t">Vaciar la caché de DNS</div><div class="s">Si una página no carga o carga una versión vieja. Windows vuelve a preguntar las direcciones; no se pierde nada.</div></div><button class="btn sm fdns">${I('globe')}Vaciar</button></div>
-          <div class="srow"><div class="tx"><div class="t">Reiniciar el Explorador de Windows</div><div class="s">Si el escritorio, los iconos o las ventanas del Explorador se traban. Las carpetas abiertas se cierran; tus apps siguen abiertas.</div></div><button class="btn sm fexp">${I('undo')}Reiniciar</button></div>`;
-        $$('.tw', body).forEach((b) => { b.onclick = async () => { const k = b.dataset.k; try { await api.care.setTweak(k, !t[k]); toast('Listo. Puedes volver a cambiarlo cuando quieras.', { icon: 'spark' }); } catch (err) { toast(cleanErr(err), { error: true }); } draw(); }; });
-        $('.fdns', body).onclick = async () => { const ok = await api.care.flushDns().catch(() => false); toast(ok ? 'Caché de DNS vaciada' : 'No se pudo vaciar la caché', { error: !ok, icon: 'globe' }); };
-        $('.fexp', body).onclick = async () => {
-          if (!confirm('¿Reiniciar el Explorador de Windows? Las carpetas abiertas se cerrarán; tus apps no.')) return;
-          await api.care.restartExplorer(); toast('Explorador reiniciado', { icon: 'undo' });
+        const list = (await care.startup().catch(() => [])).sort((a, b) => b.enabled - a.enabled || b.editable - a.editable || a.name.localeCompare(b.name)); if (!live()) return;
+        if (!list.length) return wait(P.isWin ? 'No hay apps configuradas para abrir al iniciar.' : 'Solo en Windows.');
+        body.innerHTML = note('Desactivar no desinstala nada: es el mismo interruptor del Administrador de tareas.') + list.map((a, i) => row(esc(a.name), `<span title="${esc(a.command)}">${a.source === 'machine' ? 'Para todos los usuarios · requiere administrador' : a.source === 'folder' ? 'Carpeta de inicio' : 'Tu usuario'} · ${esc(String(a.command).slice(0, 90))}</span>`, a.editable ? sw(a.enabled, `data-i="${i}"`, a.name) : `<span class="muted" title="Requiere administrador">${I('lock')}</span>`)).join('');
+        $$('.sw2[data-i]', body).forEach((b) => { b.onclick = async () => { const a = list[+b.dataset.i]; b.disabled = true; if (await change('startup', a.name, !a.enabled, a.source)) { a.enabled = !a.enabled; flip(b, a.enabled); toast(`${a.name}: ${a.enabled ? 'abrirá' : 'ya no abrirá'} al iniciar Windows`, { icon: 'power' }); } b.disabled = false; }; });
+      },
+      async procs(live) {
+        wait('Midiendo…'); const forced = new Set(); let list = [], hover = false, busy = false;
+        const paint = () => {
+          const l = list.slice().sort((a, b) => (b[sort] || 0) - (a[sort] || 0) || b.memMB - a.memMB).slice(0, 20), at = body.scrollTop;
+          body.innerHTML = `<div class="ohead">${note('Windows ya usa la memoria libre para que todo abra más rápido: «liberar RAM» a la fuerza lo haría más lento. Cerrar lo que no usas sí ayuda.')}<div class="segctl so"><button data-k="memMB">Memoria</button><button data-k="cpu">Procesador</button></div></div>`
+            + l.map((p) => row(`${esc(p.title || p.name)}${p.count > 1 ? ` <span class="muted">×${p.count}</span>` : ''}`, esc(p.name), `<span class="tabnum num">${p.cpu == null ? '—' : p.cpu + '%'}</span><b class="tabnum num">${fmtBytes(p.memMB * 1048576)}</b>${p.protected ? `<span class="muted lk" title="Proceso protegido">${I('lock')}</span>` : `<button class="btn sm cl${forced.has(p.name) ? ' danger' : ''}" data-n="${esc(p.name)}">${forced.has(p.name) ? 'Forzar' : 'Cerrar'}</button>`}`)).join('');
+          body.scrollTop = at; $$('.so button', body).forEach((b) => { b.classList.toggle('sel', b.dataset.k === sort); b.onclick = () => { sort = b.dataset.k; paint(); }; });
+          $$('.cl', body).forEach((b) => { b.onclick = async () => { const n = b.dataset.n, force = forced.has(n); b.disabled = true;
+            try { if (await care.closeProc(n, force)) { forced.delete(n); toast(`${n} cerrado`, { icon: 'check' }); } else { forced.add(n); toast(`${n} no se cerró solo. «Forzar» lo cierra ya, y pierdes lo que no hayas guardado.`, { icon: 'chip', ms: 7000 }); } } catch (err) { oops(err); } if (live()) load(); }; });
         };
-      } else if (tab === 'disks') {
-        let ds = []; try { ds = await api.care.disks(); } catch { ds = []; }
-        body.innerHTML = ds.map((d) => { const used = d.total ? 100 - (d.free / d.total) * 100 : 0; return `<div class="srow"><div class="tx"><div class="t">${esc(d.letter)} · ${fmtBytes(d.free)} libres de ${fmtBytes(d.total)}</div><div class="bar" style="margin-top:6px;height:7px"><i style="width:${used}%;${used > 90 ? 'background:#ff4d5e' : ''}"></i></div></div><b class="tabnum">${Math.round(used)}%</b></div>`; }).join('') || '<div class="empty">Sin discos.</div>';
-      }
+        // the list never moves under the pointer
+        const load = async (quiet) => { if (busy || quiet && hover) return; busy = true; const l = await care.procs().catch(() => []); busy = false; if (!live() || quiet && hover) return; list = Array.isArray(l) ? l : []; if (list.length) paint(); else wait(P.isWin ? 'No pude leer los procesos.' : 'Solo en Windows.'); };
+        body.onpointerenter = () => { hover = true; }; body.onpointerleave = () => { hover = false; };
+        await load(); if (live()) stop = visualTimer(() => load(true), 4000);
+      },
+      async tweaks(live) {
+        wait('Leyendo ajustes…'); const t = await care.tweaks().catch(() => null); if (!live()) return; if (!t) return wait('Solo en Windows.');
+        const SW = [['transparency', 'Efectos de transparencia', 'El vidrio de Inicio, la barra y las ventanas. Apagado, la tarjeta gráfica trabaja menos.'], ['animations', 'Animaciones de Windows', 'Ventanas que crecen al abrir y se encogen al minimizar. Apagadas, todo aparece al instante.'], ['gameMode', 'Modo de juego', 'Cuando juegas, Windows da prioridad al juego y pospone tareas de fondo.']];
+        body.innerHTML = note('Son los mismos ajustes de Configuración de Windows. Se deshacen desde Resumen.') + SW.map(([k, n, d]) => row(n, d, sw(t[k], `data-k="${k}"`, n))).join('')
+          + '<div class="sect">Arreglos de un clic</div>' + row('Vaciar la caché de DNS', 'Si una página no carga o carga una versión vieja.', `<button class="btn sm fdns">${I('globe')}Vaciar</button>`) + row('Reiniciar el Explorador de Windows', 'Si el escritorio o los iconos se traban. Las carpetas abiertas se cierran; tus apps siguen abiertas.', `<button class="btn sm fexp">${I('undo')}Reiniciar</button>`);
+        $$('[data-k]', body).forEach((b) => { b.onclick = async () => { const k = b.dataset.k; b.disabled = true; if (await change('tweak', k, !t[k])) { t[k] = !t[k]; flip(b, t[k]); } b.disabled = false; }; });
+        $('.fdns', body).onclick = async () => { const ok = await care.flushDns().catch(() => false); toast(ok ? 'Caché de DNS vaciada' : 'No se pudo vaciar la caché', { error: !ok, icon: 'globe' }); };
+        $('.fexp', body).onclick = async () => { if (!confirm('¿Reiniciar el Explorador de Windows? Las carpetas abiertas se cerrarán; tus apps no.')) return; await care.restartExplorer(); toast('Explorador reiniciado', { icon: 'undo' }); };
+      },
+      async power(live) {
+        wait('Leyendo planes…'); const [r, st] = await Promise.all([care.plans().catch(() => ({ plans: [] })), care.state().catch(() => ({}))]); if (!live()) return;
+        const KNOWN = [['381b4222-f694-41f0-9685-ff5bb260df2e', 'Equilibrado', 'Lo que recomienda Windows'], ['8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'Alto rendimiento', 'Más velocidad, más consumo y calor'], ['a1841308-3334-4fc9-8f63-a17a2d0f9b03', 'Economizador', 'Más batería, menos velocidad']].filter(([g]) => r.plans.some((p) => p.guid === g));
+        if (!KNOWN.length) return wait(P.isWin ? 'Este equipo usa los modos de energía de Configuración.' : 'Solo en Windows.');
+        body.innerHTML = (st.turbo ? note('El modo turbo está encendido y ya eligió el plan. Apágalo en SurfBar para cambiarlo.') : '') + KNOWN.map(([g, n, d]) => row(n, d, r.active === g ? `<span class="muted">En uso</span>${I('check')}` : `<button class="btn sm pl" data-g="${g}"${st.turbo ? ' disabled' : ''}>Usar</button>`)).join('');
+        $$('.pl', body).forEach((b) => { b.onclick = async () => { b.disabled = true; if (await change('plan', 'plan', b.dataset.g)) toast('Plan de energía cambiado', { icon: 'bolt' }); if (live()) draw(); }; });
+      },
+      async disks(live) {
+        const ds = await care.disks().catch(() => []); if (!live()) return;
+        body.innerHTML = (ds.map((d) => { const used = d.total ? 100 - d.free / d.total * 100 : 0; return `<div class="srow"><div class="tx"><div class="t">${esc(d.letter)} · ${fmtBytes(d.free)} libres de ${fmtBytes(d.total)}</div><div class="bar${used > 90 ? ' crit' : ''}"><i style="width:${used}%"></i></div></div><b class="tabnum">${Math.round(used)}%</b></div>`; }).join('') || '<div class="empty">Sin discos.</div>')
+          + `<div class="sect">Archivos grandes</div><div class="big">${note('Busca los 50 más pesados en tus carpetas. Aquí no se borra nada: te lleva a donde están.')}<button class="btn sm find">${I('search')}Buscar</button></div>`;
+        $('.find', body).onclick = async () => {
+          let r; try { r = await reading('Buscando los archivos más grandes…', () => care.large()); } catch (err) { oops(err); if (live()) draw(); return; } if (!live()) return;
+          body.innerHTML = r.items.length ? r.items.map((f, i) => row(esc(f.name), `<span title="${esc(f.path)}">${esc(f.path)}</span>`, `<b class="tabnum">${fmtBytes(f.bytes)}</b><button class="btn sm" data-i="${i}">Mostrar</button>`)).join('') : '<div class="empty">No encontré archivos.</div>';
+          $$('[data-i]', body).forEach((b) => { b.onclick = () => care.show(r.items[+b.dataset.i].path); });
+        };
+      },
+      async surf(live) {
+        const st = await care.state().catch(() => ({})); if (!live()) return;
+        body.innerHTML = row('Modo turbo', 'Para jugar o trabajo pesado: pausa el fondo animado, el visualizador, los gadgets y la búsqueda de archivos de SurfBar, y usa el plan de alto rendimiento si tu PC lo tiene. Al apagarlo todo vuelve a como estaba. No toca tus otras apps.', sw(st.turbo, 'data-tb', 'Modo turbo'))
+          + row('Rendimiento de SurfBar', 'Ligero quita el visualizador, el movimiento del fondo y el aumento de los iconos, y mide cada 2 segundos.', `<div class="segctl pf">${[['auto', 'Automático'], ['light', 'Ligero'], ['full', 'Completo']].map(([k, l]) => `<button data-k="${k}" class="${S.perfMode === k ? 'sel' : ''}">${l}</button>`).join('')}</div>`)
+          + '<div class="sect">Lo que SurfBar usa ahora mismo</div><div class="use"></div>';
+        $('[data-tb]', body).onclick = async (ev) => { const b = ev.currentTarget, on = !b.classList.contains('on'); b.disabled = true; try { if (await care.turbo(on)) { flip(b, on); toast(on ? 'Modo turbo encendido' : 'Modo turbo apagado: todo como estaba', { icon: 'bolt' }); } else toast('No se pudo cambiar el plan de energía', { error: true }); } catch (err) { oops(err); } b.disabled = false; };
+        $$('.pf button', body).forEach((b) => { b.onclick = async () => { if (await change('perf', 'perfMode', b.dataset.k)) $$('.pf button', body).forEach((x) => x.classList.toggle('sel', x === b)); }; });
+        const load = async () => {
+          const by = new Map(); for (const m of await care.metrics().catch(() => [])) { const o = by.get(m.name) || { cpu: 0, bytes: 0 }; o.cpu += m.cpu || 0; o.bytes += m.bytes || 0; by.set(m.name, o); } if (!live()) return;
+          const l = [...by].sort((a, b) => b[1].cpu - a[1].cpu || b[1].bytes - a[1].bytes), t = l.reduce((a, [, o]) => ({ cpu: a.cpu + o.cpu, bytes: a.bytes + o.bytes }), { cpu: 0, bytes: 0 });
+          const cell = (n, o, c = '') => `<div class="orow ${c}"><span>${esc(n)}</span><span>${o.cpu.toFixed(1)}%</span><span>${fmtBytes(o.bytes)}</span></div>`;
+          put($('.use', body), l.length ? '<div class="orow muted"><span>Parte</span><span>Procesador</span><span>Memoria</span></div>' + l.map(([n, o]) => cell(n, o)).join('') + cell('Total', t, 'tot') : '<div class="empty">Sin datos.</div>', true);
+        };
+        await load(); if (live()) stop = visualTimer(load, 2000);
+      },
+    };
+    function leave() { turn++; if (stop) { stop(); stop = null; } if (job) care.cancel(); body.onpointerenter = body.onpointerleave = null; }
+    function draw() {
+      leave(); const me = turn; $$('button', tabsEl).forEach((b) => { b.classList.toggle('sel', b.dataset.t === tab); b.setAttribute('aria-selected', b.dataset.t === tab); }); body.scrollTop = 0;
+      (views[tab] || views.summary)(() => me === turn).catch((err) => { if (me === turn) wait(esc(cleanErr(err))); });
     }
     draw();
-    return { el: e };
+    return { el: e, cleanup: () => { leave(); off?.(); } };
   }
 
   function UsbPanel() {
@@ -1765,7 +1925,12 @@
   // mouse move restarted it, so the dock stayed up while you kept moving). A panel open keeps the dock up.
   var tuckTimer = null; // var: settings can be applied before this line runs
   var TUCK_MS = 650;
-  function setTucked(v) { dock.classList.toggle('tucked', v); }
+  function setTucked(v) {
+    if (v === dock.classList.contains('tucked')) return;
+    dock.classList.toggle('tucked', v); syncView(); reportAreas();
+    if (timer.running) updTimer();
+    if (stopwatch.running) swUpd();
+  }
   function cancelTuck() { clearTimeout(tuckTimer); tuckTimer = null; }
   function scheduleTuck(ms = TUCK_MS) {
     if (!S || !S.autoHideDock || current || dragLock || tuckTimer || dock.classList.contains('tucked')) return;
@@ -1947,6 +2112,7 @@
     layer.append(p.el);
     panelSize.disconnect(); panelSize.observe(p.el);
     current = { name, anchor: anchor || (segs[name] && segs[name].el) || null, ...p };
+    syncView(); syncJobs(); reportAreas();
     positionPanel();
     setIgnore(false);
     api.focus();
@@ -1997,6 +2163,7 @@
   function closePanel(instant) {
     if (!current) return;
     const c = current; current = null;
+    syncView(); syncJobs(); reportAreas();
     c.cleanup && c.cleanup();
     if (instant) c.el.remove();
     else { c.el.classList.add('out'); setTimeout(() => c.el.remove(), 200); }
@@ -2009,7 +2176,7 @@
   api.onBlur(() => { if (holdBlur > 0) return; setTimeout(() => { if (!document.hasFocus() && holdBlur <= 0) closePanel(); }, 80); });
   window.addEventListener('resize', positionPanel);
 
-  const head = (title, sub, extra = '') => `<div class="phead"><div style="flex:1"><h3>${esc(title)}</h3>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>${extra}<button class="iconbtn x" title="Cerrar">${I('x')}</button></div>`;
+  const head = (title, sub, extra = '') => `<div class="phead"><div style="flex:1"><h3>${esc(title)}</h3>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>${extra}<button class="iconbtn x" title="Cerrar" aria-label="Cerrar">${I('x')}</button></div>`;
   const wireClose = (e) => { const x = $('.phead .x', e); if (x) x.onclick = () => closePanel(); };
 
   // ---------- search
@@ -2450,10 +2617,9 @@
         $$('[data-m]', box).forEach((b) => { b.onclick = () => { startTimer(b.dataset.m * 60, 'Temporizador'); drawTimer(); }; });
         if (busy) { $('.tp', box).onclick = () => { pauseTimer(); drawTimer(); }; $('.ts', box).onclick = () => { resetTimer(); drawTimer(); }; }
       }
-      $('.left', box).textContent = busy ? fmtClock(timer.remaining) : '';
+      put($('.left', box), busy ? fmtClock(timer.remaining) : '');
     }
     drawMusic(); drawTimer();
-    const second = setInterval(() => { drawMusic(); drawTimer(); }, 500);
     $$('.qlinks button', e).forEach((b) => { b.onclick = () => openPanel(b.dataset.p, null, { force: true, tab: b.dataset.t }); });
     const body = $('.pbody', e);
     const sv = $('.sv', e), sb = $('.sb', e);
@@ -2481,7 +2647,7 @@
     draw();
     refreshToggles();
     const iv = setInterval(refreshToggles, 5000);
-    return { el: e, refresh: () => { const st = body.scrollTop; draw(); body.scrollTop = st; $$('.trow', body).forEach((r) => { r.style.animation = 'none'; }); }, cleanup: () => { clearInterval(iv); clearInterval(second); } };
+    return { el: e, drawMusic, drawTimer, refresh: () => { const st = body.scrollTop; draw(); body.scrollTop = st; $$('.trow', body).forEach((r) => { r.style.animation = 'none'; }); }, cleanup: () => { clearInterval(iv); } };
   }
 
   // ---------- calendar
@@ -2491,7 +2657,7 @@
     let view = new Date(now.getFullYear(), now.getMonth(), 1);
     let selDay = ymd(now);
     let color = 'blue';
-    const e = el('section', 'cal', `<div class="phead"><span style="color:var(--accent)">${I('calendar')}</span><h3 class="mt"></h3><button class="btn sm today">Hoy</button><button class="iconbtn prev">${I('chevronL')}</button><button class="iconbtn next">${I('chevron')}</button><button class="iconbtn imp" title="Importar .ics">${I('import')}</button><button class="iconbtn x">${I('x')}</button></div><div class="body"><div class="grid7"></div><div class="agenda"><div class="sect ah"></div><div class="list"></div><form class="addform"><input class="field ti" placeholder="Nuevo evento… (ej. Dentista)" maxlength="120"><div class="row"><input class="field tm" type="time" style="width:120px"><button class="btn pri sm" type="submit" style="margin-left:auto">${I('plus')}Agregar</button></div><div class="colors"></div></form></div></div>`);
+    const e = el('section', 'cal', `<div class="phead"><span style="color:var(--accent)">${I('calendar')}</span><h3 class="mt"></h3><button class="btn sm today">Hoy</button><button class="iconbtn prev" aria-label="Mes anterior">${I('chevronL')}</button><button class="iconbtn next" aria-label="Mes siguiente">${I('chevron')}</button><button class="iconbtn imp" title="Importar .ics">${I('import')}</button><button class="iconbtn x" aria-label="Cerrar">${I('x')}</button></div><div class="body"><div class="grid7"></div><div class="agenda"><div class="sect ah"></div><div class="list"></div><form class="addform"><input class="field ti" placeholder="Nuevo evento… (ej. Dentista)" maxlength="120"><div class="row"><input class="field tm" type="time" style="width:120px"><button class="btn pri sm" type="submit" style="margin-left:auto">${I('plus')}Agregar</button></div><div class="colors"></div></form></div></div>`);
     wireClose(e);
     const grid = $('.grid7', e), lst = $('.list', e);
     $('.colors', e).innerHTML = Object.entries(EV_COLORS).map(([k, v]) => `<button type="button" data-c="${k}" style="background:${v};color:${v}" class="${k === color ? 'sel' : ''}"></button>`).join('');
@@ -2570,11 +2736,11 @@
     const e = el('section', 'data', head('Rendimiento', 'En vivo · último minuto y medio') + `<div class="pbody"><div class="kpis"><div class="kpi"><div class="k">CPU</div><div class="v c tabnum"></div></div><div class="kpi"><div class="k">Memoria</div><div class="v m tabnum"></div></div></div><div class="chartbox"><div class="h"><span>CPU y memoria</span><span><b style="color:${'#3d8bff'}">●</b> CPU <b style="color:#31d07c">●</b> RAM</span></div><canvas class="chart c1"></canvas></div><div class="chartbox"><div class="h"><span>Red</span><span class="nr tabnum"></span></div><canvas class="chart c2"></canvas></div><div class="kpis"><div class="kpi"><div class="k">Disco</div><div class="v dk tabnum"></div></div><div class="kpi"><div class="k">Encendida desde hace</div><div class="v up tabnum"></div></div></div></div>`);
     wireClose(e);
     const upd = () => {
-      $('.c', e).innerHTML = `${T.cpu}<small>%</small>`;
-      $('.m', e).innerHTML = `${T.mem}<small>% de ${fmtBytes(T.memTotal || 0)}</small>`;
-      $('.nr', e).textContent = `↓ ${fmtRate(T.rx || 0)}  ↑ ${fmtRate(T.tx || 0)}`;
-      $('.dk', e).innerHTML = T.disk ? `${fmtBytes(T.disk.free)}<small> libres de ${fmtBytes(T.disk.total)}</small>` : '—';
-      $('.up', e).textContent = fmtDur(T.uptime || 0);
+      put($('.c', e), `${T.cpu}<small>%</small>`, true);
+      put($('.m', e), `${T.mem}<small>% de ${fmtBytes(T.memTotal || 0)}</small>`, true);
+      put($('.nr', e), `↓ ${fmtRate(T.rx || 0)}  ↑ ${fmtRate(T.tx || 0)}`);
+      put($('.dk', e), T.disk ? `${fmtBytes(T.disk.free)}<small> libres de ${fmtBytes(T.disk.total)}</small>` : '—', true);
+      put($('.up', e), fmtDur(T.uptime || 0));
       const h = T.history || {};
       drawChart($('.c1', e), [{ data: h.cpu || [], color: '#3d8bff' }, { data: h.mem || [], color: '#31d07c' }], { max: 100 });
       drawChart($('.c2', e), [{ data: h.rx || [], color: '#22d3ee' }, { data: h.tx || [], color: '#ff8a1f' }]);
@@ -2784,14 +2950,14 @@
   const ACCENTS = ['#3d8bff', '#ff3d7f', '#ff3b3b', '#ff8a1f', '#ffcc1f', '#22c55e', '#14b8a6', '#22d3ee', '#8b5cf6', '#e8edf5'];
   function SettingsPanel(opts) {
     let exTw = null, osState = null; let tab = opts.tab || 'home', mineAsked = false, webOk = false; // webOk: the installed browsers are known, asked when the tab opens
-    const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabpane"></div></div>`);
+    const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs" aria-label="Secciones de ajustes"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabpane"></div></div>`);
     wireClose(e);
     const previews = [];
     const tabs = [['home', 'Inicio', 'star'], ['look', 'Fondo y color', 'image'], ['os', 'Sistema nuevo', 'brush'], ['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['browser', 'Navegador', 'globe'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
     const nav = $('.tabs', e);
     let pane = $('.tabpane', e);
     tabs.forEach(([k, l, ic]) => { const b = el('button', k === tab ? 'sel' : '', `${I(ic)}${l}`); b.dataset.k = k; b.onclick = () => { tab = k; $$('button', nav).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; nav.append(b); });
-    const row = (t, s, ctl, id) => `<div class="srow"${id ? ` data-id="${id}"` : ''}><div class="tx"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>${ctl}</div>`;
+    const row = (t, s, ctl, id) => `<div class="srow"${id ? ` data-id="${id}"` : ''}><div class="tx"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>${ctl.replace('data-k=', () => `aria-label="${esc(t)}" data-k=`)}</div>`;
     const sw = (k, v) => `<button class="sw2${v ? ' on' : ''}" data-k="${k}"></button>`;
     const slider = (k, min, max, step, v, fmt) => `<div class="slider"><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${((v - min) / (max - min)) * 100}%"><span class="v">${fmt(v)}</span></div>`;
     const segc = (k, opts2, v) => `<div class="segctl" data-k="${k}">${opts2.map(([val, l]) => `<button data-v="${val}" class="${String(v) === String(val) ? 'sel' : ''}">${l}</button>`).join('')}</div>`;
@@ -3326,16 +3492,23 @@
     T.volume = v; T.muted = false; lastVol = v; segs.volume && segs.volume.update(); api.sys.volume(v); showDone(`Volumen ${v}%`);
   }, { passive: false });
   api.onTick((t) => {
+    t = C.tickDiff(T, t);
+    if (sleeping || 'covered' in t) { Object.assign(T, t); syncView(); if (sleeping) return; }
     if (t.volume != null && lastVol != null && t.volume !== lastVol && segs.volume && !segs.volume.el.classList.contains('drag')) { const v = segs.volume.el; v.classList.remove('flash'); void v.offsetWidth; v.classList.add('flash'); }
     if (t.volume != null) lastVol = t.volume;
     T = { ...T, ...t };
     if (t.muted !== undefined) TOG.mute = !!t.muted;
-    for (const k of ['volume', 'system', 'screentime', 'network', 'disk', 'apps']) segs[k] && segs[k].update();
-    if (segs.toggles && t.muted !== undefined) segs.toggles.update();
+    if ('volume' in t || 'muted' in t) segs.volume?.update();
+    if ('cpu' in t || 'mem' in t) segs.system?.update();
+    if ('screen' in t) segs.screentime?.update();
+    if ('rx' in t || 'tx' in t) segs.network?.update();
+    if ('disk' in t) segs.disk?.update();
+    if ('windows' in t) segs.apps?.update();
+    if ('muted' in t) segs.toggles?.update();
     if (current && current.tick) current.tick();
   });
-  api.onMedia((m) => { M = m; segs.media && segs.media.update(); if (current && current.name === 'media') current.refresh(); });
-  if (api.onLiquid) api.onLiquid((l) => { L = l; segs.media && segs.media.update(); if (current && current.name === 'media') current.refresh(); });
+  api.onMedia((m) => { M = m; if (sleeping) return; segs.media?.update(); current?.drawMusic?.(); if (current && current.name === 'media') current.refresh(); });
+  if (api.onLiquid) api.onLiquid((l) => { L = l; if (sleeping) return; segs.media?.update(); current?.drawMusic?.(); if (current && current.name === 'media') current.refresh(); });
   // `SurfBar.exe --run "…"`: the same as typing it in the search and pressing Enter (1.14)
   if (api.onCliRun) api.onCliRun(async (text) => {
     const it = C.interpret(String(text || ''), { settings: S, toggles: TOG, volume: T.volume });
@@ -3367,10 +3540,9 @@
     requestAnimationFrame(() => requestAnimationFrame(() => dock.classList.remove('enter')));
     api.apps.list().then((a) => { APPS = a || []; if (current && current.refreshApps) current.refreshApps(); });
     setTimeout(() => api.apps.list(true).then((a) => { APPS = a || APPS; }), 30000);
-    refreshToggles(); setInterval(refreshToggles, 15000);
+    if (segs.toggles) refreshToggles();
     const uses = (...w) => w.some((x) => S.widgets.includes(x));
     if (uses('weather', 'sun', 'wind')) loadWeather();
-    setInterval(() => { if (uses('weather', 'sun', 'wind') || (current && current.name === 'weather')) loadWeather(); }, 15 * 60 * 1000);
     if (S.firstRun && !api.demo) setTimeout(() => openPanel('welcome', null), 900);
     else if (P.isWin && !api.demo && !S.hideTaskbar && !S.taskbarAsked) setTimeout(() => openPanel('replace', null), 1200);
     if (uses('cleaner')) setTimeout(loadClean, 20000);

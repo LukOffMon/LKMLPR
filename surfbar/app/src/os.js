@@ -26,6 +26,8 @@ function createOs(d) {
     emit: (ev, v) => files.forEach((w) => alive(w) && w.webContents.send('x:' + ev, v)),
   });
 
+  x.zipSweep();
+
   // ---------------------------------------------------------------- Archivos
   const files = new Set();
   const consoles = createTerminals(); // PowershellSurf, one per window
@@ -40,6 +42,9 @@ function createOs(d) {
       icon: path.join(d.assets, 'icon.png'), webPreferences: { ...prefs(), plugins: true },
     });
     guard(w); files.add(w);
+    w.on('close', (e) => {
+      if (x.running() && dialog.showMessageBoxSync(w, { type: 'warning', buttons: ['Cancelar', 'Cerrar'], defaultId: 0, cancelId: 0, message: 'Hay transferencias en curso. ¿Cerrar Archivos?' }) !== 1) e.preventDefault();
+    });
     w.on('closed', () => { files.delete(w); consoles.close(w); x.flush(); });
     w.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) consoles.close(w); }); // a reloaded page starts over
     for (const ev of ['maximize', 'unmaximize']) w.on(ev, () => w.webContents.send('x:max', w.isMaximized()));
@@ -243,7 +248,13 @@ function createOs(d) {
     const one = (p) => { if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('Esa ruta no es válida'); return p; };
     h('x:init', () => ({ settings: S(), places: x.places(), state: { ...x.state, views: undefined }, labels: LABELS, isWin }));
     h('x:drives', () => platform.drives());
-    h('x:list', (p) => x.list(one(p)));
+    h('x:list', (p, lazy) => x.list(one(p), !!lazy));
+    h('x:folders', (p) => x.folders(one(p)));
+    h('x:complete', (p) => x.complete(String(p)));
+    h('x:address', (p) => x.address(String(p)));
+    h('x:reorder', (p, n) => x.reorder(one(p), n | 0));
+    h('x:destination', (p) => x.destination(one(p)));
+    h('x:savedSearch', (p, q, remove) => x.savedSearch(one(p), String(q).slice(0, 512), !!remove));
     h('x:stamp', async (p) => { try { return (await fs.promises.stat(one(p))).mtimeMs; } catch { return 0; } }); // changes when something is added, removed or renamed
     h('x:many', (l) => x.many(strs(l)));
     const fixed = async () => (await platform.drives()).filter((v) => v.type === 'Fixed').map((v) => v.path);
@@ -256,7 +267,7 @@ function createOs(d) {
     h('x:find', (q) => d.findFiles(String(q).slice(0, 120), 10));
     h('x:recent', () => x.many(x.state.recent));
     h('x:labeled', (c) => x.labeled(c));
-    h('x:search', (p, q) => x.search(one(p), String(q).slice(0, 120)));
+    h('x:search', (p, q, limit, id) => x.search(one(p), String(q).slice(0, 512), Math.min(10000, limit || 400), id));
     h('x:size', (p) => x.folderSize(one(p)));
     h('x:map', (p) => x.spaceMap(one(p)));
     h('x:dups', (p) => x.duplicates(one(p)));
@@ -276,11 +287,19 @@ function createOs(d) {
     h('x:clipText', () => clipboard.readText());
     h('x:rename', (p, n) => x.rename(one(p), String(n)));
     h('x:renameMany', (l, o) => x.renameMany(strs(l), o || {}));
-    h('x:transfer', (l, dir, move) => x.transfer(strs(l), one(dir), !!move));
+    h('x:conflicts', (l, dir) => x.conflicts(strs(l), one(dir)));
+    h('x:transfer', (l, dir, move, opts) => x.transfer(strs(l), one(dir), !!move, { choices: opts?.choices || [] }));
+    h('x:pause', (id, pause) => x.pause(id, pause));
     h('x:cancel', (id) => x.cancel(id));
     h('x:trash', (l) => x.trash(strs(l)));
     h('x:undo', () => x.undoLast());
-    h('x:zip', (l) => x.zip(strs(l))); h('x:unzip', (p) => x.unzip(one(p)));
+    h('x:redoLast', () => x.redoLast());
+    h('x:zip', (l, n) => x.zip(strs(l), n)); h('x:unzip', (p, dest) => x.unzip(one(p), dest && one(dest)));
+    h('x:zipList', (p, sub) => x.zipList(one(p), sub));
+    h('x:zipOut', (p, rels) => x.zipOut(one(p), rels));
+    h('x:properties', async (l) => ({ ...await x.properties(strs(l)), ...await platform.fileDetails(strs(l)).catch(() => ({})) }));
+    h('x:target', (p) => shell.readShortcutLink(one(p)).target);
+    h('x:canPrint', (p) => platform.fileVerb(one(p), 'canPrint'));
     h('x:label', (l, c) => x.label(strs(l), c));
     h('x:favorite', (p, on) => x.favorite(one(p), !!on));
     h('x:shelf', (op, l) => x.shelf(op, strs(l)));
@@ -310,9 +329,15 @@ function createOs(d) {
     h('x:panel', (name, opts) => { d.openPanel(String(name), opts); return true; });
     h('x:brightness', (v) => (v == null ? platform.brightness() : platform.setBrightness(Math.max(0, Math.min(100, Math.round(v))))));
     h('x:battery', () => { try { return { on: powerMonitor.isOnBatteryPower() }; } catch { return null; } });
-    ipcMain.handle('x:win', (e, op) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w || !files.has(w)) return false; if (op === 'min') w.minimize(); else if (op === 'max') { if (w.isMaximized()) w.unmaximize(); else w.maximize(); } else if (op === 'close') w.close(); else if (op === 'new') openFiles('', '', true); return true; });
+    ipcMain.handle('x:win', (e, op, target) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w || !files.has(w)) return false; if (op === 'min') w.minimize(); else if (op === 'max') { if (w.isMaximized()) w.unmaximize(); else w.maximize(); } else if (op === 'close') w.close(); else if (op === 'new') openFiles(typeof target === 'string' ? target : '', '', true); else if (op === 'full') w.setFullScreen(!w.isFullScreen()); return true; });
     // only an Archivos window has a console, and only its own
     const mine = (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w || !files.has(w) || e.senderFrame !== e.sender.mainFrame) throw new Error('acción desconocida'); return w; };
+    ipcMain.handle('x:permanent', (e, l, bin, confirmed) => { mine(e); return x.permanent(strs(l), !!bin, confirmed); });
+    ipcMain.handle('x:attributes', (e, l, change) => { mine(e); return x.attributes(strs(l), change); });
+    ipcMain.handle('x:rotate', (e, p, bytes, stamp) => { mine(e); return x.rotate(one(p), Buffer.from(bytes), stamp); });
+    ipcMain.handle('x:verb', (e, p, verb) => { mine(e); return platform.fileVerb(one(p), String(verb)); });
+    ipcMain.handle('x:volume', (e, p, label) => { mine(e); return platform.fileVolume(one(p), String(label)); });
+    ipcMain.handle('x:eject', (e, p) => { mine(e); return platform.usbEject(one(p).slice(0, 2)); });
     ipcMain.handle('x:termOpen', (e, dir, cols, rows) => { const w = mine(e); return consoles.open(w, typeof dir === 'string' && path.isAbsolute(dir) ? dir : app.getPath('home'), cols, rows, (ev, v) => { if (alive(w)) w.webContents.send(ev === 'data' ? 'x:termData' : 'x:termExit', v); }); });
     ipcMain.handle('x:termWrite', (e, s) => consoles.write(mine(e), s)); ipcMain.handle('x:termSize', (e, c, r) => { consoles.resize(mine(e), c, r); }); ipcMain.handle('x:termSeen', (e, n) => { consoles.seen(mine(e), n); }); ipcMain.handle('x:termClose', (e) => { consoles.close(mine(e)); });
     ipcMain.on('x:drag', async (e, l) => {
