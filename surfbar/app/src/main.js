@@ -1650,7 +1650,7 @@ async function selfTest(outFile) {
     if (!(await platform.taskbarGet()).visible) return 'no Windows taskbar in this session';
     const nap = (ms) => new Promise((r) => setTimeout(r, ms)), top = targetDisplay().bounds.y, seen = [], pushed = [];
     // a window of another program with its title where the bar goes; it writes where it ends up
-    const probe = require('child_process').execFile('powershell.exe', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.StartPosition = 'Manual'; $f.SetBounds(200, 0, 500, 300); $t = New-Object Windows.Forms.Timer; $t.Interval = 300; $t.Add_Tick({ [Console]::WriteLine($f.Top) }); $f.Add_Shown({ $t.Start() }); [void]$f.ShowDialog()"], { windowsHide: true });
+    const probe = require('child_process').execFile('powershell.exe', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.StartPosition = 'Manual'; $f.SetBounds(200, 0, 500, 300); $t = New-Object Windows.Forms.Timer; $t.Interval = 300; $t.Add_Tick({ [Console]::WriteLine($f.Top) }); $f.Add_Shown({ $t.Start() }); [void]$f.ShowDialog()"], { windowsHide: false }); // hidden, the window itself would open invisible
     let top2 = ''; probe.stdout.on('data', (d) => { top2 = String(d).trim().split(/\s+/).pop(); }); for (let i = 0; i < 60 && !top2; i++) await nap(250);
     const was = store.settings.os; store.setSettings({ hideTaskbar: true, os: { ...was, topbar: true } });
     try {
