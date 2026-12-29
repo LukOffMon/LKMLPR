@@ -540,7 +540,7 @@
     return { quiet, asleep, clear: asleep && !prev?.asleep, delay: asleep ? 250 : 34 };
   }
   // From 9 on the version is shown with four parts. Inside it stays 9.0.99: updates and npm only understand three.
-  const versionName = (v) => String(v || '').replace(/^(9|\d\d+)\.(\d+)\.(\d+)$/, '$1.$2.0.$3');
+  const versionName = (v) => String(v || '').replace(/^9\.0\.(\d+)$/, '9.0.0.$1');
   function mousePoll(x, y, rects, moved) {
     let near = false, hit = false;
     for (const r of rects) {
@@ -795,7 +795,7 @@
   // ctx: { settings, toggles: {id: bool}, volume }
   // Profiles: a named snapshot of how SurfBar looks (colors, bar, widgets, animated background), to switch
   // between "trabajo", "noche" or "juego" in one step. Only these keys are saved and restored.
-  const PROFILE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockStyle', 'autoHideDock', 'glass', 'glassBlur', 'glassShine', 'iconStyle', 'wallColors', 'accentFromWindows', 'wallpaper', 'widgets', 'compact', 'textScale', 'gadgetsShown'];
+  const PROFILE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockStyle', 'autoHideDock', 'glass', 'glassBlur', 'glassShine', 'iconStyle', 'wallColors', 'accentFromWindows', 'wallpaper', 'widgets', 'compact', 'textScale', 'gadgetsShown', 'dockGap', 'dockPlate', 'dockFont', 'iconSpace', 'iconShape', 'iconGray', 'runMark', 'magReach', 'dimIdle', 'dateStyle'];
   const PROFILE_MAX = 8;
   const profileName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 24);
   function profileSnapshot(settings) {

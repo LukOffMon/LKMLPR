@@ -1,5 +1,40 @@
 # SurfBar — cambios
 
+## 9.1.0
+**80 funciones nuevas, Ajustes ordenado de nuevo y una versión lista para compartir.**
+
+### Ajustes
+- **Un menú por temas:** Aspecto, Contenido, Uso, y Tú y tu PC. Cada sección larga tiene enlaces a sus partes.
+- **La búsqueda entiende otras palabras:** «tipografía» encuentra Letra. Con las flechas eliges y con Enter llegas a la fila.
+- **Deshacer** con un botón o Ctrl+Z, y una flecha en cada fila que cambiaste para volver al valor de fábrica.
+- **Vuelves a donde estabas** al cerrar y abrir. Alt+← regresa a la sección anterior.
+
+### 38 frases nuevas en la búsqueda
+- **Lo que copiaste:** «json», «limpia texto», «extrae correos», «ordena lista», «quita repetidos», «qr».
+- **Dinero, números y texto:** cantidades con letra, estadísticas, contraste de colores, código morse y más.
+- **Para tu día:** «avísame en 20 min», «diario», «cronometra logo», «respirar», «modo presentación», «apagar en 30 min».
+- **Trucos:** varias órdenes con «;», tus propias palabras con «alias», números con nombre, «ans» y «!!».
+- Escribe «ayuda» para verlas todas.
+
+### 33 ajustes nuevos
+- **La barra:** letra, distancia al borde, forma y espacio de los iconos, marca de app abierta, alcance de la lupa y sin fondo.
+- **El ratón:** qué hacen la rueda, el clic con la rueda y el doble clic. La rueda sobre una app puede cambiar solo su volumen.
+- **Hora y calendario:** cuatro formatos de fecha, la hora con palabras, semana desde el domingo y número de semana.
+- **Avisos:** horas de silencio, destello, voz, duración y batería.
+- **Accesibilidad:** foco más visible, texto más legible y colores para daltonismo.
+
+### Tus datos
+- **Rutinas:** SurfBar hace algo a una hora, al abrir una app, al desbloquear o al cambiar a batería.
+- **Copia diaria automática** de las últimas 7, y otra antes de restaurar o restablecer.
+- **«Lo que SurfBar sabe de ti»:** qué guarda, qué sitios contactó y un botón para borrarlo.
+- **Modo privado** y **modo sin internet.**
+
+### Arreglos
+- El widget «Limpiar» gasta menos de la mitad de procesador al revisar tu PC, y ya no bloquea el análisis de Optimizar.
+- Abrir Ajustes en una fila concreta ahora sí la muestra.
+- Las secciones de Ajustes tienen nombres y estados para lectores de pantalla.
+- Las listas de Ajustes muestran su flecha.
+
 ## 9.0.99
 **SurfBar 9.0.0.99: vuelve el color, vuelve el vidrio y todo se mueve sin tirones.**
 

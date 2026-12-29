@@ -33,6 +33,7 @@ Se compararon tres con capturas: **A, Pizarra** (grises neutros), **B, Marea** y
 - **Iconos** de línea de `icons.js`. Nunca caracteres sueltos como ✓ o ×.
 - **Alto contraste:** nunca negro plano. Conserva el tono del acento, sube la opacidad del dock a 80 % o más, usa texto blanco y líneas visibles.
 - **Vidrio:** el fondo de pantalla se desenfoca una sola vez y se guarda como imagen (`softWall` en `app.js`). Lo usan el dock y los paneles oscuros. Nunca `blur()` en vivo.
+- **Ajustes:** cada fila tiene una sección y un grupo del menú. Un ajuste nuevo se declara una vez en `extras.js`: de ahí salen su fila, su búsqueda, su valor de fábrica y su prueba.
 
 ## Movimiento
 - Solo `transform` y `opacity`. Siempre se puede interrumpir.

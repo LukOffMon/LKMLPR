@@ -3,6 +3,7 @@
   'use strict';
   const api = window.surf;
   const C = window.SurfCore;
+  const X = window.SurfX;
   const I = window.ICON;
 
   window.addEventListener('error', (e) => api.reportError && api.reportError(`${e.message} @${e.filename}:${e.lineno}`));
@@ -31,6 +32,7 @@
   let S = null;            // settings
   let D = { events: [], notes: '' };
   let P = {};              // platform info
+  let DEF = {};            // factory settings
   let T = { windows: [], volume: null, muted: false, cpu: 0, mem: 0, rx: 0, tx: 0, history: { cpu: [], mem: [], rx: [], tx: [] }, screen: { total: 0, hours: [] } };
   let M = null;            // media
   let L = null;            // Liquid player state
@@ -141,7 +143,16 @@
     toasts.append(t);
     while (toasts.querySelectorAll('.toast:not(.mchip)').length > 3) toasts.querySelector('.toast:not(.mchip)').remove();
     const leave = () => { if (t.matches(':hover, :focus-within')) return setTimeout(leave, 1200); t.classList.add('out'); setTimeout(() => t.remove(), 300); };
-    setTimeout(leave, opts.ms || 2600);
+    setTimeout(leave, (opts.ms || 2600) * (S ? +S.toastTime : 1));
+    if (opts.ms && S && !X.quietNow(S, new Date())) { // only real notices, not «Copiado»
+      if (S.flashNotice) { dock.classList.remove('notice'); void dock.offsetWidth; dock.classList.add('notice'); }
+      if (S.speakNotices) say(text);
+    }
+  }
+  function say(text) {
+    const u = new SpeechSynthesisUtterance(String(text).slice(0, 1000)), v = speechSynthesis.getVoices();
+    u.voice = v.find((x) => x.lang === 'es-MX') || v.find((x) => x.lang.startsWith('es')) || null; u.lang = u.voice ? u.voice.lang : 'es-MX';
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
   }
 
   // ------------------------------------------------------------------ icons for apps/files
@@ -195,6 +206,9 @@
     root.setProperty('--shine', String((S.glassShine ?? 30) / 100));
     for (const k of ['glass', 'tint', 'dark']) document.body.classList.toggle('icons-' + k, S.iconStyle === k);
     root.setProperty('--gap', Math.round(bar * 0.1) + 'px');
+    root.setProperty('--edge', S.dockGap + 'px'); root.setProperty('--iconsp', S.iconSpace + 'px');
+    for (const [k, v] of [['font', S.dockFont], ['shape', S.iconShape], ['run', S.runMark]]) document.body.dataset[k] = v;
+    for (const [c, on] of [['noplate', !S.dockPlate], ['dim', S.dimIdle], ['icons-gray', S.iconGray], ['strong-focus', S.strongFocus], ['clear-text', S.clearText], ['safe-colors', S.safeColors]]) document.body.classList.toggle(c, on);
     const dark = isDark(S);
     document.body.classList.toggle('theme-light', !dark);
     // colors from the wallpaper: dock and panels take a dark tint of its main hue (dark theme only)
@@ -213,7 +227,7 @@
     document.body.classList.toggle('pos-right', S.position === 'right');
     document.body.classList.toggle('vert', S.position === 'left' || S.position === 'right');
     // the bar moved to another side: measure it again there and bring the open panel along
-    const place = [S.position, S.dockStyle, S.dockSize].join();
+    const place = [S.position, S.dockStyle, S.dockSize, S.dockGap, S.iconSpace, S.dockFont, S.clearText].join();
     if (place !== lastPlace) { const again = () => { fitDock(true); positionPanel(); }; if (lastPlace) { requestAnimationFrame(again); setTimeout(again, 700); } lastPlace = place; } // and once more when its animation ends
     const structure = JSON.stringify([S.widgets, S.dockToggles, S.showRunning]), pins = JSON.stringify(S.pinned);
     if (structure !== lastStructure) { lastStructure = structure; buildDock(); }
@@ -225,9 +239,27 @@
   }
   // one change arrives three times (ours, the answer and the notice to every window): only what is new is painted
   const newSettings = (s) => { if (JSON.stringify(s) !== JSON.stringify(S)) applySettings(s); };
-  async function setSettings(patch) {
+  const undoList = [], NO_UNDO = new Set(['recent', 'firstRun', 'taskbarAsked', 'snoozeUntil', 'presenting', 'vars']);
+  function rememberSetting(patch) {
+    const keys = Object.keys(patch).filter((k) => !NO_UNDO.has(k) && JSON.stringify(patch[k]) !== JSON.stringify(S[k])); if (!keys.length) return;
+    const last = undoList[undoList.length - 1], sig = keys.join(), now = Date.now();
+    if (last && keys.length === 1 && last.sig === sig && now - last.at < 1500) { last.at = now; return; } // one drag of a slider is one change
+    const u = { sig, at: now, all: S, was: Object.fromEntries(keys.map((k) => [k, S[k]])) };
+    undoList.push(u); if (undoList.length > 30) undoList.shift();
+    return u;
+  }
+  async function undoSetting() {
+    const u = undoList.pop(); if (!u) { toast('No hay ajustes que deshacer', { icon: 'undo' }); return false; }
+    await setSettings(u.was, false); return true;
+  }
+  async function setSettings(patch, keep = true) {
+    patch = X.byHand(patch, S); const u = keep && rememberSetting(patch);
     applySettings({ ...S, ...patch }); // optimistic
-    try { newSettings(await api.setSettings(patch)); } catch (e) { toast('No se pudo guardar el ajuste', { error: true }); }
+    try {
+      const next = await api.setSettings(patch);
+      if (u) { for (const k of Object.keys(next)) if (!(k in u.was) && !NO_UNDO.has(k) && JSON.stringify(next[k]) !== JSON.stringify(u.all[k])) u.was[k] = u.all[k]; delete u.all; } // what came along with it (a color by hand ends the wallpaper's)
+      newSettings(next);
+    } catch (e) { toast('No se pudo guardar el ajuste', { error: true }); }
   }
 
   // ------------------------------------------------------------------ dock
@@ -553,9 +585,11 @@
       const winsOf = () => (pinned ? windowsFor(a) : (T.windows || []).filter((w) => (w.path || '').toLowerCase() === (a.target || '').toLowerCase()));
       b.addEventListener('mouseenter', () => hoverPreview(b, a, winsOf));
       b.addEventListener('mouseleave', leavePreview);
-      b.addEventListener('auxclick', (ev) => { if (ev.button === 1) { ev.preventDefault(); launch(a, b); } });
+      b.addEventListener('auxclick', (ev) => { if (ev.button !== 1) return; ev.preventDefault(); if (S.middleClick === 'new') launch(a, b); else if (S.middleClick === 'close') winsOf().forEach((w) => api.apps.close(w.hwnd)); });
       b.addEventListener('wheel', (ev) => {
-        const wins = winsOf(); if (wins.length < 2) return;
+        const wins = winsOf();
+        if (S.wheelApp === 'volume') { ev.preventDefault(); if (wins.length) appVolume(a, wins, ev.deltaY < 0 ? 4 : -4); return; }
+        if (S.wheelApp === 'none' || wins.length < 2) return;
         ev.preventDefault();
         const i = Math.max(0, wins.findIndex((w) => w.active));
         api.apps.focus(wins[(i + (ev.deltaY > 0 ? 1 : wins.length - 1)) % wins.length].hwnd, false);
@@ -621,6 +655,7 @@
     // magnification: icons grow from the edge of the screen, their neighbours make room and the bar stretches with them.
     // Only transforms change (no layout per frame), so the numbers below are worked out from the resting positions.
     // The place and the size both chase the mouse instead of jumping to it: fast sweeps, coming in and leaving are one movement.
+    const REACH = { near: 0.8, mid: 1.25, far: 2 };
     let at = 0, level = 0, last = 0;
     function recordCenters() {
       const v = document.body.classList.contains('vert'), fit = parseFloat(dock.style.getPropertyValue('--fit')) || 1, r = restingRect(dock);
@@ -640,7 +675,7 @@
       if (!goal && !level) { resetMag(); return; }
       const { v, fit, kids, room } = base, amp = (S.magnification - 1) * level;
       const move = (px) => (px ? (v ? `translateY(${px.toFixed(2)}px)` : `translateX(${px.toFixed(2)}px)`) : '');
-      const grow = kids.map((k) => { if (!k.app) return 0; const d = (at - k.c) / fit, sigma = k.size * 1.25; return k.size * amp * Math.exp(-(d * d) / (2 * sigma * sigma)); });
+      const grow = kids.map((k) => { if (!k.app) return 0; const d = (at - k.c) / fit, sigma = k.size * REACH[S.magReach]; return k.size * amp * Math.exp(-(d * d) / (2 * sigma * sigma)); });
       const all = grow.reduce((a, b) => a + b, 0), half = all / 2; let x = -half;
       kids.forEach((k, i) => { const s = k.app ? 1 + grow[i] / k.size : 1; k.n.style.transform = `${move(x + grow[i] / 2)} scale(${s.toFixed(4)})`; if (k.app) k.n.style.setProperty('--s', s.toFixed(4)); x += grow[i]; });
       // a bar as wide as the screen has nowhere to stretch: its widgets close ranks (they have 22 px between them) so nothing leaves the screen
@@ -688,8 +723,21 @@
     }
     launch(a, node);
   }
+  // volume of one app: the mixer is read once per burst of the wheel (it takes a moment) and written once the wheel rests
+  let appVol = null;
+  async function appVolume(a, wins, step) {
+    const key = wins[0].path;
+    if (!appVol || appVol.key !== key) { const mine = appVol = { key, add: 0, list: null }; api.audio.mixer().then((l) => { const exe = (p) => String(p || '').toLowerCase().split('\\').pop(); mine.list = l.filter((m) => m.pid > 0 && (wins.some((w) => w.pid === m.pid) || (m.path && exe(m.path) === exe(key)))); push(); }).catch(() => { if (appVol === mine) appVol = null; }); }
+    const mine = appVol; mine.add += step; push();
+    function push() {
+      if (!mine.list) return;
+      if (!mine.list.length) { showDone(`${a.name} no está sonando`); if (appVol === mine) appVol = null; return; }
+      mine.at = clamp((mine.at ?? mine.list[0].volume) + mine.add, 0, 100); mine.add = 0; showDone(`${a.name} ${mine.at}%`);
+      clearTimeout(mine.t); mine.t = setTimeout(() => { mine.list.forEach((m) => api.audio.mixerSet(m.pid, { volume: mine.at }).catch(() => {})); if (appVol === mine) appVol = null; }, 180);
+    }
+  }
   function launch(a, node, admin) {
-    if (node) { node.classList.remove('bounce'); void node.offsetWidth; node.classList.add('bounce'); setTimeout(() => node.classList.remove('bounce'), 1900); }
+    if (node && S.launchBounce) { node.classList.remove('bounce'); void node.offsetWidth; node.classList.add('bounce'); setTimeout(() => node.classList.remove('bounce'), 1900); }
     api.apps.launch(appKey(a), !!admin);
   }
   function pin(a) {
@@ -720,16 +768,17 @@
       clockTimer = setTimeout(upd, period - d.getTime() % period + 10);
       let h = d.getHours(); const ap = h >= 12 ? 'pm' : 'am';
       if (!S.clock24) { h = h % 12 || 12; }
-      const hm = `${S.clock24 ? pad(h) : h}:${pad(d.getMinutes())}`;
+      const hm = S.clockWords ? X.clockWords(d.getHours(), d.getMinutes()) : `${S.clock24 ? pad(h) : h}:${pad(d.getMinutes())}`, long = [...hm].length !== [...last].length;
       if (hm !== last) {
         const box = $('.hm', e);
-        box.innerHTML = [...hm].map((c, i) => `<span class="digit${last && last[i] !== c ? ' roll' : ''}">${c}</span>`).join('');
-        last = hm;
-        put($('.date', e), cap(`${WD[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`));
+        if (S.clockWords) box.textContent = hm; else box.innerHTML = [...hm].map((c, i) => `<span class="digit${last && last[i] !== c ? ' roll' : ''}">${c}</span>`).join('');
+        last = hm; if (long) requestAnimationFrame(fitDock);
       }
-      put($('.s', e), S.showSeconds ? pad(d.getSeconds()) : '');
-      $('.s', e).style.display = S.showSeconds ? '' : 'none';
-      put($('.ap', e), S.clock24 ? '' : ap);
+      put($('.date', e), X.dateText(d, S.dateStyle));
+      const secs = S.showSeconds && !S.clockWords;
+      put($('.s', e), secs ? pad(d.getSeconds()) : '');
+      $('.s', e).style.display = secs ? '' : 'none';
+      put($('.ap', e), S.clock24 || S.clockWords ? '' : ap);
     }
     upd();
     return { el: e, update: upd, destroy: () => clearTimeout(clockTimer) };
@@ -860,6 +909,7 @@
   }
   function resetTimer() { timer.running = false; timer.remaining = timer.total; updTimer(); }
   function beep() {
+    if (X.quietNow(S, new Date())) return;
     try {
       const ac = new AudioContext();
       [0, 0.22, 0.44].forEach((t, i) => {
@@ -1021,7 +1071,7 @@
     if (S.countdown.date) return { title: S.countdown.title || 'Mi fecha', date: new Date(S.countdown.date + 'T00:00:00') };
     const y = new Date().getFullYear() + 1; return { title: 'Año nuevo', date: new Date(y, 0, 1) };
   }
-  const W_countdown = infoW('calendar', () => { const c = countdownTarget(); const n = Math.ceil((c.date - new Date()) / 86400000); return [n > 0 ? `${n} ${n === 1 ? 'día' : 'días'}` : n === 0 ? '¡Hoy!' : `Hace ${-n} días`, c.title]; }, 60000, () => openPanel('settings', null, { tab: 'system', focus: 'countdown' }));
+  const W_countdown = infoW('calendar', () => { const c = countdownTarget(); const n = Math.ceil((c.date - new Date()) / 86400000); return [n > 0 ? `${n} ${n === 1 ? 'día' : 'días'}` : n === 0 ? '¡Hoy!' : `Hace ${-n} días`, c.title]; }, 60000, () => openPanel('settings', null, { tab: 'clock', focus: 'countdown' }));
   // clipboard
   let clipCount = 0;
   const W_clipboard = () => {
@@ -1132,7 +1182,7 @@
   const W_wintray = btnW('chevronUp', 'Mostrar la barra de Windows y su bandeja un momento', async () => { const ok = await api.sys.peekTaskbar(); if (!ok) toast('Solo en Windows con la barra oculta', { icon: 'desktop' }); });
   // system care widgets
   let CLEAN = null;
-  async function loadClean() { try { CLEAN = await api.care.scan(true); } catch { CLEAN = null; } segs.cleaner && segs.cleaner.update(); }
+  async function loadClean() { try { const r = await api.care.scan(true); if (r && r.cancelled) return; CLEAN = r; } catch { CLEAN = null; } segs.cleaner && segs.cleaner.update(); }
   const totalClean = () => (CLEAN ? CLEAN.items.reduce((n, i) => n + (i.review ? 0 : i.bytes), 0) + ((CLEAN.recycle && CLEAN.recycle.bytes) || 0) : 0);
   const W_cleaner = infoW('spark', () => [CLEAN ? fmtBytes(totalClean()) : '—', 'para liberar'], 0, (e) => openPanel('optimize', e, { tab: 'clean' }));
   const W_usb = btnW('usb', 'Expulsar una memoria USB', (e) => openPanel('usb', e));
@@ -1318,9 +1368,10 @@
       ['Accesibilidad', ['texto más grande', 'texto más pequeño', 'alto contraste', 'atajos']],
       ['Apps y archivos', ['vsc', 'chrome', 'vacaciones', 'descargas', 'papelera']],
     ];
-    const e = el('section', 'settings', head('Qué puedes pedirle a SurfBar', 'Haz clic en un ejemplo para probarlo') + `<div class="pbody" style="padding:4px 16px 16px">${groups.map(([g, xs]) => `<div class="sect">${esc(g)}</div><div class="chips">${xs.map((x) => `<button class="chip-btn" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>`).join('')}</div>`);
+    const more = [...new Set(X.CMDS.map((c) => c[0]))].map((g) => [g, X.CMDS.filter((c) => c[0] === g).map((c) => [c[1], c[2]])]).concat([['Trucos al escribir', X.TRICKS]]);
+    const e = el('section', 'settings', head('Qué puedes pedirle a SurfBar', 'Haz clic en un ejemplo para probarlo') + `<div class="pbody" style="padding:4px 16px 16px">${more.map(([g, xs]) => `<div class="sect">${esc(g)}</div><div class="asks">${xs.map(([x, d]) => `<button class="ask" data-q="${esc(x)}"><b>${esc(x)}</b><span>${esc(d)}</span></button>`).join('')}</div>`).join('')}${groups.map(([g, xs]) => `<div class="sect">${esc(g)}</div><div class="chips">${xs.map((x) => `<button class="chip-btn" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>`).join('')}</div>`);
     wireClose(e);
-    $$('.chip-btn', e).forEach((b) => { b.onclick = () => openPanel('search', segs.search && segs.search.el, { force: true, query: b.dataset.q.replace(' …', '') }); });
+    $$('.chip-btn, .ask', e).forEach((b) => { b.onclick = () => openPanel('search', segs.search && segs.search.el, { force: true, query: b.dataset.q.replace(' …', '') }); });
     return { el: e };
   }
   function KeysPanel() {
@@ -1330,6 +1381,7 @@
       ['Ventanas y vistas', [['Ctrl+Alt+F', 'Archivos'], ['Ctrl+Alt+A', 'Lanzador'], ['Ctrl+Alt+O', 'Vista general'], ['Ctrl+Alt+← →', 'Mitad, tercio y dos tercios'], ['Ctrl+Alt+↑ ↓', 'Llenar o centrar'], ['Ctrl+Alt+Retroceso', 'Deshacer el acomodo'], ['Ctrl+Alt+T', 'Fijar encima']]],
       ['En Archivos', [['Ctrl+K', 'Hacer cualquier cosa escribiéndola'], ['Ctrl+J', 'PowershellSurf'], ['Espacio', 'Vista rápida'], ['Ctrl+1…4', 'Cuadrícula, lista, columnas, galería'], ['F2', 'Renombrar uno o varios'], ['F6', 'Dos paneles'], ['Ctrl+T / Ctrl+W', 'Abrir o cerrar pestaña'], ['Ctrl+Mayús+T', 'Reabrir la pestaña cerrada'], ['Ctrl+I', 'Invertir lo elegido'], ['Ctrl+L', 'Escribir una ruta'], ['Ctrl+Z', 'Deshacer']]],
       ['En la búsqueda', [['↑ ↓', 'Moverte por los resultados'], ['Enter', 'Ejecutar el resultado'], ['Ctrl+1…9', 'Ejecutar el resultado 1…9'], ['↑ con la caja vacía', 'Repetir lo último'], ['Esc', 'Cerrar']]],
+      ['En Ajustes', [['Ctrl+K', 'Buscar un ajuste'], ['↑ ↓ en el menú', 'Cambiar de sección'], ['Ctrl+Tab', 'Siguiente sección'], ['Alt+←', 'Volver a la anterior'], ['Ctrl+Z', 'Deshacer el último ajuste']]],
       ['En el Inicio', [['Flechas', 'Moverte por las apps'], ['Enter', 'Abrir'], ['Escribir', 'Buscar directo']]],
       ['En los gadgets', [['Arrastrar', 'Moverlo (se alinea solo)'], ['Clic derecho', 'Tamaño, siempre visible, colores, quitar'], ['Doble clic', 'Abrir el panel completo (sistema, tiempo en pantalla)'], ['Teclas', 'La calculadora acepta el teclado y Ctrl+C']]],
     ];
@@ -1956,13 +2008,24 @@
       if (due.length) { reminded.add(dueKey); const txt = due.length === 1 ? `Tarea para hoy: ${due[0].text}` : `${due.length} tareas para hoy`; toast(txt, { icon: 'check', ms: 10000, onClick: () => openPanel('todo', null, { force: true }) }); api.notify('SurfBar · Tareas', txt); }
     }
   }
+  // «avísame en 20 min»: kept in the data file, so the ones that came due while SurfBar was closed are told at the start
+  let alarmJob = 0;
+  function armAlarm() {
+    clearTimeout(alarmJob);
+    const now = Date.now(), due = (D.alarms || []).filter((a) => a.at <= now);
+    if (due.length) {
+      D.alarms = D.alarms.filter((a) => a.at > now); api.setData('alarms', D.alarms);
+      for (const a of due) { const late = now - a.at > 90000 ? ` (era a las ${new Date(a.at).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })})` : ''; toast(a.text + late, { icon: 'bell', ms: 30000, actions: [['En 10 min', () => runAction({ type: 'alarm', at: Date.now() + 600000, text: a.text })]] }); api.notify('SurfBar', a.text + late); }
+      beep();
+    }
+    if (D.alarms && D.alarms.length) alarmJob = setTimeout(armAlarm, Math.min(60000, Math.max(200, Math.min(...D.alarms.map((a) => a.at)) - Date.now()))); // at most a minute, so a sleep of the PC does not delay it
+  }
   setInterval(checkReminders, 30000); setTimeout(checkReminders, 8000);
 
   // ---------- auto-hide dock: tuck it away, reveal at the screen edge
   // The tuck timer starts once when the pointer leaves and is never pushed back by more movement (before, every
   // mouse move restarted it, so the dock stayed up while you kept moving). A panel open keeps the dock up.
   var tuckTimer = null; // var: settings can be applied before this line runs
-  var TUCK_MS = 650;
   function setTucked(v) {
     if (v === dock.classList.contains('tucked')) return;
     dock.classList.toggle('tucked', v); syncView(); reportAreas();
@@ -1970,7 +2033,7 @@
     if (stopwatch.running) swUpd();
   }
   function cancelTuck() { clearTimeout(tuckTimer); tuckTimer = null; }
-  function scheduleTuck(ms = TUCK_MS) {
+  function scheduleTuck(ms = S ? S.tuckDelay : 650) {
     if (!S || !S.autoHideDock || current || dragLock || tuckTimer || dock.classList.contains('tucked')) return;
     tuckTimer = setTimeout(() => { tuckTimer = null; if (S.autoHideDock && !current && !pv && !dragLock && !dock.matches(':hover')) setTucked(true); }, ms);
   }
@@ -2012,6 +2075,8 @@
       const notes = String(i.notes || '').split('\n').map((l) => l.trim()).filter((l) => /^[-*•]/.test(l)).slice(0, 6).map((l) => `<li>${esc(l.replace(/^[-*•]\s*/, '').replace(/\*\*/g, ''))}</li>`).join('');
       box.innerHTML = `<div class="kpi"><div class="k">Versión nueva disponible</div><div class="v">SurfBar ${esc(C.versionName(i.latest))}</div>${i.size ? `<div class="s muted" style="font-size:12px">${i.quick ? `Actualización rápida · solo ${fmtBytes(i.size)} · sin reinstalar` : `${fmtBytes(i.size)} · se instala sola`} · conserva tus ajustes</div>` : ''}${notes ? `<ul style="margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:12.5px;line-height:1.5">${notes}</ul>` : ''}<div style="margin-top:14px;display:flex;gap:8px"><button class="btn pri go">${I('import')}${i.canInstall ? 'Instalar ahora' : 'Descargar'}</button></div></div>`;
       $('.go', box).onclick = install;
+      const later = el('button', 'btn sm', S.snoozeUntil > Date.now() ? 'Avisarme otra vez' : 'Recordar en una semana'); later.onclick = () => setSettings({ snoozeUntil: S.snoozeUntil > Date.now() ? 0 : Date.now() + 7 * 864e5 }).then(() => { draw(); toast(S.snoozeUntil ? 'No te lo recuerdo en 7 días' : 'Te vuelvo a avisar'); });
+      $('.go', box).after(' ', later);
     }
     async function install() {
       if (!updState.info || !updState.info.canInstall) { api.openUrl(updState.info ? updState.info.url : 'https://lukoffmon.github.io/LKMLPR/surfbar/'); return; }
@@ -2024,7 +2089,7 @@
   }
   if (api.onUpdateProgress) api.onUpdateProgress((p) => { updState.progress = p; if (current && current.name === 'update') current.refresh(); });
   async function autoCheckUpdate() {
-    if (api.demo) return;
+    if (api.demo || Date.now() < S.snoozeUntil) return;
     try {
       const r = await api.net.update(false);
       if (r && r.newer) { updState.info = r; toast(`SurfBar ${C.versionName(r.latest)} está disponible · clic para actualizar`, { icon: 'import', ms: 15000, onClick: () => openPanel('update', null, { force: true }) }); }
@@ -2221,7 +2286,7 @@
     if (instant) c.el.remove();
     else { c.el.classList.add('out'); setTimeout(() => c.el.remove(), 220); }
     api.release();
-    if (typeof scheduleTuck === 'function') scheduleTuck(900);
+    if (typeof scheduleTuck === 'function') scheduleTuck(Math.max(900, S.tuckDelay));
   }
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && current && !(current.onEscape && current.onEscape())) { e.preventDefault(); closePanel(); }
@@ -2233,7 +2298,9 @@
   const wireClose = (e) => { const x = $('.phead .x', e); if (x) x.onclick = () => closePanel(); };
 
   // ---------- search
-  const recentAdd = (q) => { const r = [q, ...S.recent.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 6); setSettings({ recent: r }); };
+  let lastQ = '', lastAns = null; // «!!» and «ans»
+  const think = (q) => X.interpret(C, q, { settings: S, toggles: TOG, volume: T.volume, browsers: WEB.list, work: D.work, last: lastQ || S.recent[0] || '', ans: lastAns });
+  const recentAdd = (q) => { if (q !== '!!') lastQ = q; if (S.privateMode) return; const r = [q, ...S.recent.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 6); setSettings({ recent: r }); };
   const rateCache = new Map();
   const netCache = new Map();
   const engineUrl = (q) => C.engineUrl(S.searchEngine, q);
@@ -2254,6 +2321,35 @@
   async function runAction(a, q) {
     switch (a.type) {
       case 'setting': await setSettings({ [a.setting]: a.value }); break;
+      case 'chain': for (const x of a.list) { if (await runAction(x) === false) { toast(`Me detuve en «${x.title}»`, { error: true }); break; } } break;
+      case 'alias': await setSettings({ aliases: [...S.aliases.filter((x) => x.w !== a.w), ...(a.p ? [{ w: a.w, p: a.p }] : [])] }); break;
+      case 'var': await setSettings({ vars: { ...S.vars, [a.name]: a.value } }); break;
+      case 'undoSetting': if (await undoSetting()) toast('Ajuste deshecho', { icon: 'undo' }); return true;
+      case 'copy': await api.copy(a.text); break;
+      case 'theme': await setSettings(a.s); toast('Tema aplicado', { icon: 'brush', ms: 8000, actions: [['Deshacer', undoSetting]] }); break;
+      case 'say': say(a.text); break;
+      case 'qr': openPanel('qr', null, { force: true, data: a.data, name: a.name }); if (q && !a.secret) recentAdd(q); return 'panel';
+      case 'clipfix': {
+        const was = await api.clipRead().catch(() => ''), out = was && X.fixText[a.op](was);
+        if (!out) { toast(was ? a.bad || 'No hay texto que cambiar' : 'No has copiado ningún texto', { error: true }); return true; }
+        await api.copy(out); const n = out.split('\n').length; toast(`Listo y copiado · ${n} ${n === 1 ? 'renglón' : 'renglones'}`, { icon: 'copy', ms: 8000, actions: [['Deshacer', () => api.copy(was)]] }); break;
+      }
+      case 'export': await api.copy(X.markdown(a.what, D)); toast('Copiado en Markdown', { icon: 'copy' }); break;
+      case 'alarm': D.alarms = [...(D.alarms || []), { at: a.at, text: a.text }]; await api.setData('alarms', D.alarms); armAlarm(); break;
+      case 'journal': D.notes = (D.notes ? D.notes.replace(/\s+$/, '') + '\n' : '') + a.text; await api.setData('notes', D.notes); segs.notes && segs.notes.update(); break;
+      case 'work': {
+        const name = D.work && D.work.on, w = X.stopWork(D.work, Date.now()); if (a.name) { w.on = a.name; w.since = Date.now(); }
+        D.work = w; await api.setData('work', w);
+        if (!a.name) { const l = X.workReport(w, Date.now(), ymd(new Date())).find(([n]) => n === name); toast(`«${name}»: ${X.dur(l ? l[1] : 0)} hoy`, { icon: 'timer', ms: 6000 }); }
+        break;
+      }
+      case 'powerIn': { const had = await api.powerIn(a.cmd, a.min || 0); toast(a.cmd ? a.title : had ? 'Apagado cancelado' : 'No había nada programado', { icon: 'power', ms: 6000, actions: a.cmd ? [['Cancelar', () => api.powerIn('', 0).then(() => toast('Cancelado'))]] : [] }); break; }
+      case 'awakeFor': { if (!(await setToggle('awake', true))) return false; clearTimeout(awakeEnd); awakeEnd = setTimeout(() => setToggle('awake', false), a.min * 60000); break; }
+      case 'present': {
+        await setToggle('awake', a.on); clearTimeout(awakeEnd);
+        await setSettings(a.on ? { presenting: { gadgets: S.gadgetsShown }, gadgetsShown: false } : { presenting: null, ...(S.presenting ? { gadgetsShown: S.presenting.gadgets } : {}) }, false);
+        toast(a.on ? 'Modo presentación. Escribe «terminar presentación» al acabar' : 'Fin de la presentación', { icon: 'desktop', actions: a.on ? [['Terminar', () => runAction({ type: 'present', on: false })]] : [] }); break;
+      }
       case 'os': closePanel(); try { const r = await api.os(a.op, a.arg); if (r === false) return false; } catch (err) { toast(osErr(err), { error: true }); return true; } if (a.done) toast(a.done); if (q) recentAdd(q); return true;
       case 'deskTheme': if (!(await applyDeskTheme(a.theme))) return false; if (q) recentAdd(q); return true;
       case 'profileSave': await setSettings({ profiles: C.saveProfile(S.profiles, a.name, S) }); break;
@@ -2314,17 +2410,17 @@
         break;
       default: return false;
     }
-    if (q) recentAdd(q);
+    if (q && !a.secret) recentAdd(q);
     if (a.done) showDone(a.done);
     return true;
   }
+  let awakeEnd = 0;
 
   function SearchPanel(opts) {
     const e = el('section', 'search', `<div class="results"></div><div class="cats" role="group" aria-label="Categorías" hidden></div><div class="inputbox"><input type="text" spellcheck="false" placeholder="Apps, archivos, widgets, cuentas… o dile al dock qué hacer"><div class="foot"><div class="hints"></div><button class="btn pri sm go"></button></div></div>`);
     const input = $('input', e), list = $('.results', e), hints = $('.hints', e), go = $('.go', e);
     let histIdx = -1, userMoved = false, rows = [], sel = 0, q = '', seq = 0, filesRes = [], filesFor = '', sitesRes = [], moreEl = null, confirm = '', cat = '', cats = [];
 
-    const ctx = () => ({ settings: S, toggles: TOG, volume: T.volume, browsers: WEB.list });
     loadWeb(); api.web.search('').catch(() => {}); // bookmarks are ready by the time you type
     function appRows(query) {
       const boost = (a) => Math.min(0.15, Math.log2((USAGE[a.name] || 0) + 1) * 0.04);
@@ -2390,8 +2486,8 @@
     function answerRow(ans) {
       const row = {
         key: 'ans', kind: 'answer', primary: 'Copiar',
-        html: () => `<div class="ico">${I(ans.icon)}</div><div class="tx"><div class="big tabnum">${esc(ans.text || '…')}</div><div class="s">${esc(ans.sub || '')}</div></div>`,
-        run: () => { if (!ans.copy) return false; api.copy(ans.copy); recentAdd(q); showDone(`Copiado: ${ans.copy}`); return true; },
+        html: () => `<div class="ico">${I(ans.icon)}</div><div class="tx"><div class="big tabnum${(ans.text || '').length > 26 ? ' long' : ''}">${esc(ans.text || '…')}</div><div class="s">${esc(ans.sub || '')}</div></div>`,
+        run: () => { if (ans.copy === '') return true; if (!ans.copy) return false; const n = +String(ans.copy).replace(/,/g, ''); if (isFinite(n)) lastAns = n; api.copy(ans.copy); if (!ans.secret) recentAdd(q); showDone(ans.secret ? 'Copiado' : `Copiado: ${ans.copy}`); return true; },
         hints: [['↵', 'Copiar'], ['Tab', 'Más']],
         more: [['Copiar resultado', 'copy', () => { api.copy(ans.copy); toast('Copiado', { icon: 'copy' }); }], ['Buscar en la web', 'globe', () => { closePanel(); api.openUrl(engineUrl(q)); }]],
         answer: true,
@@ -2446,7 +2542,8 @@
     function compute() {
       const out = [];
       if (!q) return out;
-      const it = C.interpret(q, ctx());
+      const it = think(q);
+      if (it.only) return [['Acciones', it.actions.map(actionRow)]];
       const apps = appRows(q);
       const sections = [];
       if (it.answer) sections.push(['', [answerRow(it.answer)]]);
@@ -2705,6 +2802,7 @@
 
   // ---------- calendar
   const EV_COLORS = { blue: '#3d8bff', red: '#ff4d5e', green: '#22c55e', purple: '#8b5cf6', orange: '#ff8a1f', pink: '#ff3d7f', teal: '#14b8a6' };
+  const weekOf = (d, sun) => { const x = new Date(d); if (sun) x.setDate(x.getDate() + 1); const w = C.isoWeek(x); return typeof w === 'object' ? w.week : w; };
   function CalendarPanel() {
     const now = new Date();
     let view = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -2736,16 +2834,16 @@
     };
     function drawGrid(dir) {
       $('.mt', e).textContent = `${cap(MONTHS[view.getMonth()])} ${view.getFullYear()}`;
-      const start = new Date(view); start.setDate(1 - ((view.getDay() + 6) % 7));
+      const start = new Date(view); const sun = S.weekStart === 'sun'; start.setDate(1 - (sun ? view.getDay() : (view.getDay() + 6) % 7));
       const today = ymd(new Date());
       const byDay = {};
       for (const ev of D.events) (byDay[ev.date] = byDay[ev.date] || []).push(ev);
-      let html = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'].map((d) => `<div class="wd">${d}</div>`).join('');
+      let html = (sun ? WD : [...WD.slice(1), WD[0]]).map((d) => `<div class="wd">${d}</div>`).join('');
       for (let i = 0; i < 42; i++) {
         const d = new Date(start); d.setDate(start.getDate() + i);
         const k = ymd(d);
         const evs = byDay[k] || [];
-        html += `<button class="day${d.getMonth() !== view.getMonth() ? ' other' : ''}${k === today ? ' today' : ''}${k === selDay ? ' sel' : ''}" data-d="${k}"><span class="n">${d.getDate()}</span><span class="dots">${evs.slice(0, 4).map((x) => `<i style="background:${EV_COLORS[x.color] || EV_COLORS.blue}"></i>`).join('')}</span></button>`;
+        html += `<button class="day${d.getMonth() !== view.getMonth() ? ' other' : ''}${k === today ? ' today' : ''}${k === selDay ? ' sel' : ''}" data-d="${k}">${S.weekNumber && i % 7 === 0 ? `<i class="wk" title="Semana del año">${weekOf(d, sun)}</i>` : ''}<span class="n">${d.getDate()}</span><span class="dots">${evs.slice(0, 4).map((x) => `<i style="background:${EV_COLORS[x.color] || EV_COLORS.blue}"></i>`).join('')}</span></button>`;
       }
       grid.innerHTML = html;
       if (dir) swap(grid, dir * 24, 0);
@@ -2764,7 +2862,7 @@
       });
     }
     drawGrid(0); drawAgenda();
-    return { el: e };
+    return { el: e, onSettings: () => drawGrid(0) };
   }
   const fmtTime = (t) => { if (S.clock24) return t; const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h >= 12 ? 'pm' : 'am'}`; };
 
@@ -2819,7 +2917,7 @@
       wireClose(e);
       $('.rf', e).onclick = () => loadWeather(true);
       const body = $('.pbody', e);
-      if (!w) { body.innerHTML = '<div class="empty">Sin datos del clima. Revisa tu conexión o cambia la ciudad en Ajustes → Sistema.</div>'; return; }
+      if (!w) { body.innerHTML = '<div class="empty">Sin datos del clima. Revisa tu conexión o cambia la ciudad en Ajustes → Hora y clima.</div>'; return; }
       const lo = Math.min(...w.daily.map((d) => d.lo)), hi = Math.max(...w.daily.map((d) => d.hi));
       body.innerHTML = `<div class="wxhero"><span class="t tabnum">${w.temp}°</span>${I(!w.isDay && (w.icon === 'sun' || w.icon === 'partly') ? 'moon' : w.icon)}<div class="stack"><b>${esc(w.label)}</b><span class="muted">Máx ${w.hi}° · Mín ${w.lo}°</span><span class="muted">Se siente ${w.feels}° · Viento ${w.wind} ${w.units === 'f' ? 'mph' : 'km/h'}</span><span class="muted">Humedad ${w.humidity}%</span></div></div>
         <div class="hourly">${w.hourly.map((h, i) => `<div style="--i:${i}"><span class="muted">${i === 0 ? 'Ahora' : new Date(h.t).getHours() + ':00'}</span>${I(h.icon)}<b class="tabnum">${h.temp}°</b><span class="muted" style="font-size:10px">${h.pop ? h.pop + '%' : ''}</span></div>`).join('')}</div>
@@ -3002,60 +3100,140 @@
 
   // ---------- settings
   const ACCENTS = ['#3d8bff', '#ff3d7f', '#ff3b3b', '#ff8a1f', '#ffcc1f', '#22c55e', '#14b8a6', '#22d3ee', '#8b5cf6', '#e8edf5'];
+  const SITE_WHY = { 'open-meteo.com': 'Clima, calidad del aire y ciudades', 'er-api.com': 'Tipo de cambio', 'coinbase.com': 'Precio de bitcoin', 'gstatic.com': 'Medir la conexión', 'github.com': 'Actualizaciones', 'githubusercontent.com': 'Actualizaciones', 'github.io': 'Liquid, tu música' };
+  const lastTab = { k: 'home', at: {} }; // where you were in Settings, until SurfBar closes
   function SettingsPanel(opts) {
-    let exTw = null, osState = null; let tab = opts.tab || 'home', mineAsked = false, webOk = false; // webOk: the installed browsers are known, asked when the tab opens
-    const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${C.versionName(P.version)}`) + `<div class="body"><nav class="tabs" aria-label="Secciones de ajustes"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabpane"></div></div>`);
+    let exTw = null, osState = null; let mineAsked = false, webOk = false; // webOk: the installed browsers are known, asked when the tab opens
+    // [group, [key, name, icon, other words for the search]…]. The keys are also how commands and buttons open a tab
+    const GROUPS = [
+      ['', [['home', 'Inicio', 'star', '']]],
+      ['Aspecto', [['look', 'Fondo y color', 'image', 'wallpaper imagen perfiles tema'], ['appearance', 'Barra', 'spark', 'dock apariencia tamaño iconos'], ['os', 'Sistema y ventanas', 'brush', 'sistema nuevo barra superior explorador archivos']]],
+      ['Contenido', [['widgets', 'Widgets', 'widget', 'liquid musica'], ['gadgets', 'Gadgets', 'desktop', 'escritorio tarjetas'], ['apps', 'Apps del dock', 'icons', 'ancladas fijar'], ['clock', 'Hora y clima', 'clock', 'reloj fecha calendario ciudad']]],
+      ['Uso', [['mouse', 'Ratón y teclado', 'mouse', 'atajos rueda clic tecla'], ['routines', 'Rutinas', 'repeat', 'automatico alias programar'], ['notices', 'Avisos', 'bell', 'recordatorios notificaciones silencio'], ['browser', 'Navegador', 'globe', 'firefox chrome enlaces buscador']]],
+      ['Tú y tu PC', [['access', 'Accesibilidad', 'contrast', 'texto grande contraste'], ['privacy', 'Privacidad', 'shield', 'datos internet historial borrar'], ['data', 'Datos y copias', 'disk', 'respaldo restaurar exportar'], ['system', 'Sistema', 'gear', 'barra de windows pantalla inicio'], ['about', 'Acerca de', 'wave', 'version actualizar']]],
+    ];
+    const tabs = GROUPS.flatMap((g) => g[1]), known = (k) => tabs.some((t) => t[0] === k);
+    let tab = known(opts.tab) ? opts.tab : lastTab.k;
+    const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${C.versionName(P.version)}`, `<button class="iconbtn back" title="Atrás (Alt+←)" aria-label="Atrás" hidden>${I('chevronL')}</button><button class="iconbtn undo" title="Deshacer el último ajuste (Ctrl+Z)" aria-label="Deshacer el último ajuste">${I('undo')}</button>`) + `<div class="body"><nav class="tabs" aria-label="Secciones de ajustes"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabside"><div class="jump" role="group" aria-label="En esta sección" hidden></div><div class="tabpane"></div></div></div>`);
     wireClose(e);
     const previews = [];
-    const tabs = [['home', 'Inicio', 'star'], ['look', 'Fondo y color', 'image'], ['os', 'Sistema nuevo', 'brush'], ['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['browser', 'Navegador', 'globe'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
-    const nav = $('.tabs', e);
-    let pane = $('.tabpane', e);
-    tabs.forEach(([k, l, ic]) => { const b = el('button', k === tab ? 'sel' : '', `${I(ic)}${l}`); b.dataset.k = k; b.onclick = () => { tab = k; $$('button', nav).forEach((x) => x.classList.toggle('sel', x === b)); draw(); }; nav.append(b); });
+    const nav = $('.tabs', e), jump = $('.jump', e), backB = $('.back', e), undoB = $('.undo', e), trail = [];
+    let pane = $('.tabpane', e); const main = pane;
+    for (const [g, list] of GROUPS) {
+      if (g) nav.append(el('div', 'tgroup', g));
+      for (const [k, l, ic] of list) { const b = el('button', '', `${I(ic)}<span>${l}</span>`); b.dataset.k = k; b.onclick = () => go(k); nav.append(b); }
+    }
+    const markNav = () => $$('button', nav).forEach((x) => { const on = x.dataset.k === tab; x.classList.toggle('sel', on); if (on) { x.setAttribute('aria-current', 'page'); x.scrollIntoView({ block: 'nearest' }); } else x.removeAttribute('aria-current'); x.tabIndex = on ? 0 : -1; });
+    // every way of changing tab goes through here, so «Atrás» and the place you were reading always work
+    function go(k, back) {
+      if (!known(k)) return;
+      if (sq.value) sq.value = '';
+      if (k !== tab && !back) { trail.push(tab); if (trail.length > 30) trail.shift(); }
+      tab = k; lastTab.k = k; backB.hidden = !trail.length; markNav(); draw();
+    }
+    const back = () => { if (sq.value) { sq.value = ''; draw(); return; } if (trail.length) go(trail.pop(), true); };
+    backB.onclick = back;
+    undoB.onclick = async () => { if (await undoSetting()) { draw(); toast('Ajuste deshecho', { icon: 'undo' }); } };
+    nav.addEventListener('keydown', (ev) => {
+      const bs = $$('button', nav), i = bs.indexOf(document.activeElement); let j = -1;
+      if (ev.key === 'ArrowDown') j = i < 0 ? bs.findIndex((x) => x.dataset.k === tab) : (i + 1) % bs.length; else if (ev.key === 'ArrowUp' && i >= 0) j = (i + bs.length - 1) % bs.length; else if (ev.key === 'Home' && i >= 0) j = 0; else if (ev.key === 'End' && i >= 0) j = bs.length - 1;
+      if (j < 0 || (i < 0 && sq.value)) return;
+      ev.preventDefault(); ev.stopPropagation(); go(bs[j].dataset.k); bs[j].focus();
+    });
     const row = (t, s, ctl, id) => `<div class="srow"${id ? ` data-id="${id}"` : ''}><div class="tx"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>${ctl.replace('data-k=', () => `aria-label="${esc(t)}" data-k=`)}</div>`;
     const sw = (k, v) => `<button class="sw2${v ? ' on' : ''}" data-k="${k}"></button>`;
     const slider = (k, min, max, step, v, fmt) => `<div class="slider"><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${((v - min) / (max - min)) * 100}%"><span class="v">${fmt(v)}</span></div>`;
     const segc = (k, opts2, v) => `<div class="segctl" data-k="${k}">${opts2.map(([val, l]) => `<button data-v="${val}" class="${String(v) === String(val) ? 'sel' : ''}">${l}</button>`).join('')}</div>`;
-    const FMT = { radius: (v) => `${v}%`, dockSize: (v) => `${v}%`, magnification: (v) => `${(+v).toFixed(1)}×`, opacity: (v) => `${v}%`, glassBlur: (v) => `${v}%`, glassShine: (v) => `${v}%`, gadgetOpacity: (v) => `${v}%`, textScale: (v) => `${v}%` };
+    const FMT = { radius: (v) => `${v}%`, dockSize: (v) => `${v}%`, magnification: (v) => `${(+v).toFixed(1)}×`, opacity: (v) => `${v}%`, glassBlur: (v) => `${v}%`, glassShine: (v) => `${v}%`, gadgetOpacity: (v) => `${v}%`, textScale: (v) => `${v}%`, ...Object.fromEntries(X.OPTIONS.filter((x) => x.r).map((x) => [x.k, (v) => v + x.r[3]])) };
 
     // Ctrl+K: find a setting in any tab. Each tab is drawn once into a hidden pane to read its rows.
-    let sIndex = null;
+    let sIndex = null, hits = [], hot = 0;
+    const WORDS = Object.fromEntries(X.OPTIONS.map((x) => [x.t, x.w || '']));
+    const title = (x) => x.textContent.split(' · ')[0].trim();
     const buildIndex = () => {
-      const keep = { tab, pane }, out = [];
-      for (const [k, label] of tabs) {
+      const keep = tab, out = [];
+      for (const [k, label, , words] of tabs) {
         const ghost = document.createElement('div');
-        pane = ghost; tab = k;
-        try { draw(); } catch { /* a tab that needs the live window */ }
-        $$('.srow', ghost).forEach((r) => { const t = $('.t', r); if (t) out.push({ tab: k, tabLabel: label, title: t.textContent.trim(), sub: ($('.s', r) || {}).textContent || '' }); });
-        $$('.sect', ghost).forEach((x) => out.push({ tab: k, tabLabel: label, title: x.textContent.trim(), sub: '', sect: true }));
+        pane = ghost; tab = k; out.push({ tab: k, where: 'Sección', title: label, text: words, base: 2 });
+        try { drawTab(); } catch { /* a tab that needs the live window */ }
+        let sect = '';
+        $$('.srow, .sect', ghost).forEach((r) => {
+          if (r.matches('.sect')) { sect = title(r); out.push({ tab: k, where: label, title: sect, text: '', sect: true, base: 0 }); return; }
+          const t = $('.t', r); if (t) out.push({ tab: k, where: sect ? `${label} › ${sect}` : label, title: t.textContent.trim(), sub: ($('.s', r) || {}).textContent || '', text: WORDS[t.textContent.trim()] || '', base: 1 });
+        });
       }
-      tab = keep.tab; pane = keep.pane;
-      return out;
+      previews.splice(0).forEach((x) => x.destroy()); tab = keep; pane = main;
+      return out.filter((x) => !x.sect || !out.some((y) => y.base === 1 && y.tab === x.tab && y.title === x.title));
     };
     const sq = $('.ssq', e);
-    const showResults = () => {
-      const q = C.norm(sq.value);
-      if (q.length < 2) { draw(); return; }
-      if (!sIndex) { sIndex = buildIndex(); previews.splice(0).forEach((x) => x.destroy()); } // the ghost tabs' animated previews
-      const hits = sIndex.map((r) => ({ r, s: C.norm(r.title).includes(q) ? 3 : C.norm(r.sub).includes(q) ? 1 : C.norm(r.tabLabel).includes(q) ? 0.5 : 0 })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 30);
-      pane.innerHTML = `<div class="sect">${hits.length ? `Resultados para «${esc(sq.value.trim())}»` : `Nada coincide con «${esc(sq.value.trim())}»`}</div>` +
-        hits.map(({ r }, i) => `<button class="sres" data-i="${i}"><b>${esc(r.title)}</b><span>${esc(r.tabLabel)}${r.sub ? ' · ' + esc(r.sub.slice(0, 90)) : ''}</span></button>`).join('');
-      $$('.sres', pane).forEach((b) => { b.onclick = () => {
-        const r = hits[+b.dataset.i].r;
-        sq.value = ''; tab = r.tab; $$('button', nav).forEach((x) => x.classList.toggle('sel', x.dataset.k === tab)); draw();
-        const row = [...pane.querySelectorAll(r.sect ? '.sect' : '.srow .t')].find((x) => x.textContent.trim() === r.title);
-        const target = row && (r.sect ? row : row.closest('.srow'));
-        if (target) { target.scrollIntoView({ block: 'center' }); target.classList.add('sflash'); setTimeout(() => target.classList.remove('sflash'), 1600); }
-      }; });
+    const mark = (t, ws) => { const f = C.norm(t), w = ws.find((x) => f.includes(x)), i = w ? f.indexOf(w) : -1; return i < 0 || f.length !== t.length ? esc(t) : `${esc(t.slice(0, i))}<mark>${esc(t.slice(i, i + w.length))}</mark>${esc(t.slice(i + w.length))}`; };
+    const openHit = (r) => {
+      go(r.tab); if (r.base === 2) return;
+      const node = [...pane.querySelectorAll(r.sect ? '.sect' : '.srow .t')].find((x) => (r.sect ? title(x) : x.textContent.trim()) === r.title), target = node && (r.sect ? node : node.closest('.srow'));
+      if (target) { target.scrollIntoView({ block: 'center' }); target.classList.add('sflash'); setTimeout(() => target.classList.remove('sflash'), 1600); const c = $('input, button, select', target); if (c) c.focus({ preventScroll: true }); }
     };
-    sq.addEventListener('input', debounce(showResults, 120));
-    sq.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && sq.value) { ev.stopPropagation(); sq.value = ''; draw(); } if (ev.key === 'Enter') { const b = $('.sres', pane); if (b) b.click(); } });
-    e.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); sq.focus(); sq.select(); } });
+    const showResults = () => {
+      const ws = C.norm(sq.value).split(' ').filter(Boolean);
+      if (!ws.length || ws.join('').length < 2) { draw(); return; }
+      if (!sIndex) sIndex = buildIndex();
+      const score = (r) => { let n = r.base / 10; const t = C.norm(r.title), s2 = C.norm(r.sub || ''), x = C.norm(r.text), p = C.norm(r.where); for (const w of ws) { const v = t.startsWith(w) ? 5 : t.includes(' ' + w) ? 4 : t.includes(w) ? 3 : x.includes(w) ? 2 : s2.includes(w) ? 1 : p.includes(w) ? 0.5 : 0; if (!v) return 0; n += v; } return n; };
+      hits = sIndex.map((r) => ({ r, s: score(r) })).filter((x) => x.s > 0).sort((p, q) => q.s - p.s).slice(0, 30).map((x) => x.r); hot = 0;
+      previews.splice(0).forEach((x) => x.destroy()); jump.hidden = true; drawn = ''; markNav();
+      pane.innerHTML = `<div class="sect" role="status">${hits.length ? `${hits.length} ${hits.length === 1 ? 'resultado' : 'resultados'}` : `Nada coincide con «${esc(sq.value.trim())}»`}</div>` +
+        hits.map((r, i) => `<button class="sres${i ? '' : ' sel'}" data-i="${i}" tabindex="-1"><b>${mark(r.title, ws)}</b><span>${esc(r.where)}${r.sub ? ' · ' + esc(r.sub.slice(0, 90)) : ''}</span></button>`).join('');
+      pane.scrollTop = 0;
+      $$('.sres', pane).forEach((b) => { b.onclick = () => openHit(hits[+b.dataset.i]); });
+    };
+    sq.addEventListener('input', debounce(showResults, 90));
+    sq.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && sq.value) { ev.stopPropagation(); ev.preventDefault(); sq.value = ''; draw(); }
+      const l = $$('.sres', pane); if (!sq.value || !l.length) return;
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); ev.stopPropagation(); hot = clamp(hot + (ev.key === 'ArrowDown' ? 1 : -1), 0, l.length - 1); l.forEach((x, i) => x.classList.toggle('sel', i === hot)); l[hot].scrollIntoView({ block: 'nearest' }); }
+      if (ev.key === 'Enter') { ev.preventDefault(); openHit(hits[hot]); }
+    });
+    e.addEventListener('keydown', (ev) => {
+      const k = ev.key.toLowerCase(), typing = ev.target.matches('input:not([type=range]), textarea, select');
+      if ((ev.ctrlKey || ev.metaKey) && (k === 'k' || k === 'f')) { ev.preventDefault(); sq.focus(); sq.select(); }
+      else if (ev.ctrlKey && k === 'z' && !typing) { ev.preventDefault(); undoB.click(); }
+      else if (ev.altKey && k === 'arrowleft') { ev.preventDefault(); back(); }
+      else if (ev.ctrlKey && k === 'tab') { ev.preventDefault(); const i = tabs.findIndex((t) => t[0] === tab); go(tabs[(i + (ev.shiftKey ? tabs.length - 1 : 1)) % tabs.length][0]); }
+    });
+    // the rows of the shared list (extras.js) that belong to a section of this tab
+    const auto = (sect) => X.OPTIONS.filter((x) => x.tab === tab && x.sect === sect).map((x) => row(x.t, x.s || '', x.r ? slider(x.k, x.r[0], x.r[1], x.r[2], S[x.k], FMT[x.k]) : x.o ? segc(x.k, x.o, S[x.k]) : sw(x.k, S[x.k]), x.k)).join('');
+    const sect = (t) => `<div class="sect">${t}</div>`;
+    // links to the sections of a long tab; the one you are reading stays marked
+    let spy = null;
+    function drawJump() {
+      const l = $$('.sect', main); jump.hidden = l.length < 3; jump.innerHTML = ''; if (jump.hidden) return;
+      const bs = l.map((x) => { const b = el('button', '', esc(title(x))); b.onclick = () => { main.scrollTo({ top: main.scrollTop + x.getBoundingClientRect().top - main.getBoundingClientRect().top - 8, behavior: still() ? 'auto' : 'smooth' }); }; jump.append(b); return b; });
+      spy = () => { const top = main.getBoundingClientRect().top + 40; let i = 0; l.forEach((x, j) => { if (x.getBoundingClientRect().top <= top) i = j; }); if (main.scrollTop + main.clientHeight >= main.scrollHeight - 2 && main.scrollTop > 0) i = l.length - 1; bs.forEach((b, j) => { if (b.classList.contains('sel') !== (j === i)) { b.classList.toggle('sel', j === i); if (j === i) jump.scrollTo({ left: b.offsetLeft - 60 }); } }); };
+      spy();
+    }
+    main.addEventListener('scroll', () => { if (drawn) { lastTab.at[drawn] = main.scrollTop; if (spy && !jump.hidden) spy(); } }, { passive: true });
+    // a small arrow on each row that is not as it came from the factory
+    function markChanged() {
+      // for screen readers: each control says its row's name and its state
+      $$('.srow', main).forEach((r) => {
+        const t = $('.t', r); if (!t) return;
+        $$('.sw2', r).forEach((x) => { x.setAttribute('role', 'switch'); x.setAttribute('aria-label', t.textContent.trim()); });
+        $$('input, select, .segctl', r).forEach((x) => { if (!x.getAttribute('aria-label') && !(x.labels && x.labels.length)) x.setAttribute('aria-label', x.title || x.placeholder || t.textContent.trim()); if (x.matches('.segctl')) x.setAttribute('role', 'group'); });
+        $$('.swatches button', r).forEach((x) => x.setAttribute('aria-label', `Color ${x.dataset.c}`));
+      });
+      $$('.sw2', main).forEach((x) => x.setAttribute('aria-checked', String(x.classList.contains('on'))));
+      $$('.segctl button, .swatches button', main).forEach((x) => x.setAttribute('aria-pressed', String(x.classList.contains('sel'))));
+      $$('.srow', main).forEach((r) => {
+        const c = $('[data-k]', r), k = c && c.dataset.k; if (!k || !(k in DEF) || JSON.stringify(DEF[k]) === JSON.stringify(S[k])) { const old = $('.rdef', r); if (old) old.remove(); return; }
+        if ($('.rdef', r)) return;
+        const b = el('button', 'rdef', I('undo')); b.title = 'Volver al valor de fábrica'; b.setAttribute('aria-label', `Volver «${$('.t', r).textContent}» al valor de fábrica`); b.onclick = () => setSettings({ [k]: DEF[k] }).then(draw); $('.tx', r).after(b);
+      });
+    }
 
     let drawn = '';
-    function draw() { // choosing something redraws the tab: stay where you were
-      const at = drawn === tab ? pane.scrollTop : 0, p = pane, other = drawn && drawn !== tab; drawn = tab;
-      drawTab();
-      p.scrollTop = at; if (other) swap(p);
+    function draw() { // choosing something redraws the tab: stay where you were, also when you come back to it
+      const at = lastTab.at[tab] || 0, other = drawn && drawn !== tab, f = document.activeElement, held = main.contains(f) && f.closest('[data-k]'), key = held && `[data-k="${held.dataset.k}"]${f.dataset.v ? ` [data-v="${f.dataset.v}"]` : ''}`; drawn = tab;
+      drawTab(); markChanged(); drawJump(); undoB.disabled = !undoList.length;
+      main.scrollTop = at; if (other) swap(main);
+      if (key && $(key, main)) $(key, main).focus({ preventScroll: true });
     }
     function drawTab() {
       previews.splice(0).forEach((p) => p.destroy());
@@ -3073,9 +3251,9 @@
           <div class="sect">Tu equipo</div>
           <div class="hstats"><div><span>CPU</span><b class="tabnum">${T.cpu ?? 0}%</b></div><div><span>Memoria</span><b class="tabnum">${T.mem ?? 0}%</b></div><div><span>Encendida</span><b class="tabnum">${up}</b></div><div><span>Sistema</span><b>${esc(P.os === 'win32' ? 'Windows' : P.os || '—')}</b></div></div>
           <div class="sect">Ir a</div>
-          <div class="hgrid">${card('look', 'image', 'Fondo y color', 'Fondo animado y barras')}${card('widgets', 'widget', 'Widgets', 'Lo que ves en la barra')}${card('gadgets', 'desktop', 'Gadgets', 'Tarjetas en el escritorio')}${card('p:optimize', 'bolt', 'Optimizar', 'Libera espacio')}${card('appearance', 'spark', 'Apariencia', 'Tamaño y posición')}${card('p:keys', 'icons', 'Atajos', 'Todo sin ratón')}</div>`;
+          <div class="hgrid">${card('look', 'image', 'Fondo y color', 'Fondo animado y barras')}${card('widgets', 'widget', 'Widgets', 'Lo que ves en la barra')}${card('gadgets', 'desktop', 'Gadgets', 'Tarjetas en el escritorio')}${card('p:optimize', 'bolt', 'Optimizar', 'Libera espacio')}${card('appearance', 'spark', 'Barra', 'Tamaño, forma e iconos')}${card('p:keys', 'icons', 'Atajos', 'Todo sin ratón')}</div>`;
         $('.hviz', pane).onclick = () => setSettings({ wallpaper: { ...S.wallpaper, viz: !(w.enabled && w.viz), ...(w.enabled && w.viz ? {} : { enabled: true, style: w.enabled ? w.style : 'photo' }) } }).then(draw);
-        $$('.hcard', pane).forEach((b) => { b.onclick = () => { const g = b.dataset.go; if (g.startsWith('p:')) { openPanel(g.slice(2), null, { force: true }); return; } tab = g; $$('button', nav).forEach((x) => x.classList.toggle('sel', x.dataset.k === g)); draw(); }; });
+        $$('.hcard', pane).forEach((b) => { b.onclick = () => { const g = b.dataset.go; if (g.startsWith('p:')) { openPanel(g.slice(2), null, { force: true }); return; } go(g); }; });
       } else if (tab === 'look') {
         const w = S.wallpaper, pal = S.wallColors && S.wallPalette;
         pane.innerHTML =
@@ -3093,6 +3271,7 @@
           row('Mapa del escritorio', 'Mira dónde quedó cada ventana y vuelve al centro', `<button class="btn sm lmap">${I('map')}Abrir</button>`) +
           row('Gadget «Visualizador»', 'Las mismas barras en una tarjeta que puedes mover', `<button class="btn sm lgad">${I('plus')}Agregar</button>`) +
           row('Más opciones del escritorio', 'Velocidad, batería, iconos y orden', `<button class="btn sm ldesk">${I('desktop')}Abrir</button>`) +
+          sect('Cambia solo') + auto('Cambia solo') +
           `<div class="sect">Perfiles</div>` +
           row('Guardar cómo se ve ahora', 'Colores, barra, widgets y fondo en un perfil. Cámbialo aquí o escribe su nombre en la búsqueda', `<span class="pfnew"><input class="field pfname" maxlength="24" placeholder="Trabajo, Noche…" aria-label="Nombre del perfil"><button class="btn sm pfsave">${I('plus')}Guardar</button></span>`) +
           ((S.profiles || []).length ? `<div class="pflist">${S.profiles.map((p, i) => `<div class="pfitem" data-i="${i}"><span class="pfdot" style="background:${esc(p.s.accent || S.accent)}"></span><span class="pft">${esc(p.name)}</span><button class="btn sm pfuse">Usar</button><button class="iconbtn pfdel" title="Borrar el perfil" aria-label="Borrar el perfil ${esc(p.name)}">${I('trash')}</button></div>`).join('')}</div>` : '');
@@ -3167,34 +3346,41 @@
         if (!osState) again(); if (!exTw && pane.isConnected) api.os('exTweaks').then((t) => { exTw = t || null; if (t && here()) draw(); }).catch(() => {});
       } else if (tab === 'appearance') {
         pane.innerHTML =
+          sect('Color y forma') +
           row('Color de acento', 'O dilo: «ponlo rosa» · <a href="#" class="wacc">usar el de Windows</a>', `<div class="swatches">${ACCENTS.map((c) => `<button data-c="${c}" class="${c === S.accent ? 'sel' : ''}" style="background:${c};color:${c}"></button>`).join('')}<input type="color" value="${S.accent}" title="Otro color"></div>`, 'accent') +
-          row('Radio de esquinas', 'De recto a píldora', slider('radius', 0, 100, 1, S.radius, FMT.radius), 'radius') +
-          row('Tamaño del dock', 'Altura de la barra y sus iconos', slider('dockSize', 40, 100, 1, S.dockSize, FMT.dockSize), 'dockSize') +
-          row('Magnificación', 'Cuánto crecen las apps al pasar el ratón', slider('magnification', 1, 3, 0.1, S.magnification, FMT.magnification), 'magnification') +
+          row('Tema', 'Automático sigue el modo de Windows', segc('theme', [['auto', 'Auto'], ['dark', 'Oscuro'], ['light', 'Claro']], S.theme)) +
           row('Opacidad', 'Qué tanto se ve el fondo a través del dock', slider('opacity', 30, 100, 1, S.opacity, FMT.opacity), 'opacity') +
+          row('Radio de esquinas', 'De recto a píldora', slider('radius', 0, 100, 1, S.radius, FMT.radius), 'radius') +
+          auto('Color y forma') +
+          row('Widgets compactos', 'Oculta los textos secundarios', sw('compact', S.compact)) +
+          sect('Tamaño y lugar') +
+          row('Tamaño del dock', 'Altura de la barra y sus iconos', slider('dockSize', 40, 100, 1, S.dockSize, FMT.dockSize), 'dockSize') +
+          row('Posición', '', segc('position', [['bottom', 'Abajo'], ['top', 'Arriba'], ['left', 'Izquierda'], ['right', 'Derecha']], S.position)) +
+          row('Estilo del dock', 'Flotante o pegado al borde como una barra clásica', segc('dockStyle', [['floating', 'Flotante'], ['docked', 'Pegado']], S.dockStyle)) +
+          row('Ocultar el dock automáticamente', 'Aparece al llevar el ratón al borde', sw('autoHideDock', S.autoHideDock)) +
+          auto('Tamaño y lugar') +
+          sect('Iconos') +
           row('Estilo de los iconos', 'Cómo se ven tus apps en el dock', segc('iconStyle', [['normal', 'Normal'], ['glass', 'Vidrio'], ['tint', 'Teñido'], ['dark', 'Oscuro']], S.iconStyle)) +
+          row('Magnificación', 'Cuánto crecen las apps al pasar el ratón', slider('magnification', 1, 3, 0.1, S.magnification, FMT.magnification), 'magnification') +
+          auto('Iconos') +
+          row('Vista previa de las ventanas', 'Al dejar el ratón sobre una app abierta', sw('windowPreviews', S.windowPreviews)) +
+          sect('Vidrio') +
           row('Efecto vidrio', 'Tu fondo de pantalla detrás de la barra', sw('glass', S.glass)) +
           row('Desenfoque del vidrio', 'Menos deja ver mejor el fondo', slider('glassBlur', 0, 100, 1, S.glassBlur, FMT.glassBlur)) +
           row('Brillo del vidrio', 'La luz en el borde de la barra', slider('glassShine', 0, 100, 1, S.glassShine, FMT.glassShine)) +
-          row('Vista previa de las ventanas', 'Al dejar el ratón sobre una app abierta', sw('windowPreviews', S.windowPreviews)) +
-          row('Tema', 'Automático sigue el modo de Windows', segc('theme', [['auto', 'Auto'], ['dark', 'Oscuro'], ['light', 'Claro']], S.theme)) +
-          row('Estilo del dock', 'Flotante o pegado al borde como una barra clásica', segc('dockStyle', [['floating', 'Flotante'], ['docked', 'Pegado']], S.dockStyle)) +
-          row('Ocultar el dock automáticamente', 'Aparece al llevar el ratón al borde', sw('autoHideDock', S.autoHideDock)) +
-          row('Widgets compactos', 'Oculta los textos secundarios', sw('compact', S.compact)) +
-          row('Reducir animaciones', '', sw('reduceMotion', S.reduceMotion)) +
-          row('Posición', '', segc('position', [['bottom', 'Abajo'], ['top', 'Arriba'], ['left', 'Izquierda'], ['right', 'Derecha']], S.position)) +
-          row('Segundos en el reloj', '', sw('showSeconds', S.showSeconds)) +
-          row('Reloj de 24 horas', '', sw('clock24', S.clock24)) +
+          sect('Empezar de nuevo') +
           row('Restablecer aspecto', 'Vuelve a los valores de fábrica', `<button class="btn sm rst">${I('undo')}Restablecer</button>`);
         $$('.swatches button', pane).forEach((b) => { b.onclick = () => setSettings({ accent: b.dataset.c }).then(draw); });
         $('.swatches input', pane).addEventListener('input', debounce((ev) => setSettings({ accent: ev.target.value }), 60));
         $('.wacc', pane).onclick = async (ev) => { ev.preventDefault(); const c = await api.sys.accent(); if (c) { await setSettings({ accent: c }); draw(); toast('Color de Windows aplicado'); } else toast('Windows no informa un color de acento', { error: true }); };
-        $('.rst', pane).onclick = async () => { applySettings(await api.resetSettings()); draw(); toast('Aspecto restablecido', { icon: 'undo' }); };
+        $('.rst', pane).onclick = async () => { const was = S; applySettings(await api.resetSettings()); draw(); toast('Aspecto restablecido', { icon: 'undo', ms: 8000, actions: [['Deshacer', () => setSettings(Object.fromEntries(Object.keys(S).filter((k) => JSON.stringify(S[k]) !== JSON.stringify(was[k])).map((k) => [k, was[k]])), false).then(draw)]] }); };
       } else if (tab === 'widgets') {
         const off = Object.keys(WIDGET_IMPL).filter((w) => !S.widgets.includes(w));
         const acc = L && L.account;
         pane.innerHTML = row('Liquid en el reproductor', 'Tu música de Liquid en el dock y en el gadget. Si suena otra app, el reproductor la controla a ella', sw('liquid', S.liquid)) +
+          row('Tipo de cambio', 'Para el widget Tipo de cambio', `<select class="field fxp" style="width:160px">${['USD-MXN', 'USD-EUR', 'EUR-MXN', 'USD-COP', 'USD-ARS', 'USD-CLP', 'USD-PEN', 'EUR-USD', 'USD-GBP', 'USD-JPY'].map((x) => `<option${x === S.fxPair ? ' selected' : ''}>${x}</option>`).join('')}</select>`) +
           row('Cuenta de Liquid', acc && acc.connected ? `Conectada${acc.name ? ' como ' + esc(acc.name) : ''} · favoritas, playlists y lo que escuchaste` : 'Inicia sesión para traer tus favoritas y tus playlists', acc && acc.connected ? `<button class="btn sm lout">${I('x')}Desconectar</button>` : `<button class="btn sm pri lcon">${I('liquid')}Conectar</button>`) + `<div class="sect">En tu dock · arrastra para ordenar</div><div class="wlist"></div><div class="sect">Galería</div><div class="gallery">${off.map((w) => `<div class="gcard"><div class="witem" style="background:none;padding:0"><div class="ico">${I(WIDGET_ICON[w])}</div></div><div class="tx"><div class="t">${esc(C.WIDGETS[w].label)}</div><div class="s muted" style="font-size:11px">${esc(C.WIDGETS[w].desc)}</div></div><button class="iconbtn add" data-w="${w}" title="Agregar">${I('plus')}</button></div>`).join('') || '<div class="empty">Ya tienes todos los widgets.</div>'}</div>`;
+        $('.fxp', pane).onchange = (ev) => setSettings({ fxPair: ev.target.value }).then(loadFx);
         const wl = $('.wlist', pane);
         S.widgets.forEach((w) => {
           if (!C.WIDGETS[w]) return;
@@ -3234,9 +3420,11 @@
         $$('.dtheme', pane).forEach((b) => { b.onclick = async () => { if (await applyDeskTheme(b.dataset.k)) setTimeout(drawList, 400); }; });
         $$('.add[data-g]', pane).forEach((b) => { b.onclick = async () => { try { await api.gadgets.add(b.dataset.g); toast(`${C.GADGETS[b.dataset.g].label} en el escritorio`, { icon: 'desktop' }); drawList(); } catch (err) { toast(String(err.message || err), { error: true }); } }; });
       } else if (tab === 'access') {
-        pane.innerHTML =
+        pane.innerHTML = sect('Ver mejor') +
           row('Tamaño del texto', 'Paneles, búsqueda y gadgets · también «texto más grande»', slider('textScale', 80, 150, 5, S.textScale, FMT.textScale), 'textScale') +
           row('Alto contraste', 'Bordes y textos más marcados, fondos más sólidos', sw('highContrast', S.highContrast)) +
+          auto('Ver mejor') +
+          sect('Moverte y leer') +
           row('Reducir animaciones', 'Sin rebotes ni transiciones largas', sw('reduceMotion', S.reduceMotion)) +
           row('Atajos de teclado', 'Todo SurfBar se puede usar sin ratón', `<button class="btn sm keys">${I('spark')}Ver atajos</button>`) +
           `<div class="tip-line">${I('spark')} SurfBar respeta «Reducir movimiento» y el modo de contraste de Windows. Los avisos se leen en voz alta con Narrador.</div>`;
@@ -3270,41 +3458,33 @@
         $('.fxdef', pane).onclick = () => api.openUrl('ms-settings:defaultapps');
         if (!webOk) loadWeb().then(() => { webOk = true; if (tab === 'browser' && pane.isConnected) draw(); });
       } else if (tab === 'system') {
-        pane.innerHTML =
+        pane.innerHTML = sect('La barra de Windows') +
           row('Ocultar la barra de Windows', P.isWin ? 'SurfBar ocupa su lugar. Se restaura al salir.' : 'Solo en Windows', `<button class="sw2${S.hideTaskbar ? ' on' : ''}" data-k="hideTaskbar"${P.isWin ? '' : ' disabled style="opacity:.4"'}></button>`) +
-          row('La tecla Windows abre el Inicio de SurfBar', 'Solo mientras SurfBar reemplaza la barra de Windows. Win+E, Win+D… siguen igual.', sw('winKey', S.winKey)) +
-          row('Win+1…9 abre tus apps fijadas', 'En el orden del dock, como en la barra de Windows', sw('winNumbers', S.winNumbers !== false)) +
           row('Iconos de la bandeja en el dock', 'NVIDIA, Discord, Steam… con su clic y su menú. Usa el widget «Bandeja del sistema».', sw('trayHost', S.trayHost !== false)) +
           row('Apps ancladas de Windows', 'Copia al dock las apps de tu barra de Windows', `<button class="btn sm imp">${I('pin')}Importar</button>`) +
+          sect('Pantalla e inicio') +
           row('Pantalla del dock', 'Con varios monitores', '<select class="field dsp" style="width:200px"><option value="0">Principal</option></select>') +
-          row('Atajos globales', 'Ctrl+Alt+1…9 apps ancladas · Ctrl+Alt+H mostrar/ocultar · Ctrl+Alt+M micrófono', sw('shortcuts', S.shortcuts)) +
           row('Abrir al iniciar sesión', '', sw('launchAtLogin', S.launchAtLogin)) +
-          row('Historial del portapapeles', 'Solo texto, en memoria; se borra al cerrar SurfBar', sw('clipboardHistory', S.clipboardHistory)) +
-          row('Recordatorio de agua', `Cada ${S.waterEvery} min · meta ${S.waterGoal} vasos`, sw('remindWater', S.remindWater)) +
-          row('Avisar al terminar una descarga', 'Con botones para abrirla o ver dónde quedó', sw('downloadNotices', S.downloadNotices)) +
-          row('Recordatorio de pausas activas', `Cada ${S.breakEvery} min frente a la pantalla`, sw('remindBreaks', S.remindBreaks)) +
-          row('Cuenta regresiva', 'Para el widget Cuenta regresiva', `<div style="display:flex;gap:6px"><input class="field cdt" style="width:130px" maxlength="40" placeholder="Título" value="${esc(S.countdown.title)}"><input class="field cdd" type="date" style="width:150px" value="${esc(S.countdown.date)}"></div>`, 'countdown') +
-          row('Tipo de cambio', 'Para el widget Tipo de cambio', `<select class="field fxp" style="width:160px">${['USD-MXN', 'USD-EUR', 'EUR-MXN', 'USD-COP', 'USD-ARS', 'USD-CLP', 'USD-PEN', 'EUR-USD', 'USD-GBP', 'USD-JPY'].map((x) => `<option${x === S.fxPair ? ' selected' : ''}>${x}</option>`).join('')}</select>`) +
           row('Ocultar en pantalla completa', 'Juegos y videos sin distracciones', sw('autoHideFullscreen', S.autoHideFullscreen)) +
-          row('Atajo de búsqueda', `Actual: ${esc(P.hotkey || 'ninguno')}`, `<button class="btn sm hotkey">${esc(S.hotkey.replace('Control', 'Ctrl'))}</button>`) +
-          row('Ciudad del clima', `Ahora: ${esc(S.city.name)}`, `<input class="field city" style="width:200px" placeholder="Busca tu ciudad…">`) +
-          `<div class="geo"></div>` +
-          row('Unidades', '', segc('units', [['c', '°C'], ['f', '°F']], S.units)) +
-          row('Reloj mundial', 'Para el widget Reloj mundial', `<select class="field wc" style="width:200px">${[...new Map(Object.entries(C.CITIES).map(([k, v]) => [v[1], k])).entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([label, k]) => `<option value="${k}"${(C.CITIES[S.worldCity] || [])[1] === label ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`);
-        const city = $('.city', pane), geo = $('.geo', pane);
-        city.addEventListener('input', debounce(async () => {
-          const v = city.value.trim();
-          if (v.length < 2) { geo.innerHTML = ''; return; }
-          let res = []; try { res = await api.net.geocode(v); } catch { geo.innerHTML = '<div class="muted" style="padding:6px">Sin conexión</div>'; return; }
-          geo.innerHTML = '';
-          res.forEach((r) => { const b = el('button', '', `<b>${esc(r.name)}</b> <span class="muted">${esc(r.region)}</span>`); b.onclick = async () => { await setSettings({ city: { name: r.name, lat: r.lat, lon: r.lon } }); WX = null; loadWeather(true); draw(); toast(`Clima de ${r.name}`, { icon: 'partly' }); }; geo.append(b); });
-        }, 300));
-        $('.wc', pane).onchange = (ev) => setSettings({ worldCity: ev.target.value });
+          sect('Actualizaciones') +
+          row('Buscar actualizaciones', S.snoozeUntil > Date.now() ? `En pausa hasta el ${esc(X.dateText(new Date(S.snoozeUntil), 'long'))}` : 'SurfBar avisa cuando hay una versión nueva', `<span class="btns"><button class="btn sm snz">${S.snoozeUntil > Date.now() ? 'Avisar otra vez' : 'Pausar una semana'}</button><button class="btn sm upd">Buscar</button></span>`);
         $('.imp', pane).onclick = () => runAction({ type: 'importpins' });
         api.sys.displays().then((ds) => { const sel = $('.dsp', pane); if (!sel) return; sel.innerHTML = '<option value="0">Principal</option>' + ds.map((d) => `<option value="${d.id}"${d.id === S.displayId ? ' selected' : ''}>${esc(d.label)} · ${esc(d.size)}${d.primary ? ' (principal)' : ''}</option>`).join(''); sel.onchange = () => setSettings({ displayId: +sel.value }); }).catch(() => {});
-        const cd = () => setSettings({ countdown: { title: $('.cdt', pane).value.trim() || 'Mi fecha', date: $('.cdd', pane).value } }).then(() => segs.countdown && segs.countdown.update());
-        $('.cdt', pane).onchange = cd; $('.cdd', pane).onchange = cd;
-        $('.fxp', pane).onchange = (ev) => setSettings({ fxPair: ev.target.value }).then(loadFx);
+        $('.snz', pane).onclick = () => setSettings({ snoozeUntil: S.snoozeUntil > Date.now() ? 0 : Date.now() + 7 * 864e5 }).then(draw);
+        $('.upd', pane).onclick = () => openPanel('update', null, { force: true });
+      } else if (tab === 'mouse') {
+        pane.innerHTML = sect('Ratón en la barra') + auto('Ratón en la barra') +
+          sect('Teclado') +
+          row('Atajo de búsqueda', `Actual: ${esc(P.hotkey || 'ninguno')}`, `<button class="btn sm hotkey">${esc(S.hotkey.replace('Control', 'Ctrl'))}</button>`) +
+          row('La tecla Windows abre el Inicio de SurfBar', 'Solo mientras SurfBar reemplaza la barra de Windows. Win+E, Win+D… siguen igual.', sw('winKey', S.winKey)) +
+          row('Win+1…9 abre tus apps fijadas', 'En el orden del dock, como en la barra de Windows', sw('winNumbers', S.winNumbers !== false)) +
+          row('Atajos globales', 'Ctrl+Alt+1…9 apps ancladas · Ctrl+Alt+H mostrar/ocultar · Ctrl+Alt+M micrófono', sw('shortcuts', S.shortcuts)) +
+          row('Todos los atajos', 'Todo SurfBar se puede usar sin ratón', `<button class="btn sm keys">Ver</button>`) +
+          sect('En otras secciones') +
+          row('Esquinas de la pantalla', 'Una acción al llevar el ratón a cada una', `<button class="btn sm" data-go="os">Abrir</button>`) +
+          row('Rueda sobre el escritorio', 'Desliza tus ventanas a los lados', `<button class="btn sm" data-go="look">Abrir</button>`);
+        $('.keys', pane).onclick = () => openPanel('keys', null, { force: true });
+        $$('[data-go]', pane).forEach((x) => { x.onclick = () => go(x.dataset.go); });
         const hk = $('.hotkey', pane);
         hk.onclick = () => {
           hk.classList.add('rec'); hk.textContent = 'Pulsa la combinación…';
@@ -3320,19 +3500,114 @@
           const finish = () => { window.removeEventListener('keydown', onKey, true); hk.classList.remove('rec'); hk.textContent = S.hotkey.replace('Control', 'Ctrl'); };
           window.addEventListener('keydown', onKey, true);
         };
+      } else if (tab === 'clock') {
+        pane.innerHTML = sect('Reloj') +
+          row('Segundos en el reloj', '', sw('showSeconds', S.showSeconds)) +
+          row('Reloj de 24 horas', '', sw('clock24', S.clock24)) +
+          auto('Reloj') +
+          row('Reloj mundial', 'Para el widget Reloj mundial', `<select class="field wc" style="width:200px">${[...new Map(Object.entries(C.CITIES).map(([k, v]) => [v[1], k])).entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([label, k]) => `<option value="${k}"${(C.CITIES[S.worldCity] || [])[1] === label ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`) +
+          sect('Calendario') +
+          auto('Calendario') +
+          row('Cuenta regresiva', 'Para el widget Cuenta regresiva', `<div style="display:flex;gap:6px"><input class="field cdt" style="width:130px" maxlength="40" placeholder="Título" value="${esc(S.countdown.title)}"><input class="field cdd" type="date" style="width:150px" value="${esc(S.countdown.date)}"></div>`, 'countdown') +
+          sect('Clima') +
+          row('Ciudad del clima', `Ahora: ${esc(S.city.name)}`, `<input class="field city" style="width:200px" placeholder="Busca tu ciudad…">`) +
+          `<div class="geo"></div>` +
+          row('Unidades', '', segc('units', [['c', '°C'], ['f', '°F']], S.units));
+        const city = $('.city', pane), geo = $('.geo', pane);
+        city.addEventListener('input', debounce(async () => {
+          const v = city.value.trim();
+          if (v.length < 2) { geo.innerHTML = ''; return; }
+          let res = []; try { res = await api.net.geocode(v); } catch { geo.innerHTML = '<div class="muted" style="padding:6px">Sin conexión</div>'; return; }
+          geo.innerHTML = '';
+          res.forEach((r) => { const b = el('button', '', `<b>${esc(r.name)}</b> <span class="muted">${esc(r.region)}</span>`); b.onclick = async () => { await setSettings({ city: { name: r.name, lat: r.lat, lon: r.lon } }); WX = null; loadWeather(true); draw(); toast(`Clima de ${r.name}`, { icon: 'partly' }); }; geo.append(b); });
+        }, 300));
+        $('.wc', pane).onchange = (ev) => setSettings({ worldCity: ev.target.value });
+        const cd = () => setSettings({ countdown: { title: $('.cdt', pane).value.trim() || 'Mi fecha', date: $('.cdd', pane).value } }).then(() => segs.countdown && segs.countdown.update());
+        $('.cdt', pane).onchange = cd; $('.cdd', pane).onchange = cd;
+      } else if (tab === 'notices') {
+        pane.innerHTML = sect('Qué te avisa') +
+          row('Avisar al terminar una descarga', 'Con botones para abrirla o ver dónde quedó', sw('downloadNotices', S.downloadNotices)) +
+          row('Recordatorio de agua', `Meta: ${S.waterGoal} vasos al día`, `<span class="btns"><label class="every">cada <input class="field" type="number" data-n="waterEvery" min="15" max="240" step="5" value="${S.waterEvery}" aria-label="Minutos entre avisos"> min</label>${sw('remindWater', S.remindWater)}</span>`) +
+          row('Recordatorio de pausas activas', 'Mientras estás frente a la pantalla', `<span class="btns"><label class="every">cada <input class="field" type="number" data-n="breakEvery" min="15" max="180" step="5" value="${S.breakEvery}" aria-label="Minutos entre avisos"> min</label>${sw('remindBreaks', S.remindBreaks)}</span>`) +
+          sect('Cómo avisa') +
+          auto('Cómo avisa') +
+          row('Probar', 'Así se ve y se oye un aviso ahora mismo', '<button class="btn sm tryn">Probar</button>') +
+          sect('Horas de silencio') +
+          auto('Horas de silencio') +
+          row('Horario de silencio', 'De una hora a la otra; puede cruzar la medianoche', `<span class="btns"><input class="field qf" type="time" value="${S.quietFrom}" aria-label="Empieza"><input class="field qt" type="time" value="${S.quietTo}" aria-label="Termina"></span>`) +
+          sect('Batería') +
+          auto('Batería');
+        $$('input[data-n]', pane).forEach((n) => { n.onchange = () => { const v = clamp(Math.round(+n.value) || +n.min, +n.min, +n.max); n.value = v; setSettings({ [n.dataset.n]: v }); }; });
+        $('.qf', pane).onchange = (ev) => { if (ev.target.value) setSettings({ quietFrom: ev.target.value }); }; $('.qt', pane).onchange = (ev) => { if (ev.target.value) setSettings({ quietTo: ev.target.value }); };
+        $('.tryn', pane).onclick = () => { toast('Así se ve un aviso', { icon: 'bell', ms: 3000 }); beep(); };
+      } else if (tab === 'routines') {
+        const DOW = ['L', 'M', 'M', 'J', 'V', 'S', 'D'], DAY = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+        const what = (x) => (x.when === 'time' ? `${fmtTime(x.at)} · ${!x.days.length || x.days.length === 7 ? 'todos los días' : x.days.map((d) => DAY[d - 1].slice(0, 3)).join(', ')}` : x.when === 'app' ? `Al abrir ${x.app}` : X.WHEN[x.when]);
+        pane.innerHTML = sect('Tus rutinas') + `<p class="lead">SurfBar escribe una frase por ti en el momento que elijas, como en la búsqueda. Junta varias con «;».</p><div class="wlist rl"></div>
+          <form class="rform"><label>Cuándo<select class="field rw">${Object.entries(X.WHEN).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><label class="rt">Hora<input class="field ra" type="time" value="08:00" required></label><label class="rp" hidden>App<input class="field rn" maxlength="40" placeholder="chrome, spotify…"></label><div class="rd" role="group" aria-label="Días; ninguno es todos">${DOW.map((d, i) => `<button type="button" data-d="${i + 1}" aria-label="${DAY[i]}" aria-pressed="false">${d}</button>`).join('')}</div><label class="rq">Qué hace<input class="field rr" maxlength="200" placeholder="modo oscuro; volumen 30" required></label><span class="rs muted" role="status"></span><button class="btn pri sm">${I('plus')}Agregar</button></form>` +
+          sect('Tus palabras') + `<p class="lead">Un alias es una palabra tuya para una frase. También se crea escribiendo «alias trabajo = ponlo azul; modo oscuro».</p><div class="wlist al"></div>
+          <form class="aform"><label>Palabra<input class="field aw" maxlength="24" placeholder="trabajo" required></label><label class="rq">Hace<input class="field ap" maxlength="200" placeholder="ponlo azul; modo oscuro" required></label><button class="btn pri sm">${I('plus')}Agregar</button></form>` +
+          sect('Tus números') + `<p class="lead">Guárdalos escribiendo «tasa = 16.5» y úsalos en tus cuentas: «tasa*3».</p><div class="wlist nl"></div>`;
+        const item = (box, icon, t, s2, del, extra) => { const it = el('div', 'witem', `<div class="ico">${I(icon)}</div><div class="tx"><div class="t">${esc(t)}</div><div class="s">${esc(s2)}</div></div><button class="iconbtn rm" title="Quitar" aria-label="Quitar ${esc(t)}">${I('x')}</button>`); if (extra) $('.rm', it).before(extra); $('.rm', it).onclick = () => { del(); toast('Quitado', { icon: 'trash', ms: 6000, actions: [['Deshacer', () => undoSetting().then(draw)]] }); setTimeout(draw, 30); }; box.append(it); };
+        S.routines.forEach((x, i) => { const t = el('button', 'sw2' + (x.on ? ' on' : '')); t.setAttribute('aria-label', `Rutina ${x.run}`); t.onclick = () => setSettings({ routines: S.routines.map((y, j) => (j === i ? { ...y, on: !y.on } : y)) }).then(draw); item($('.rl', pane), x.when === 'time' ? 'clock' : x.when === 'app' ? 'icons' : x.when === 'start' ? 'start' : x.when === 'unlock' ? 'lock' : 'battery', x.run, what(x), () => setSettings({ routines: S.routines.filter((y) => y !== x) }), t); });
+        if (!S.routines.length) $('.rl', pane).innerHTML = '<div class="empty">Todavía no tienes rutinas.</div>';
+        S.aliases.forEach((x) => item($('.al', pane), 'spark', x.w, x.p, () => setSettings({ aliases: S.aliases.filter((y) => y !== x) })));
+        if (!S.aliases.length) $('.al', pane).innerHTML = '<div class="empty">Todavía no tienes palabras.</div>';
+        Object.entries(S.vars).forEach(([k, v]) => { const it = el('div', 'witem', `<div class="ico">${I('calc')}</div><div class="tx"><div class="t">${esc(k)}</div><div class="s tabnum">${esc(v)}</div></div><button class="iconbtn rm" title="Quitar" aria-label="Quitar ${esc(k)}">${I('x')}</button>`); $('.rm', it).onclick = () => { const w = { ...S.vars }; delete w[k]; setSettings({ vars: w }).then(draw); toast('Quitado', { icon: 'trash', ms: 6000, actions: [['Deshacer', () => setSettings({ vars: { ...S.vars, [k]: v } }).then(draw)]] }); }; $('.nl', pane).append(it); });
+        if (!Object.keys(S.vars).length) $('.nl', pane).innerHTML = '<div class="empty">Todavía no guardas números.</div>';
+        const rw = $('.rw', pane), kind = () => { $('.rt', pane).hidden = $('.rd', pane).hidden = rw.value !== 'time'; $('.rp', pane).hidden = rw.value !== 'app'; $('.rn', pane).required = rw.value === 'app'; }; rw.onchange = kind; kind();
+        $$('.rd button', pane).forEach((x) => { x.onclick = () => x.setAttribute('aria-pressed', String(x.classList.toggle('sel'))); });
+        // says what the phrase will do before you save it
+        $('.rr', pane).oninput = debounce((ev) => { const v = ev.target.value.trim(), a1 = v && think(v).actions[0]; const st = $('.rs', pane); if (st) st.textContent = !v ? '' : a1 ? `Hará: ${a1.title}` : 'SurfBar no entiende esa frase todavía'; }, 150);
+        $('.rform', pane).onsubmit = (ev) => { ev.preventDefault(); if (S.routines.length >= 20) { toast('Caben 20 rutinas: quita una', { error: true }); return; } setSettings({ routines: [...S.routines, { when: rw.value, at: $('.ra', pane).value, days: $$('.rd .sel', pane).map((x) => +x.dataset.d), app: $('.rn', pane).value.trim(), run: $('.rr', pane).value.trim(), on: true }] }).then(() => { draw(); toast('Rutina guardada'); }); };
+        $('.aform', pane).onsubmit = (ev) => { ev.preventDefault(); runAction({ type: 'alias', w: C.norm($('.aw', pane).value), p: $('.ap', pane).value.trim() }).then(() => { draw(); toast('Palabra guardada'); }); };
+      } else if (tab === 'privacy') {
+        pane.innerHTML = sect('Qué se guarda') + auto('Qué se guarda') +
+          row('Historial del portapapeles', 'Solo texto, en memoria; se borra al cerrar SurfBar', sw('clipboardHistory', S.clipboardHistory)) +
+          sect('Internet') + auto('Internet') + `<div class="sites"></div>` +
+          sect('Lo que SurfBar sabe de ti') + `<p class="lead">Todo está en esta PC. SurfBar no envía estadísticas.</p><div class="known"><div class="empty">Cargando…</div></div>`;
+        const kn = $('.known', pane), st2 = $('.sites', pane);
+        api.known().then((k) => {
+          if (!kn.isConnected) return;
+          const line = (t, n, one, many, fn, l = 'Borrar') => { const w = el('div', '', row(t, n ? `${n} ${n === 1 ? one : many}` : 'Nada', `<button class="btn sm"${n ? '' : ' disabled'}>${l}</button>`)); $('.btn', w).onclick = fn; kn.append(w.firstElementChild); };
+          const forget = (kind) => async () => { const was = await api.forget(kind); if (kind === 'usage') for (const x of Object.keys(USAGE)) delete USAGE[x]; draw(); toast('Borrado', { icon: 'trash', ms: 8000, actions: [['Deshacer', async () => { await api.putBack(kind, was); if (kind === 'usage') Object.assign(USAGE, was); draw(); }]] }); };
+          kn.innerHTML = '';
+          line('Lo que buscaste', S.recent.length, 'búsqueda reciente', 'búsquedas recientes', () => { const was = S.recent; lastQ = ''; setSettings({ recent: [] }).then(draw); toast('Borrado', { icon: 'trash', ms: 8000, actions: [['Deshacer', () => setSettings({ recent: was }).then(draw)]] }); });
+          line('Apps que abres', k.usage, 'app contada', 'apps contadas, para «Más usadas»', forget('usage'));
+          line('Tiempo en pantalla', k.screen, 'día', 'días', forget('screen'));
+          line('Portapapeles', k.clip, 'texto en memoria', 'textos en memoria', () => api.clipClear().then(draw));
+          line('Notas', (D.notes || '').length, 'letra', 'letras', () => openPanel('notes', null, { force: true }), 'Abrir');
+          line('Tareas', D.todos.length, 'tarea', 'tareas', () => openPanel('todo', null, { force: true }), 'Abrir');
+          line('Agenda', D.events.length, 'evento', 'eventos', () => openPanel('calendar', null, { force: true }), 'Abrir');
+          st2.innerHTML = row('Sitios que contactó', k.sites.length ? 'Desde que abriste SurfBar' : 'Ninguno desde que abriste SurfBar', '') + (k.sites.length ? `<ul class="hosts">${k.sites.map((x) => `<li><b>${esc(x.host)}</b><span>${esc(SITE_WHY[Object.keys(SITE_WHY).find((h) => x.host.endsWith(h))] || 'Liquid y su contenido')}</span><span class="tabnum">${new Date(x.at).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}</span></li>`).join('')}</ul>` : '');
+        }).catch(() => { kn.innerHTML = '<div class="empty">No se pudo leer.</div>'; });
       } else if (tab === 'data') {
-        pane.innerHTML =
+        pane.innerHTML = sect('Tu copia') +
           row('Copia de seguridad', 'Ajustes, apps ancladas, eventos, tareas, notas y fijados', `<div style="display:flex;gap:6px"><button class="btn sm exp">${I('import')}Exportar</button><button class="btn sm imp">${I('undo')}Importar</button></div>`) +
-          row('Historial de búsqueda', `${S.recent.length} búsquedas recientes`, `<button class="btn sm clr">${I('trash')}Borrar</button>`) +
-          row('Restablecer todo', 'Vuelve a los valores de fábrica y borra eventos, tareas y notas', `<button class="btn sm rall">${I('undo')}Restablecer…</button>`) +
+          sect('Copias automáticas') + auto('Copias automáticas') + `<div class="copies"></div>` +
+          sect('Compartir') +
+          row('Código de tu tema', 'Tu aspecto en un texto. En otra PC, pégalo en la búsqueda', '<span class="btns"><button class="btn sm tcode">Copiar</button></span>') +
+          row('Tareas, notas y agenda', 'En Markdown, para pegarlas donde quieras', '<button class="btn sm mdall">Copiar</button>') +
+          sect('Empezar de nuevo') +
+          row('Restablecer todo', 'Vuelve a los valores de fábrica y borra eventos, tareas y notas. Antes guarda una copia aquí mismo', `<button class="btn sm rall">${I('undo')}Restablecer…</button>`) +
           `<div class="sect">Diagnóstico</div><div class="kpis diag"><div class="kpi"><div class="k">Cargando…</div></div></div><div style="padding:6px 0"><button class="btn sm log">${I('file')}Abrir el registro</button></div>`;
         $('.exp', pane).onclick = async () => { holdBlur++; try { const f = await api.dataExport(); if (f) toast('Copia guardada'); } catch (e) { toast('No se pudo guardar: ' + e.message, { error: true }); } finally { setTimeout(() => holdBlur--, 300); } };
         $('.imp', pane).onclick = async () => { holdBlur++; try { const r = await api.dataImport(); if (r) { D = { ...D, ...r.data }; applySettings(r.settings); toast('Copia restaurada'); draw(); } } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { error: true }); } finally { setTimeout(() => holdBlur--, 300); } };
-        $('.clr', pane).onclick = () => setSettings({ recent: [] }).then(() => { toast('Historial borrado'); draw(); });
+        $('.tcode', pane).onclick = () => runAction({ type: 'copy', text: X.themeCode(S), done: 'Código copiado' });
+        $('.mdall', pane).onclick = () => runAction({ type: 'export', what: 'todo' });
+        const cps = $('.copies', pane), copies = () => api.backup.list().then((l) => {
+          if (!cps.isConnected) return;
+          cps.innerHTML = row('Copias guardadas', l.length ? `La última, ${new Date(l[0].at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Aún no hay', '<button class="btn sm now">Guardar una ahora</button>') + (l.length ? `<label class="cpick"><select class="field">${l.map((x, i) => `<option value="${i}">${esc(new Date(x.at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }))}${x.name.includes('antes') ? ' · antes de cambiar todo' : ''}</option>`).join('')}</select><button type="button" class="btn sm res">Volver a esta copia</button></label>` : '');
+          $('.now', cps).onclick = () => api.backup.now().then(() => { toast('Copia guardada'); copies(); }).catch((x) => toast(cleanErr(x), { error: true }));
+          const rs = $('.res', cps); if (rs) rs.onclick = async () => {
+            if (!rs.classList.contains('pri')) { rs.classList.add('pri'); rs.textContent = '¿Seguro? Clic otra vez'; setTimeout(() => { rs.classList.remove('pri'); rs.textContent = 'Volver a esta copia'; }, 4000); return; }
+            try { const x = await api.backup.restore(l[+$('select', cps).value].name); D = { ...D, ...x.data }; armAlarm(); applySettings(x.settings); draw(); toast('Listo. Lo que tenías quedó en otra copia, por si acaso', { ms: 6000 }); } catch (x) { toast(cleanErr(x), { error: true }); }
+          };
+        }).catch(() => {}); copies();
         const rall = $('.rall', pane);
         rall.onclick = async () => {
           if (!rall.classList.contains('pri')) { rall.classList.add('pri'); rall.innerHTML = `${I('undo')}¿Seguro? Clic otra vez`; setTimeout(() => { if (rall.isConnected) { rall.classList.remove('pri'); rall.innerHTML = `${I('undo')}Restablecer…`; } }, 4000); return; }
-          const s = await api.dataResetAll(); D = { ...D, events: [], todos: [], notes: '', snippets: [] }; applySettings(s); toast('SurfBar restablecido'); draw();
+          const s = await api.dataResetAll(); D = { ...D, events: [], todos: [], notes: '', snippets: [], work: null, alarms: [] }; applySettings(s); toast('SurfBar restablecido'); draw();
         };
         $('.log', pane).onclick = () => api.openLog();
         api.diagnostics().then((d) => {
@@ -3354,13 +3629,15 @@
       });
       $$('.sw2[data-k]', pane).forEach((b) => { if (b.disabled) return; b.onclick = () => { const k = b.dataset.k; const v = !S[k]; b.classList.toggle('on', v); setSettings({ [k]: v }); }; });
       $$('.segctl[data-k]', pane).forEach((sc) => { $$('button', sc).forEach((b) => { b.onclick = () => { $$('button', sc).forEach((x) => x.classList.toggle('sel', x === b)); setSettings({ [sc.dataset.k]: b.dataset.v }); if (sc.dataset.k === 'units') { WX = null; loadWeather(true); } }; }); });
-      if (opts.focus) { const r = $(`.srow[data-id="${opts.focus}"]`, pane); if (r) { r.scrollIntoView({ block: 'center' }); r.classList.add('flash'); } opts.focus = null; }
     }
-    draw();
+    markNav(); const openAt = lastTab.at[tab] || 0; draw();
     let lastLook = '';
-    return { el: e, onSettings: () => {
+    // the panel is built before it is on the page, where nothing can scroll yet: this runs once it is there
+    const place = () => { main.scrollTop = openAt; const r = opts.focus && $(`.srow[data-id="${opts.focus}"]`, main); if (r) { r.scrollIntoView({ block: 'center' }); r.classList.add('flash'); } const n = $('button.sel', nav); if (n) { n.scrollIntoView({ block: 'nearest' }); if (!e.contains(document.activeElement)) n.focus({ preventScroll: true }); } if (spy) spy(); }; // focus inside, so Ctrl+K and the arrows work at once
+    return { el: e, focus: place, onEscape: () => { if (sq.value) { sq.value = ''; draw(); return true; } return false; }, onSettings: () => {
+      if (drawn) { undoB.disabled = !undoList.length; markChanged(); }
       // «Fondo y color»: redraw when the palette from the wallpaper arrives or the wallpaper changes elsewhere
-      if (tab === 'look' || tab === 'home') { const k = JSON.stringify([S.wallColors, S.wallPalette, S.wallpaper]); if (k !== lastLook) { if (lastLook) draw(); lastLook = k; } }
+      if (drawn && (tab === 'look' || tab === 'home')) { const k = JSON.stringify([S.wallColors, S.wallPalette, S.wallpaper, S.dayTheme, S.dailyAccent]); if (k !== lastLook) { if (lastLook) draw(); lastLook = k; } }
       if (tab === 'appearance' && !dragLock) { /* keep sliders in sync with voice commands */ $$('input[type=range]', pane).forEach((r) => { const v = S[r.dataset.k]; if (+r.value !== v) { r.value = v; r.style.setProperty('--p', `${((v - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = FMT[r.dataset.k](v); } }); } } };
   }
 
@@ -3541,7 +3818,25 @@
     toast(one ? `Ya está en Descargas: ${name}` : `${l.length} archivos nuevos en Descargas`, { icon: 'import', ms: 8000, actions: one ? [['Abrir', () => api.files.open(l[0])], ['Mostrar', () => api.files.reveal(l[0])]] : [['Ver', () => openPanel('stack', null, { force: true, tab: 'downloads' })]] });
   });
 
-  const PANELS = { stack: StackPanel, calc: CalcPanel, claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, tiles: TilesPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
+  function QrPanel(opts) {
+    const t = X.qr(opts.data || ' ') || X.qr('SurfBar'), n = t.length + 8;
+    const e = el('section', 'data', head('Código QR', opts.name ? String(opts.name).slice(0, 60) : '') + `<div class="pbody qrp"><svg viewBox="0 0 ${n} ${n}" role="img" aria-label="Código QR" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${n}v${n}H0z"/><path fill="#000" d="${X.qrPath(t)}"/></svg><button class="btn sm">${I('copy')}Copiar la imagen</button></div>`);
+    wireClose(e);
+    $('.btn.sm', e).onclick = async () => {
+      const c = el('canvas'), k = Math.ceil(800 / n); c.width = c.height = n * k; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.width); g.scale(k, k); g.fillStyle = '#000'; g.fill(new Path2D(X.qrPath(t)));
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': await new Promise((r) => c.toBlob(r)) })]); toast('Imagen copiada', { icon: 'copy' }); } catch { toast('No se pudo copiar la imagen', { error: true }); }
+    };
+    return { el: e };
+  }
+  function BreathePanel() {
+    const e = el('section', 'data', head('Respirar', 'Un minuto: inhala 4, sostén 4, exhala 4') + '<div class="pbody breathe"><i></i><b role="status"></b><span class="muted"></span></div>');
+    wireClose(e);
+    const ball = $('i', e), steps = [['Inhala', 1], ['Sostén', 1], ['Exhala', 0.55]]; let n = 0, job;
+    const next = () => { if (n === 15) { $('b', e).textContent = 'Listo'; $('span', e).textContent = 'Vuelve cuando quieras'; return; } const [t, s] = steps[n % 3]; $('b', e).textContent = t; $('span', e).textContent = `${Math.floor(n / 3) + 1} de 5`; ball.style.transform = still() ? '' : `scale(${s})`; n++; job = setTimeout(next, 4000); };
+    ball.style.transform = still() ? '' : 'scale(.55)'; job = setTimeout(next, 600);
+    return { el: e, cleanup: () => clearTimeout(job) };
+  }
+  const PANELS = { qr: QrPanel, breathe: BreathePanel, stack: StackPanel, calc: CalcPanel, claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, tiles: TilesPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
 
   // ------------------------------------------------------------------ live updates
   api.onSettings((s) => newSettings(s));
@@ -3599,10 +3894,27 @@
     if (ev.defaultPrevented || ev.target.closest('.app, input, textarea, select')) return;
     ev.preventDefault();
     const up = ev.deltaY < 0;
-    if (ev.ctrlKey) { wheelBrightness(up ? 5 : -5); return; }
+    if (!ev.ctrlKey && S.wheelDock === 'none') return;
+    if (ev.ctrlKey || S.wheelDock === 'brightness') { wheelBrightness(up ? 5 : -5); return; }
     const v = clamp((T.volume ?? 50) + (up ? 2 : -2), 0, 100);
     T.volume = v; T.muted = false; lastVol = v; segs.volume && segs.volume.update(); api.sys.volume(v); showDone(`Volumen ${v}%`);
   }, { passive: false });
+  dock.addEventListener('dblclick', (ev) => {
+    if (S.dblDock === 'none' || !(ev.target === dock || ev.target.matches('.plate, .seg, .sep'))) return; // only where nothing else answers the click
+    if (S.dblDock === 'toggles') openPanel('toggles', segs.toggles && segs.toggles.el); else if (S.dblDock === 'lock') api.sys.command('lock'); else api.os(S.dblDock).catch((x) => toast(osErr(x), { error: true }));
+  });
+  if (api.onPowerSoon) api.onPowerSoon((cmd) => {
+    const what = { sleep: 'suspender', restart: 'reiniciar', shutdown: 'apagar' }[cmd];
+    toast(`La PC se va a ${what} en un minuto`, { icon: 'power', ms: 58000, actions: [['Cancelar', () => api.powerIn('', 0).then(() => toast('Cancelado', { icon: 'check' }))]] });
+    api.notify('SurfBar', `La PC se va a ${what} en un minuto. Cancélalo desde la barra.`);
+  });
+  if (navigator.getBattery) navigator.getBattery().then((b) => {
+    let was = b.level; b.addEventListener('levelchange', () => {
+      const at = b.level, cross = (x) => (was - x) * (at - x) <= 0 && was !== at && at !== was, low = S.battAlert !== 'off' && !b.charging && at < was && cross(0.2), high = S.battAlert === 'both' && b.charging && at > was && cross(0.8);
+      was = at; if (!low && !high) return;
+      const t = low ? 'Batería al 20 %: conecta el cargador' : 'Batería al 80 %: ya puedes desconectarla'; toast(t, { icon: 'battery', ms: 12000 }); api.notify('SurfBar', t); if (low) beep();
+    });
+  }).catch(() => {});
   api.onTick((t) => {
     t = C.tickDiff(T, t);
     if (sleeping || 'covered' in t) { Object.assign(T, t); syncView(); if (sleeping) return; }
@@ -3623,7 +3935,7 @@
   if (api.onLiquid) api.onLiquid((l) => { L = l; if (sleeping) return; segs.media?.update(); current?.drawMusic?.(); if (current && current.name === 'media') current.refresh(); });
   // `SurfBar.exe --run "…"`: the same as typing it in the search and pressing Enter (1.14)
   if (api.onCliRun) api.onCliRun(async (text) => {
-    const it = C.interpret(String(text || ''), { settings: S, toggles: TOG, volume: T.volume });
+    const it = think(String(text || ''));
     const a = it.actions[0];
     if (a) { if (!(await runAction(a, text))) toast(`No se pudo: «${text}»`, { error: true }); return; }
     if (it.answer) { toast(`${text} = ${it.answer.text}`); return; }
@@ -3643,7 +3955,8 @@
   (async function boot() {
     const st = await api.getState();
     P = st.platform || {};
-    D = { events: [], notes: '', todos: [], snippets: [], water: { date: '', count: 0 }, focus: { date: '', count: 0 }, ...(st.data || {}) };
+    D = { events: [], notes: '', todos: [], snippets: [], water: { date: '', count: 0 }, focus: { date: '', count: 0 }, work: null, alarms: [], ...(st.data || {}) };
+    DEF = st.defaults || {};
     if (st.tick) T = { ...T, ...st.tick };
     M = st.media || null;
     L = st.liquid || null;
@@ -3666,9 +3979,10 @@
     setTimeout(() => warmPanels(['start', 'search', 'toggles', 'settings', 'stack', 'system']), 2500);
     setTimeout(autoCheckUpdate, 45000); setInterval(autoCheckUpdate, 6 * 3600 * 1000);
     if (api.onClip) api.onClip((n) => { clipCount = n; segs.clipboard && segs.clipboard.update(); });
+    armAlarm();
     api.ready();
   })();
 
   // expose for the website demo
-  window.SurfUI = { openPanel, closePanel, runAction, setSettings, get settings() { return S; } };
+  window.SurfUI = { openPanel, closePanel, runAction, setSettings, undoSetting, get settings() { return S; } };
 })();

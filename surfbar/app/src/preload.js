@@ -24,7 +24,7 @@ contextBridge.exposeInMainWorld('surf', {
   files: { drag: inv('x:dragOut'), recent: inv('files:recent'), search: inv('files:search'), thumb: inv('files:thumb'), open: inv('files:open'), reveal: inv('files:reveal'), pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } } },
   sys: { brightness: inv('sys:brightness'), displays: inv('sys:displays'), accent: inv('sys:accent'), power: inv('sys:power'), peekTaskbar: inv('sys:peekTaskbar'), volume: inv('sys:volume'), mute: inv('sys:mute'), media: inv('sys:media'), toggles: inv('sys:toggles'), toggle: inv('sys:toggle'), command: inv('sys:command') },
   net: { air: inv('net:air'), ping: inv('net:ping'), ip: inv('net:ip'), weather: inv('net:weather'), geocode: inv('net:geocode'), rates: inv('net:rates'), update: inv('net:update') },
-  openUrl: inv('open:url'), copy: inv('clip:write'), clipHistory: inv('clip:history'), clipClear: inv('clip:clear'), notify: inv('notify'), importCalendar: inv('calendar:import'),
+  openUrl: inv('open:url'), copy: inv('clip:write'), clipRead: inv('clip:read'), clipHistory: inv('clip:history'), clipClear: inv('clip:clear'), notify: inv('notify'), importCalendar: inv('calendar:import'),
   menuApp: inv('menu:app'), menuDock: inv('menu:dock'), menuWidget: inv('menu:widget'), hide: inv('app:hide'),
   onGlass: on('glass'),
   gallery: { mine: inv('gallery:mine'), add: inv('gallery:add'), art: inv('gallery:art'), remove: inv('gallery:remove') }, onGalleryNeed: on('gallery:need'),
@@ -46,5 +46,7 @@ contextBridge.exposeInMainWorld('surf', {
   network: { info: inv('net:info'), wifi: inv('wifi:list'), connect: inv('wifi:connect'), disconnect: inv('wifi:disconnect') },
   // Liquid: SurfBar's music player (lukoffmon.github.io/LiquidBrush)
   liquid: { state: inv('liquid:state'), cmd: inv('liquid:cmd'), home: inv('liquid:home'), playlist: inv('liquid:playlist'), search: inv('liquid:search'), queue: inv('liquid:queue'), jump: inv('liquid:jump'), playNext: inv('liquid:playNext'), unqueue: inv('liquid:unqueue'), favorite: inv('liquid:favorite'), playTrack: inv('liquid:playTrack'), playPlaylist: inv('liquid:playPlaylist'), playSearch: inv('liquid:playSearch'), open: inv('liquid:open'), connect: inv('liquid:connect'), sync: inv('liquid:sync'), disconnect: inv('liquid:disconnect') }, onLiquid: on('liquid'),
+  backup: { list: inv('backup:list'), now: inv('backup:now'), restore: inv('backup:restore') },
+  known: inv('known'), forget: inv('known:forget'), putBack: inv('known:putBack'), powerIn: inv('power:in'), onPowerSoon: on('power:soon'),
   dataExport: inv('data:export'), dataImport: inv('data:import'), dataResetAll: inv('data:resetAll'), diagnostics: inv('app:diagnostics'), openLog: inv('app:openLog'), changelog: inv('app:changelog'),
 });

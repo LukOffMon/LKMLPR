@@ -140,7 +140,8 @@ async function locations(t, signal) {
   return dirs;
 }
 async function visit(root, dir, depth, t, ctx, fn) {
-  if (ctx.signal?.aborted || depth > (t.depth ?? 12) || !await directory(dir)) return;
+  if (ctx.signal?.aborted || depth > (t.depth ?? 12)) return;
+  if ((!depth || ctx.strict) && !await directory(dir)) return; // only looking: the root is checked once. Before deleting, every folder is
   const batch = [];
   try {
     for await (const e of await io.opendir(dir)) {
@@ -150,7 +151,7 @@ async function visit(root, dir, depth, t, ctx, fn) {
       if (e.isDirectory() && !t.flat) await visit(root, file, depth + 1, t, ctx, fn);
       else if (e.isFile() && (!t.match || t.match.test(e.name))) {
         batch.push(file);
-        if (batch.length === 6) await Promise.all(batch.splice(0).map(fn));
+        if (batch.length === 6) { await Promise.all(batch.splice(0).map(fn)); if (ctx.gentle && ++ctx.turns % 6 === 0) await new Promise(r => setTimeout(r, 20)); }
       }
     }
     if (!ctx.signal?.aborted) await Promise.all(batch.map(fn));
@@ -160,7 +161,7 @@ const excluded = /^(cookies(?:-journal)?|history(?:-journal)?|login data(?:-jour
 async function run(list, ids, opt = {}) {
   const { signal, progress, now = Date.now(), minAgeMs = DAY, running = [], review = new Map(), trash } = opt;
   const active = new Set(running.map(n => n.toLowerCase().replace(/\.exe$/, '')));
-  const ctx = { signal, skipped: 0 }, items = [], result = { removed: 0, freed: 0, recycled: 0, skipped: 0, blocked: [] };
+  const ctx = { signal, skipped: 0, strict: !!ids, gentle: !!opt.gentle, turns: 0 }, items = [], result = { removed: 0, freed: 0, recycled: 0, skipped: 0, blocked: [] };
   let checked = 0, at = 0;
   for (const t of list) {
     if (signal?.aborted) break;

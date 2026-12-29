@@ -98,6 +98,7 @@ test('the cleaner only takes old files, never logins, open apps or what a link p
 
 test('the version is shown with four parts from 9 on', () => {
   assert.equal(C.versionName('9.0.99'), '9.0.0.99');
+  assert.equal(C.versionName('9.1.0'), '9.1.0');
   assert.equal(C.versionName('3.5.0'), '3.5.0');
   assert.equal(C.versionName(undefined), '');
 });
