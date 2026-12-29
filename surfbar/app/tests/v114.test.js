@@ -76,6 +76,12 @@ test('the reader works on a real folder, dedupes repeats and reads only what gre
     s = await r.get(0);
     assert.equal(s.today, 200);
     assert.equal(s.todayReplies, 2);
+    // a long log is read in pieces: nothing lost or doubled where they meet, nor in a line written in two halves
+    const big = path.join(path.dirname(f), 'big.jsonl'), half = reply(now - 300, 'y9', u);
+    fs.writeFileSync(big, Array.from({ length: 8 }, (_, i) => JSON.stringify({ text: 'ñ'.repeat(130001 + i) }) + '\n' + reply(now - 400, 'y' + i, u) + '\n').join('') + half.slice(0, 40));
+    assert.equal((await r.get(0)).todayReplies, 10);
+    fs.appendFileSync(big, half.slice(40) + '\n');
+    assert.equal((await r.get(0)).todayReplies, 11);
     const none = await U.createClaudeUsage(path.join(root, 'missing')).get(0);
     assert.equal(none.available, false);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }

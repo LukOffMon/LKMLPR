@@ -55,7 +55,7 @@ test('auto-hide tucks at a steady pace: moving the mouse does not restart the ti
   const app = src('renderer/app.js');
   const fn = app.slice(app.indexOf('function scheduleTuck('), app.indexOf('function scheduleTuck(') + 400);
   assert.match(fn, /tuckTimer \|\|/, 'a pending timer is kept, not restarted');
-  assert.match(app, /var TUCK_MS = \d+/);
+  assert.match(app, /function scheduleTuck\(ms = S \? S\.tuckDelay : 650\)/);
   const open = app.slice(app.indexOf('function openPanel('), app.indexOf('function openPanel(') + 1500);
   assert.match(open, /cancelTuck\(\)/, 'opening a panel (Windows key) shows the bar');
 });

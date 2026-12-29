@@ -6,6 +6,7 @@ const { PIC } = require('./gallery-store');
 const { sanitizeOs, OS_DEFAULTS } = require('./renderer/os.js');
 const { BROWSER_IDS } = require('./browser.js');
 const { ENGINES, GADGETS, PROFILE_KEYS, PROFILE_MAX, profileName, norm } = require('./renderer/core.js');
+const X = require('./renderer/extras.js');
 
 const DEFAULTS = Object.freeze({
   accent: '#3d8bff',
@@ -77,9 +78,10 @@ const DEFAULTS = Object.freeze({
   profiles: [],
   desktopCanvas: true,
   os: OS_DEFAULTS,
+  ...X.OPT_DEFAULTS,
 });
 
-const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position'];
+const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockGap', 'dockPlate', 'dockFont', 'iconSpace', 'iconShape', 'iconGray', 'runMark', 'magReach'];
 
 const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 
@@ -145,7 +147,7 @@ function sanitize(s) {
   o.browser = o.browser === 'system' || BROWSER_IDS.includes(o.browser) ? o.browser : 'firefox';
   delete o.marea; // the Firefox extension, removed in 2.3
   o.profiles = sanitizeProfiles(o.profiles);
-  return o;
+  return X.cleanOptions(o);
 }
 
 // Profiles: [{ name, s }] where s holds only PROFILE_KEYS, each value checked by the same rules as the live
@@ -217,6 +219,18 @@ class JsonFile {
   }
 }
 
+// Time measured per project: { on: the one running, since, log: { name: { 'YYYY-MM-DD': seconds } } }
+function cleanWork(w) {
+  const log = Object.create(null); let n = 0;
+  if (w && w.log && typeof w.log === 'object') for (const [name, days] of Object.entries(w.log)) {
+    if (!name || name.length > 40 || !days || typeof days !== 'object' || ++n > 100) continue;
+    log[name] = Object.fromEntries(Object.entries(days).filter(([d, s]) => /^\d{4}-\d{2}-\d{2}$/.test(d) && typeof s === 'number' && s >= 0 && s <= 864000));
+  }
+  const on = w && typeof w.on === 'string' && typeof w.since === 'number' && w.since > 0 && w.since <= Date.now() ? w.on.slice(0, 40) : '';
+  return { on, since: on ? w.since : 0, log: { ...log } };
+}
+const cleanAlarms = (l) => (Array.isArray(l) ? l : []).filter((a) => a && typeof a.at === 'number' && isFinite(a.at) && typeof a.text === 'string').slice(0, 100).map((a) => ({ at: a.at, text: a.text.slice(0, 200) }));
+
 function createStore(dir) {
   const settingsFile = new JsonFile(path.join(dir, 'settings.json'), () => ({}));
   settingsFile.data = sanitize(settingsFile.data);
@@ -233,6 +247,7 @@ function createStore(dir) {
   d.organizeLog = Array.isArray(d.organizeLog) ? d.organizeLog : [];
   d.gadgets = sanitizeGadgets(d.gadgets);
   d.careHistory = Array.isArray(d.careHistory) ? d.careHistory.slice(0, 10) : [];
+  d.work = cleanWork(d.work); d.alarms = cleanAlarms(d.alarms);
   d.snippets = Array.isArray(d.snippets) ? d.snippets.filter((x) => typeof x === 'string').slice(0, 50) : [];
   return {
     get settings() { return settingsFile.data; },
@@ -253,6 +268,8 @@ function createStore(dir) {
         for (const k of ['events', 'todos', 'snippets']) if (Array.isArray(data[k])) dataFile.data[k] = data[k];
         if (typeof data.notes === 'string') dataFile.data.notes = data.notes;
         if (data.usage && typeof data.usage === 'object') dataFile.data.usage = data.usage;
+        if (data.work) dataFile.data.work = cleanWork(data.work);
+        if (Array.isArray(data.alarms)) dataFile.data.alarms = cleanAlarms(data.alarms);
         if (Array.isArray(data.gadgets)) dataFile.data.gadgets = sanitizeGadgets(data.gadgets);
         dataFile.save(true);
       }
@@ -291,4 +308,4 @@ function turboController(store, plans, activate, high, pause) {
   return { get enabled() { return enabled; }, set(on) { chain = chain.catch(() => false).then(() => change(!!on)); return chain; } };
 }
 
-module.exports = { turboController, createStore, sanitize, sanitizeGadgets, DEFAULTS };
+module.exports = { turboController, createStore, cleanWork, cleanAlarms, sanitize, sanitizeGadgets, DEFAULTS };

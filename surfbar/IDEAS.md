@@ -495,3 +495,94 @@ Todas aprovechan algo que SurfBar ya tiene. Uso, esfuerzo y riesgo van de 1 a 5.
 | 13 | Acomodo de ventanas automático al conectar un monitor | Escenas | 3 | 3 | 3 | 0 | Pendiente |
 | 14 | Arrastrar con el botón derecho en Archivos: mover, copiar o crear acceso | Archivos | 2 | 3 | 1 | 0 | Pendiente |
 | 15 | Contadores de mensajes sin leer en los iconos | Notificaciones de Windows | 4 | 4 | 4 | 0 | Pendiente: Windows no da ese dato a otras apps de forma confiable |
+
+---
+
+## Ronda 9.1: 80 funciones
+
+38 frases, 6 trucos, 33 ajustes y 3 herramientas. Todas están hechas. La lista vive en `app/src/renderer/extras.js`: la Ayuda, Ajustes y las pruebas se arman con ella.
+
+| # | Función | Qué hace |
+|--:|---------|----------|
+| 1 | «morse hola» | A morse y de vuelta |
+| 2 | «deletrea Ana» | Alfabeto de radio, para dictar por teléfono |
+| 3 | «1250.50 pesos en letras» | Cantidades con palabras, también para cheques |
+| 4 | «json» | Ordena y revisa un JSON |
+| 5 | «limpia texto copiado» | Quita formato raro y espacios de más |
+| 6 | «extrae correos» | También enlaces y teléfonos |
+| 7 | «ordena lista» | De la A a la Z; «quita repetidos» deja uno de cada |
+| 8 | «500 más iva» | 16 %, o el que digas: «500 más iva 8%» |
+| 9 | «cuenta 900 entre 4 propina 15%» | Cuánto pone cada quien |
+| 10 | «gasolina 300 km 12 km/l 24» | Litros y costo de un viaje |
+| 11 | «si 3 son 45 cuánto son 7» | Regla de tres |
+| 12 | «proporción 1920x1080» | Y el alto que toca: «proporción 1920x1080 a 1280» |
+| 13 | «contraste #ffffff #777777» | Si se lee bien, según WCAG |
+| 14 | «descargar 50 gb a 100 mbps» | Cuánto tarda |
+| 15 | «2d6+3» | Dados de rol |
+| 16 | «equipos 2: Ana, Luis, Eva, Leo» | Reparte nombres en equipos parejos |
+| 17 | «frase segura» | Contraseña de palabras, fácil de recordar |
+| 18 | «pin 6» | De 4 a 12 números |
+| 19 | «qué tan segura es Verano2026» | Qué tan segura es una contraseña. No sale de tu PC ni se guarda |
+| 20 | «despertar a las 7» | A qué hora dormir para completar ciclos |
+| 21 | «luna» | Fase de hoy |
+| 22 | «día del año» | Cuánto va del año y qué semana es |
+| 23 | «qué día cae 14/02/2027» | El día de la semana de una fecha |
+| 24 | «próximo festivo» | Días de descanso obligatorio en México |
+| 25 | «5pm de madrid en tokio» | Una hora de una ciudad en otra, o en la tuya |
+| 26 | «qr https://ejemplo.com» | Cualquier texto. Tu wifi: «qr wifi Mi Red \| clave» |
+| 27 | «di buenos días» | Lo lee en voz alta |
+| 28 | «respirar» | Un minuto de respiración guiada |
+| 29 | «avísame en 20 min sacar la ropa» | O «avísame a las 5pm…». Sigue ahí si reinicias |
+| 30 | «diario hoy salió bien» | Agrega un renglón con fecha a tus notas |
+| 31 | «exportar tareas» | Copia en Markdown: tareas, notas o todo |
+| 32 | «cronometra logo» | Mide el tiempo de un proyecto; «para cronómetro» lo cierra |
+| 33 | «horas» | Tiempo por proyecto en los últimos 7 días |
+| 34 | «deshacer ajuste» | Regresa el último ajuste que cambiaste |
+| 35 | «apagar en 30 min» | También reiniciar o suspender. «cancelar apagado» lo detiene |
+| 36 | «despierta 2 horas» | La pantalla no se apaga en ese tiempo |
+| 37 | «modo presentación» | Pantalla encendida, sin gadgets y en silencio |
+| 38 | «código de tema» | Copia tu aspecto para compartirlo; pega uno aquí para usarlo |
+| 39 | «tasa = 16*2» | Guarda un número con nombre y úsalo: «tasa*3» |
+| 40 | «ans*2» | Sigue la cuenta con el último resultado que copiaste |
+| 41 | «ponlo rosa; dock arriba» | Varias cosas a la vez, separadas con ; |
+| 42 | «!!» | Repite lo último que pediste |
+| 43 | «> ajustes» | Solo acciones, sin apps ni archivos |
+| 44 | «alias trabajo = ponlo azul; modo oscuro» | Tu propia palabra para lo que quieras |
+| 45 | Ajuste: Claro de día, oscuro de noche | Claro de 7 a 19 h. Si eliges un tema a mano, se apaga |
+| 46 | Ajuste: Un color distinto cada día | Doce tonos que se turnan. Si eliges un color a mano, se apaga |
+| 47 | Ajuste: Separación del borde | Cuánto flota la barra sobre el borde de la pantalla |
+| 48 | Ajuste: Fondo de la barra | Apagado, solo se ven tus iconos y widgets |
+| 49 | Ajuste: Letra | En la barra y los paneles |
+| 50 | Ajuste: Atenuar cuando no la usas | Se aclara al acercar el ratón |
+| 51 | Ajuste: Espera antes de ocultarse | Cuando la barra se oculta sola |
+| 52 | Ajuste: Espacio entre apps | Iconos |
+| 53 | Ajuste: Forma de los iconos | Pone a todos sobre la misma ficha |
+| 54 | Ajuste: Iconos en gris | Recuperan su color al pasar el ratón y mientras la app está al frente |
+| 55 | Ajuste: Marca de app abierta | Iconos |
+| 56 | Ajuste: Alcance de la lupa | Cuántos vecinos crecen con el icono |
+| 57 | Ajuste: Rebote al abrir una app | Iconos |
+| 58 | Ajuste: Fecha en la barra | Reloj |
+| 59 | Ajuste: La hora con palabras | «diez y cuarto» en vez de 10:15 |
+| 60 | Ajuste: La semana empieza en | Calendario |
+| 61 | Ajuste: Número de semana | Al lado de cada semana del calendario |
+| 62 | Ajuste: Rueda sobre la barra | Con Ctrl siempre cambia el brillo |
+| 63 | Ajuste: Rueda sobre una app | «Su volumen» sube o baja solo esa app |
+| 64 | Ajuste: Clic con la rueda en una app | Ratón en la barra |
+| 65 | Ajuste: Doble clic en un hueco de la barra | Ratón en la barra |
+| 66 | Ajuste: Cuánto duran los avisos | Cómo avisa |
+| 67 | Ajuste: Destello al avisar | Un borde de luz en la barra, por si no oyes el sonido |
+| 68 | Ajuste: Leer los avisos en voz alta | Con la voz en español de Windows |
+| 69 | Ajuste: Horas de silencio | Sin sonidos, voz, destellos ni avisos de Windows. Los de la barra se siguen viendo |
+| 70 | Ajuste: Avisar de la batería | Al 20 % para conectarla; al 80 % para desconectarla y cuidarla |
+| 71 | Ajuste: Modo privado | Mientras está encendido no se guardan búsquedas, apps que abres, portapapeles ni tiempo en pantalla |
+| 72 | Ajuste: Medir el tiempo en pantalla | Se queda en esta PC, 31 días |
+| 73 | Ajuste: Sin internet | SurfBar no se conecta a nada: sin clima, divisas, Liquid ni actualizaciones. Tus otras apps siguen igual |
+| 74 | Ajuste: Copia diaria | Guarda en esta PC las últimas 7 |
+| 75 | Ajuste: Foco del teclado más visible | Un borde grueso en lo que tienes elegido |
+| 76 | Ajuste: Texto más legible | Letra más gruesa y con más aire |
+| 77 | Ajuste: Colores para daltonismo | Bien, cuidado y mal se ven azul, amarillo y naranja |
+| 78 | Rutinas | Una frase a una hora o cuando pasa algo |
+| 79 | Lo que SurfBar sabe de ti | Qué guarda, qué sitios contactó y cómo borrarlo |
+| 80 | Pausar actualizaciones | No avisa durante una semana |
+
+La idea 10 de la ronda 3.5 (volumen de cada app con la rueda) quedó hecha aquí.

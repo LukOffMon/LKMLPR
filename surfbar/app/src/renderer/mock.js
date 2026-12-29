@@ -8,6 +8,7 @@
   const on = (ch) => (cb) => { (listeners[ch] = listeners[ch] || []).push(cb); return () => {}; };
   const emit = (ch, v) => (listeners[ch] || []).forEach((cb) => cb(v));
   const params = new URLSearchParams(location.search);
+  const now0 = Date.now(); let clip = 'pera\nmanzana\npera\nana@example.com', copies = [{ name: 'SurfBar demo.json', at: now0 - 864e5 }];
 
   const letterIcon = (txt, c1, c2) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="15" fill="url(#g)"/><text x="32" y="42" font-family="Segoe UI,Arial" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">${txt}</text></svg>`);
@@ -29,7 +30,7 @@
   try { store.settings = { ...defaults, ...JSON.parse(localStorage.getItem('surfbar-demo') || '{}') }; } catch { store.settings = { ...defaults }; }
   if (params.has('reset')) store.settings = { ...defaults };
   const save = () => { try { localStorage.setItem('surfbar-demo', JSON.stringify(store.settings)); } catch { /* private mode */ } };
-  const clampS = (s) => ({ ...s, os: window.SurfOS.sanitizeOs(s.os), dockSize: Math.min(100, Math.max(40, s.dockSize)), radius: Math.min(100, Math.max(0, s.radius)), magnification: Math.min(3, Math.max(1, s.magnification)), opacity: Math.min(100, Math.max(30, s.opacity)) });
+  const clampS = (s) => ({ ...window.SurfX.cleanOptions({ dockStyle: 'floating', ...s }), os: window.SurfOS.sanitizeOs(s.os), dockSize: Math.min(100, Math.max(40, s.dockSize)), radius: Math.min(100, Math.max(0, s.radius)), magnification: Math.min(3, Math.max(1, s.magnification)), opacity: Math.min(100, Math.max(30, s.opacity)) });
   const data = { events: [], notes: 'Ideas para el fin de semana\n- Surf en Puerto Escondido', todos: [{ id: 't1', text: 'Pagar la luz', done: false }, { id: 't2', text: 'Llamar al dentista', done: false }, { id: 't3', text: 'Enviar factura', done: true }], water: { date: '', count: 3 }, focus: { date: '', count: 0 } };
   const today = new Date();
   const d = (n) => { const x = new Date(today); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
@@ -123,7 +124,7 @@
 
   window.surf = {
     demo: true,
-    async getState() { return { settings: clampS(store.settings), data, platform: { isWin: true, os: 'demo', version: '1.3.0', hotkey: 'Alt+Space', user: 'Invitado' }, tick: tickData(), media, liquid: liq.state() }; },
+    async getState() { return { settings: clampS(store.settings), defaults: { ...defaults, ...window.SurfX.OPT_DEFAULTS, dockStyle: 'floating' }, data, platform: { isWin: true, os: 'demo', version: '1.3.0', hotkey: 'Alt+Space', user: 'Invitado' }, tick: tickData(), media, liquid: liq.state() }; },
     async setSettings(p) {
       // demo of «Colores de tu fondo»: a pink wallpaper's palette
       if (p.wallColors === true) p = { ...p, accent: '#e8789d', wallPalette: { accent: '#e8789d', surface: [24, 14, 18], panel: [32, 19, 24] } };
@@ -160,7 +161,7 @@
     },
     net: { async air() { return { aqi: 42, label: 'Buena', pm25: 8, uv: 5 }; }, async ping() { return 23; }, async ip() { return '192.168.1.42'; }, async weather() { return wx(); }, async geocode(q) { return [{ name: q.charAt(0).toUpperCase() + q.slice(1), region: 'Demo', lat: 0, lon: 0 }]; }, async rates(b) { const usd = { USD: 1, BTC: 1 / 96420, EUR: 0.92, MXN: 18.3, GBP: 0.79, JPY: 149.5, ARS: 980, COP: 4050, CLP: 940, BRL: 5.6, CAD: 1.37, PEN: 3.75 }; const base = usd[b] || 1; const rates = {}; for (const [k, v] of Object.entries(usd)) rates[k] = v / base; return { base: b, rates, date: 'demo' }; }, async update() { return { current: '1.1.1', latest: '1.2.0', newer: true, canInstall: false, size: 81e6, notes: '- Ejemplo de versión nueva\n- Se instala sola', url: 'https://github.com/LukOffMon/LKMLPR/releases' }; } },
     async clipHistory() { return ['https://lukoffmon.github.io/LKMLPR/surfbar/', 'Comprar boletos para el viernes', '4152 3133 0000 1234']; }, async clipClear() { return true; }, onClip() {},
-    async openUrl(u) { window.open(u, '_blank', 'noopener'); return true; }, async copy(t) { try { await navigator.clipboard.writeText(t); } catch { /* ignore */ } return true; }, async notify() { return true; },
+    async openUrl(u) { window.open(u, '_blank', 'noopener'); return true; }, async clipRead() { return clip; }, async copy(t) { clip = String(t); try { await navigator.clipboard.writeText(t); } catch { /* ignore */ } return true; }, async notify() { return true; },
     async importCalendar() { return []; },
     care: {
       tweaks: async () => ({ ...TW }), setTweak: async (k, v) => { TW[k] = !!v; return true; }, flushDns: async () => true, restartExplorer: async () => true,
@@ -233,6 +234,8 @@
     gallery: { _m: [], async mine() { return this._m; }, async add(b) { const id = 'mine:' + String(this._m.length + 1).padStart(16, '0'); this._m.unshift({ id, thumb: URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })) }); return id; }, async art() { return true; }, async remove(id) { this._m = this._m.filter((x) => x.id !== id); return true; } },
     onGlass(cb) { setTimeout(() => cb({ url: null, screenW: innerWidth, screenH: innerHeight, offsetX: 0, offsetY: 0 }), 300); },
     async menuWidget() { return null; }, async usageBump() { return 1; }, async usageGet() { return { 'Visual Studio Code': 9, Navegador: 7, Música: 5, Chat: 3 }; }, async snippetsSet() { return true; }, onPinnedActivate() {},
+    backup: { async list() { return copies; }, async now() { copies = [{ name: 'SurfBar demo.json', at: Date.now() }, ...copies]; return true; }, async restore() { return { settings: clampS(store.settings), data }; } },
+    async known() { return { usage: 4, screen: 12, clip: 3, sites: [{ host: 'api.open-meteo.com', at: now0 }, { host: 'open.er-api.com', at: now0 - 6e5 }] }; }, async forget() { return {}; }, async putBack() { return true; }, async powerIn(cmd) { return !!cmd; }, onPowerSoon() {},
     async dataExport() { return null; }, async dataImport() { return null; }, async dataResetAll() { return store.settings; }, async openLog() { return true; },
     async diagnostics() { return { version: '1.3.0', electron: '33.4.11', helper: true, tickAvgMs: 38, tickMaxMs: 120, memoryMB: 142, uptimeMin: 37, taskbarHidden: true }; },
     async changelog() { return { version: '1.3.0', text: '### Demo\n- **Mejora** de ejemplo\n- Otra mejora' }; }, async menuApp() { return null; }, async menuDock() { return 'settings'; }, async hide() { return true; },

@@ -9,6 +9,7 @@ const { fmtTokens } = require('./renderer/core.js');
 
 const KEEP_MS = 8 * 24 * 3600 * 1000; // a week of history is plenty for "today", "5 h" and the 7-day bars
 const MAX_FILES = 2000;
+const CHUNK = 1 << 19, MARK = Buffer.from('"usage"');
 
 // One usage entry per assistant reply, or null. Claude Code writes a reply once per content block with the
 // same message id and usage, so the key lets the caller count each reply once.
@@ -91,17 +92,32 @@ function createClaudeUsage(root = path.join(os.homedir(), '.claude', 'projects')
     const prev = files.get(p);
     if (prev && prev.size === st.size && prev.mtime === st.mtimeMs) return;
     const from = prev && st.size > prev.size ? prev.size : 0;
-    const rec = from ? prev : { size: 0, mtime: 0, entries: [], tail: '' };
-    let text = '';
+    const rec = from ? prev : { size: 0, mtime: 0, entries: [], tail: Buffer.alloc(0) };
+    // In pieces, and only lines with usage become text: these logs reach 60 MB, and reading one whole froze the process that follows the mouse
+    let tail = from ? rec.tail : Buffer.alloc(0), at = from;
+    const fresh = [];
     try {
       const fh = await fs.promises.open(p, 'r');
-      try { const buf = Buffer.alloc(st.size - from); await fh.read(buf, 0, buf.length, from); text = buf.toString('utf8'); } finally { await fh.close(); }
+      try {
+        const buf = Buffer.alloc(Math.min(CHUNK, st.size - from));
+        while (at < st.size) {
+          const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, st.size - at), at);
+          if (!bytesRead) break;
+          at += bytesRead;
+          const b = Buffer.concat([tail, buf.subarray(0, bytesRead)]);
+          let start = 0, mark = b.indexOf(MARK);
+          for (let end = b.indexOf(10); end >= 0; end = b.indexOf(10, start)) {
+            if (mark >= 0 && mark < end) { const e = parseLine(b.toString('utf8', start, end)); if (e) fresh.push(e); mark = b.indexOf(MARK, end); }
+            start = end + 1;
+          }
+          tail = b.subarray(start); // a line still being written
+          await new Promise(setImmediate);
+        }
+      } finally { await fh.close(); }
     } catch { return; }
-    const lines = ((from ? rec.tail : '') + text).split('\n');
-    rec.tail = lines.pop() || ''; // a line still being written
-    for (const l of lines) { const e = parseLine(l); if (e) rec.entries.push(e); }
+    rec.tail = Buffer.from(tail); rec.entries = rec.entries.concat(fresh);
     rec.entries = rec.entries.filter((e) => e.t >= cutoff);
-    rec.size = st.size; rec.mtime = st.mtimeMs;
+    rec.size = at; rec.mtime = st.mtimeMs;
     files.set(p, rec);
   }
 

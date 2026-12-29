@@ -66,7 +66,7 @@ test('the address bar completes folders', async () => {
 test('nothing runs when there is nothing to show', () => {
   let s = C.vizState(null, true, 0); assert.equal(s.asleep, false); s = C.vizState(s, false, 100); s = C.vizState(s, false, 1599); assert.equal(s.asleep, false);
   s = C.vizState(s, false, 1600); assert.ok(s.asleep && s.clear && s.delay >= 250); assert.equal(C.vizState(s, false, 1700).clear, false); assert.equal(C.vizState(s, true, 1800).asleep, false);
-  const dock = [{ left: 0, right: 100, top: 500, bottom: 550 }]; assert.deepEqual(C.mousePoll(50, 520, dock, true), { hit: true, delay: 12 }); assert.deepEqual(C.mousePoll(50, 50, dock, true), { hit: false, delay: 36 }); assert.equal(C.mousePoll(50, 50, dock, false).delay, 50);
+  const dock = [{ left: 0, right: 100, top: 500, bottom: 550 }]; assert.deepEqual(C.mousePoll(50, 520, dock, true), { hit: true, delay: 8 }); assert.deepEqual(C.mousePoll(50, 50, dock, true), { hit: false, delay: 16 }); assert.equal(C.mousePoll(50, 50, dock, false).delay, 40);
   assert.deepEqual(C.tickDiff({ a: 1, w: [{ t: 'x' }], v: 3 }, { a: 1, w: [{ t: 'x' }], v: 4 }), { v: 4 }); assert.deepEqual(C.tickDiff(null, { a: 0 }), { a: 0 });
 });
 
@@ -94,4 +94,11 @@ test('the cleaner only takes old files, never logins, open apps or what a link p
   assert.equal((await cleaner.cleanAsync(list, [], {})).removed, 0); assert.ok(fs.existsSync(junk));
   const trashed = [], r = await cleaner.cleanAsync(list, ['c', 'app', by('d').review[0].id], { running: ['discord'], review, trash: async (f) => trashed.push(f) });
   assert.deepEqual([r.removed, r.recycled], [1, 1]); assert.deepEqual(trashed, [setup]); assert.ok(!fs.existsSync(junk)); for (const f of keep) assert.ok(fs.existsSync(f), f);
+});
+
+test('the version is shown with four parts from 9 on', () => {
+  assert.equal(C.versionName('9.0.99'), '9.0.0.99');
+  assert.equal(C.versionName('9.1.0'), '9.1.0');
+  assert.equal(C.versionName('3.5.0'), '3.5.0');
+  assert.equal(C.versionName(undefined), '');
 });

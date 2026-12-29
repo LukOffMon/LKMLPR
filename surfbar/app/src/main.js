@@ -6,9 +6,11 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
-const { createStore, turboController } = require('./store');
+const { createStore, turboController, cleanWork, cleanAlarms, DEFAULTS } = require('./store');
 const layout = require('./layout');
 const C = require('./renderer/core.js');
+const X = require('./renderer/extras.js');
+const { createBackups } = require('./backups');
 const { createPlatform, isWin } = require('./platform');
 const { FileIndex } = require('./files');
 const cleaner = require('./cleaner');
@@ -38,7 +40,7 @@ app.setAppUserModelId('com.lkmr.surfbar');
 if (!isWin) app.commandLine.appendSwitch('enable-transparent-visuals');
 
 let browser = null, osx = null; // osx: Archivos, top bar, full-screen views, tiling (os.js)
-let store, platform, win, tray, files, web, gadgets, liquid, player, account, liquidWin = null;
+let store, backups, platform, win, tray, files, web, gadgets, liquid, player, account, liquidWin = null;
 let quitting = false;
 let awakeId = null;
 let lastTick = null, lastMedia = null;
@@ -66,7 +68,7 @@ const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 // A bar that hides itself reserves nothing: the 2 px it used to keep showed as a strip under maximized windows.
 function barMetrics(s) {
   const bar = Math.round(30 + 34 * s.dockSize / 100);
-  return { bar, reserve: s.autoHideDock ? 0 : bar + (s.dockStyle === 'docked' ? 0 : 14) };
+  return { bar, reserve: s.autoHideDock ? 0 : bar + (s.dockStyle === 'docked' ? 0 : 7 + s.dockGap) };
 }
 
 function targetDisplay() {
@@ -280,7 +282,7 @@ function updateSettings(patch, opts = {}) {
   if ('displayId' in patch) { layoutWindow(); if (s.hideTaskbar) applyTaskbarSoon(); }
   if ('autoHideDock' in patch || 'dockStyle' in patch) { if (s.hideTaskbar) applyTaskbarSoon(); }
   if ('hideTaskbar' in patch) applyTaskbar();
-  else if (('position' in patch && s.hideTaskbar) || ('dockSize' in patch && s.hideTaskbar && before.dockSize !== s.dockSize)) applyTaskbarSoon();
+  else if (('position' in patch && s.hideTaskbar) || (s.hideTaskbar && (before.dockSize !== s.dockSize || before.dockGap !== s.dockGap))) applyTaskbarSoon();
   else if ('position' in patch) layoutWindow();
   rebuildTray();
   send('settings', s);
@@ -397,6 +399,7 @@ async function tickOnce() {
     fullscreen: t ? !!t.fullscreen : !!prev.fullscreen, saver: t ? !!t.saver : !!prev.saver,
   };
   pauseDesktop();
+  if (t) appsOpened(lastTick.windows);
   if (osx && t) osx.onTick(lastTick);
   const delta = C.tickDiff(prev, lastTick);
   gadgets?.tick(delta, { ...lastTick, history });
@@ -432,7 +435,7 @@ function screenToday() {
 }
 function screenTick(step) {
   let idle = 0; try { idle = powerMonitor.getSystemIdleTime(); } catch { /* unsupported */ }
-  if (screenLocked || idle > 180) return;
+  if (screenLocked || idle > 180 || !store.settings.screenTime || store.settings.privateMode) return;
   const k = todayKey();
   const sc = store.data.screen;
   if (!sc[k]) sc[k] = { total: 0, hours: new Array(24).fill(0) };
@@ -444,7 +447,7 @@ function screenTick(step) {
 
 // clipboard history: text only, kept in memory (never written to disk), only when the user turned it on
 function pollClipboard() {
-  if (!store.settings.clipboardHistory || screenLocked) return;
+  if (!store.settings.clipboardHistory || store.settings.privateMode || screenLocked) return;
   let t = '';
   try { t = clipboard.readText(); } catch { return; }
   if (!t || t === lastClip || t.length > 5000) return;
@@ -666,8 +669,9 @@ function rememberCare(row) {
   log.splice(10); store.saveData();
 }
 async function withJob(work, quiet = false) {
+  if (careJob?.quiet && !quiet) { careJob.abort(); while (careJob?.quiet) await new Promise((r) => setTimeout(r, 20)); } // what you ask for goes before the widget's own look
   if (careJob) throw new Error('Ya hay un análisis o una limpieza en curso.');
-  const job = careJob = new AbortController();
+  const job = careJob = new AbortController(); job.quiet = quiet;
   const progress = quiet ? () => {} : p => send('care:progress', p);
   try { return await work({ signal: job.signal, progress }); }
   finally { careJob = null; }
@@ -681,7 +685,7 @@ async function scanCare(widget) {
   return withJob(async opt => {
     const entries = new Map();
     const bin = platform.recycleSize().catch(() => null);
-    const items = await cleaner.scanAsync(careTargets().filter(t => !widget || !t.review), { ...opt, review: entries, ...await runningApps() });
+    const items = await cleaner.scanAsync(careTargets().filter(t => !widget || !t.review), { ...opt, gentle: !!widget, review: entries, ...await runningApps() }); // nobody waits for the widget's number: slowly
     if (!widget && !opt.signal.aborted) review = entries;
     return { items, recycle: opt.signal.aborted ? null : await bin, cancelled: opt.signal.aborted };
   }, widget);
@@ -762,14 +766,20 @@ function partMetrics() {
 // ---------------------------------------------------------------- IPC
 function ipc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
-  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus }, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia, liquid: player ? liquidState() : null }));
-  h('settings:set', (patch) => updateSettings(patch || {}));
+  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus, work: store.data.work, alarms: store.data.alarms }, defaults: DEFAULTS, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia, liquid: player ? liquidState() : null }));
+  h('settings:set', (patch) => {
+    const s = updateSettings(X.byHand(patch || {}, store.settings));
+    if (s.dayTheme || s.dailyAccent) { const p = X.timely(s, new Date()); if (p) return updateSettings(p); }
+    return s;
+  });
   h('settings:reset', () => { const s = store.resetAppearance(); send('settings', s); applyTaskbar(); return s; });
   ipcMain.handle('data:set', async (e, key, value) => {
     if (key === 'events' && Array.isArray(value)) store.data.events = value.slice(0, 5000);
     else if (key === 'notes' && typeof value === 'string') store.data.notes = value.slice(0, 100000);
     else if (key === 'todos' && Array.isArray(value)) store.data.todos = value.slice(0, 500);
     else if ((key === 'water' || key === 'focus') && value && typeof value === 'object') store.data[key] = { date: String(value.date || ''), count: Math.max(0, Math.min(99, +value.count || 0)) };
+    else if (key === 'work') store.data.work = cleanWork(value);
+    else if (key === 'alarms') store.data.alarms = cleanAlarms(value);
     else throw new Error('bad key');
     store.saveData();
     // keep the dock and every gadget showing the same tasks, notes, events, water…
@@ -968,7 +978,7 @@ function ipc() {
     const plan = await patchPlan(r);
     if (plan) {
       try {
-        const moves = await updater.stagePatch((u, o) => net.fetch(u, o), plan, process.resourcesPath, (p) => send('update:progress', p));
+        const moves = await updater.stagePatch((u, o) => goOnline(u, o), plan, process.resourcesPath, (p) => send('update:progress', p));
         send('update:progress', 1);
         const dir = path.join(app.getPath('temp'), 'SurfBar-Update');
         const marker = path.join(dir, 'swap.started'), scriptPath = path.join(dir, 'swap.ps1'), task = 'SurfBarUpdate';
@@ -996,7 +1006,7 @@ function ipc() {
     // 2) full installer (Electron changed, no patch published, or the patch failed)
     try {
       const dest = path.join(app.getPath('temp'), 'SurfBar-Update', r.asset.name);
-      await updater.download((u, o) => net.fetch(u, o), r.asset.url, dest, r.asset.size, (p) => send('update:progress', p));
+      await updater.download((u, o) => goOnline(u, o), r.asset.url, dest, r.asset.size, (p) => send('update:progress', p));
       send('update:progress', 1);
       // the installer closes this copy, installs over it and starts the new version (see surfbar.nsi)
       spawn(dest, ['/S', '/UPDATE'], { detached: true, stdio: 'ignore' }).unref();
@@ -1074,7 +1084,7 @@ function ipc() {
     const got = await Promise.all(roots.map(([letter, p]) => Promise.race([diskSpace(p), new Promise((r) => setTimeout(r, 4000))]).then((v) => v && { letter, ...v }, () => null)));
     return got.filter(Boolean);
   });
-  h('usage:bump', (name) => { if (typeof name !== 'string' || !name) return false; const u = store.data.usage; u[name] = (u[name] || 0) + 1; store.saveData(); return u[name]; });
+  h('usage:bump', (name) => { if (typeof name !== 'string' || !name || store.settings.privateMode) return false; const u = store.data.usage; u[name] = (u[name] || 0) + 1; store.saveData(); return u[name]; });
   h('usage:get', () => store.data.usage);
   h('snippets:set', (list) => { if (!Array.isArray(list)) return false; store.data.snippets = list.filter((x) => typeof x === 'string').map((x) => x.slice(0, 5000)).slice(0, 50); store.saveData(); return true; });
   h('sys:brightness', async (v) => (v == null ? platform.brightness() : platform.setBrightness(Math.max(0, Math.min(100, Math.round(v))))));
@@ -1097,20 +1107,25 @@ function ipc() {
     const r = await dialog.showSaveDialog(win, { title: 'Guardar copia de seguridad de SurfBar', defaultPath: path.join(app.getPath('documents'), `SurfBar-respaldo-${todayKey()}.json`), filters: [{ name: 'SurfBar', extensions: ['json'] }] });
     holdFocus = false;
     if (r.canceled || !r.filePath) return null;
-    const { events, notes, todos, snippets, usage, gadgets: gl } = store.data;
-    fs.writeFileSync(r.filePath, JSON.stringify({ app: 'SurfBar', version: app.getVersion(), exported: new Date().toISOString(), settings: store.settings, data: { events, notes, todos, snippets, usage, gadgets: gl } }, null, 1));
+    fs.writeFileSync(r.filePath, backupText());
     return r.filePath;
   });
   h('data:import', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Restaurar copia de seguridad de SurfBar', properties: ['openFile'], filters: [{ name: 'SurfBar', extensions: ['json'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
-    const j = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
-    if (!j || j.app !== 'SurfBar' || typeof j.settings !== 'object') throw new Error('Ese archivo no es una copia de SurfBar');
-    const s = store.replaceAll(j.settings, j.data);
-    applyTaskbar(); registerHotkey(); send('settings', s); gadgets.sync();
-    return { settings: s, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, snippets: store.data.snippets } };
+    return restoreCopy(fs.readFileSync(r.filePaths[0], 'utf8'));
   });
+  h('backup:list', () => backups.list());
+  h('backup:now', () => backups.save(todayKey(), backupText()));
+  h('backup:restore', (name) => restoreCopy(backups.read(String(name))));
+  // what SurfBar has written down about you, and forgetting it. The renderer keeps what it removed to put it back on «Deshacer»
+  h('known', () => ({ usage: Object.keys(store.data.usage).length, screen: Object.keys(store.data.screen).length, clip: clipHistory.length, sites: [...sites].map(([host, at]) => ({ host, at })).sort((a, b) => b.at - a.at) }));
+  h('known:forget', (kind) => { if (!['usage', 'screen'].includes(kind)) throw new Error('bad key'); const was = store.data[kind]; store.data[kind] = {}; store.saveData(true); return was; });
+  h('known:putBack', (kind, was) => { if (!['usage', 'screen'].includes(kind) || !was || typeof was !== 'object' || Array.isArray(was)) throw new Error('bad key'); store.data[kind] = { ...was, ...store.data[kind] }; store.saveData(true); return true; });
+  h('power:in', (cmd, min) => powerIn(String(cmd || ''), +min));
   h('data:resetAll', async () => {
+    backups.save(`${todayKey()} antes de restablecer ${Date.now()}`, backupText());
+    store.data.work = cleanWork(null); store.data.alarms = [];
     const s = store.resetAll();
     store.data.events = []; store.data.todos = []; store.data.notes = ''; store.data.snippets = []; store.data.usage = {}; gadgets.clear(); store.saveData(true);
     await applyTaskbar(); registerHotkey(); send('settings', s);
@@ -1124,8 +1139,7 @@ function ipc() {
     const r = await dialog.showMessageBox(win, { type: 'question', buttons: [labels[cmd], 'Cancelar'], defaultId: 1, cancelId: 1, title: 'SurfBar', message: `¿${labels[cmd]} la PC?`, detail: cmd === 'sleep' ? '' : 'Guarda tu trabajo antes de continuar.' });
     holdFocus = false;
     if (r.response !== 0 || !isWin) return false;
-    const args = { sleep: ['powrprof.dll,SetSuspendState', '0,1,0'], restart: ['/r', '/t', '0'], shutdown: ['/s', '/t', '0'], signout: ['/l'] }[cmd];
-    spawn(cmd === 'sleep' ? 'rundll32.exe' : 'shutdown.exe', args, { detached: true, stdio: 'ignore' }).unref();
+    runPower(cmd);
     return true;
   });
   h('clip:history', () => clipHistory.slice());
@@ -1140,8 +1154,9 @@ function ipc() {
   h('web:open', (url, o) => openWeb(url ? String(url) : '', o || {}));
   h('web:list', async () => ({ list: browser.list(), system: await browser.systemDefault() }));
   h('web:search', (q) => browser.search(String(q || '').slice(0, 200)));
+  h('clip:read', () => clipboard.readText().slice(0, 200000));
   h('clip:write', (text) => { clipboard.writeText(String(text)); return true; });
-  h('notify', (title, body) => { if (Notification.isSupported()) new Notification({ title, body, icon: path.join(ASSETS, 'icon.png'), silent: false }).show(); return true; });
+  h('notify', (title, body) => { if (X.quietNow(store.settings, new Date())) return false; if (Notification.isSupported()) new Notification({ title, body, icon: path.join(ASSETS, 'icon.png'), silent: false }).show(); return true; });
   h('calendar:import', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Importar calendario (.ics)', properties: ['openFile'], filters: [{ name: 'iCalendar', extensions: ['ics'] }] });
     if (r.canceled || !r.filePaths[0]) return [];
@@ -1418,7 +1433,7 @@ function accountPlaylists() {
 const findPlaylist = (id) => (id.startsWith('acc:') ? accountPlaylists().find((p) => p.id === id) : liquid.playlist(id)) || null;
 
 function setupLiquid() {
-  liquid = createLiquid({ fetchImpl: (u, o) => net.fetch(u, o), dir: app.getPath('userData') });
+  liquid = createLiquid({ fetchImpl: (u, o) => goOnline(u, o), dir: app.getPath('userData') });
   if (!store.data.liquid || typeof store.data.liquid !== 'object') store.data.liquid = {};
   player = createLiquidPlayer({
     liquid,
@@ -1435,7 +1450,7 @@ function setupLiquid() {
   // the hidden sync window: gives the preload the hearts to add, and skips pictures and audio it will not show
   let syncWc = 0, syncMarks = {};
   ipcMain.on('liquid:pending', (e) => { e.returnValue = e.sender.id === syncWc ? syncMarks : {}; });
-  session.fromPartition(LIQUID_PARTITION).webRequest.onBeforeRequest((d, cb) => cb({ cancel: d.webContentsId === syncWc && ['image', 'media', 'font'].includes(d.resourceType) }));
+  session.fromPartition(LIQUID_PARTITION).webRequest.onBeforeRequest((d, cb) => cb({ cancel: blockedOffline(d.url) || d.webContentsId === syncWc && ['image', 'media', 'font'].includes(d.resourceType) }));
   account = createLiquidAccount({
     BrowserWindow, session, shell, site: LIQUID_SITE, online: () => net.isOnline(), preload: path.join(__dirname, 'preload-liquid-web.js'),
     onHidden: (w, marks) => { syncWc = w.webContents.id; syncMarks = marks; },
@@ -1523,7 +1538,7 @@ function cmpVer(a, b) {
 async function patchPlan(r) {
   if (!isWin || !app.isPackaged || process.env.PORTABLE_EXECUTABLE_DIR || !r.hasPatch) return null;
   try {
-    const res = await net.fetch(r.assets['surfbar-update.json'].url, { headers: { 'User-Agent': 'SurfBar-Updater' } });
+    const res = await goOnline(r.assets['surfbar-update.json'].url, { headers: { 'User-Agent': 'SurfBar-Updater' } });
     if (!res.ok) return null;
     return updater.planPatch(await res.json(), r, updater.runtimeOf(process.versions.electron));
   } catch { return null; }
@@ -1686,6 +1701,63 @@ function announceUpdate() {
 }
 
 // Web links open in the browser you chose, or in Windows' default when it is not installed. Without a url: a new window.
+// «Sin internet» stops every request SurfBar itself makes; the hosts it did reach are kept in memory for Ajustes, Privacidad
+const sites = new Map();
+const NET = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
+function blockedOffline(url) {
+  if (!/^(https?|wss?):/.test(url)) return false;
+  if (store.settings.offline) return true;
+  try { sites.set(new URL(url).hostname, Date.now()); } catch { /* not an address */ }
+  return false;
+}
+const goOnline = (url, o) => (blockedOffline(url) ? Promise.reject(new Error('Modo sin internet encendido')) : net.fetch(url, o));
+
+const backupText = () => {
+  const { events, notes, todos, snippets, usage, gadgets: gl, work, alarms } = store.data;
+  return JSON.stringify({ app: 'SurfBar', version: app.getVersion(), exported: new Date().toISOString(), settings: store.settings, data: { events, notes, todos, snippets, usage, gadgets: gl, work, alarms } }, null, 1);
+};
+function restoreCopy(text) {
+  let j = null; try { j = JSON.parse(text); } catch { /* told below */ }
+  if (!j || j.app !== 'SurfBar' || !j.settings || typeof j.settings !== 'object') throw new Error('Ese archivo no es una copia de SurfBar');
+  backups.save(`${todayKey()} antes de restaurar ${Date.now()}`, backupText());
+  const s = store.replaceAll(j.settings, j.data);
+  applyTaskbar(); registerHotkey(); send('settings', s); gadgets.sync();
+  const { events, notes, todos, snippets, work, alarms } = store.data;
+  return { settings: s, data: { events, notes, todos, snippets, work, alarms } };
+}
+
+function runPower(cmd) {
+  const args = { sleep: ['powrprof.dll,SetSuspendState', '0,1,0'], restart: ['/r', '/t', '0'], shutdown: ['/s', '/t', '0'], signout: ['/l'] }[cmd];
+  spawn(cmd === 'sleep' ? 'rundll32.exe' : 'shutdown.exe', args, { detached: true, stdio: 'ignore' }).unref();
+}
+let powerJob = null;
+function powerIn(cmd, min) {
+  const had = !!powerJob;
+  if (powerJob) { clearTimeout(powerJob.soon); clearTimeout(powerJob.go); powerJob = null; }
+  if (!cmd) return had;
+  if (!['sleep', 'restart', 'shutdown'].includes(cmd) || !(min >= 1 && min <= 6000)) throw new Error('Tiempo no válido');
+  const ms = min * 60000;
+  powerJob = { soon: setTimeout(() => send('power:soon', cmd), Math.max(0, ms - 60000)), go: setTimeout(() => { powerJob = null; if (isWin) runPower(cmd); }, ms) };
+  return true;
+}
+
+// routines, the clock's own changes and the daily copy. Looked at every few seconds so a phrase runs on its minute
+let clockAt = '', openApps = null;
+const runRoutines = (ev) => { for (const text of X.dueRoutines(store.settings.routines, ev)) send('cli:run', text); };
+function onClock() {
+  const now = new Date(), at = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  if (at === clockAt) return;
+  clockAt = at;
+  const p = X.timely(store.settings, now); if (p) updateSettings(p);
+  runRoutines({ kind: 'time', at, day: now.getDay() || 7 });
+  if (store.settings.autoBackup && !backups.has(todayKey())) { try { backups.save(todayKey(), backupText()); } catch (e) { console.error('backup', e.message); } }
+}
+function appsOpened(windows) {
+  const now = new Set(windows.map((w) => String(w.path || '').toLowerCase()).filter(Boolean));
+  if (openApps && store.settings.routines.some((r) => r.when === 'app')) { const fresh = [...now].filter((p) => !openApps.has(p)); if (fresh.length) runRoutines({ kind: 'app', apps: fresh }); }
+  openApps = now;
+}
+
 async function openWeb(url, o = {}) {
   const site = /^https?:/i.test(url);
   if (browser && (site || !url) && await browser.open(url, o)) return true;
@@ -1694,6 +1766,8 @@ async function openWeb(url, o = {}) {
 
 async function boot() {
   store = createStore(app.getPath('userData'));
+  backups = createBackups(path.join(app.getPath('userData'), 'copias'));
+  session.defaultSession.webRequest.onBeforeRequest(NET, (d, cb) => cb({ cancel: blockedOffline(d.url) }));
   gallery = require('./gallery-store').createGallery(path.join(app.getPath('userData'), 'gallery'));
   setupLog();
   if (!selfTestOut && !restoreOnly) checkVersionChange();
@@ -1703,7 +1777,7 @@ async function boot() {
   files = new FileIndex();
   turbo = turboController(store, powerPlans, activatePlan, PLANS.high, pauseDesktop);
   if (!selfTestOut && store.data.turboPlan && !await turbo.set(false)) console.warn('pending power plan restore');
-  web = createWeb((url, opts) => net.fetch(url, opts));
+  web = createWeb((url, opts) => goOnline(url, opts));
 
   if (restoreOnly) {
     // Only undo what SurfBar did: if it never hid the taskbar there is nothing to restore.
@@ -1768,12 +1842,15 @@ async function boot() {
     setTimeout(heartbeat, store.settings.perfMode === 'light' ? 2000 : 1000);
   }
   setTimeout(heartbeat, 1000);
+  if (!selfTestOut) win.webContents.once('did-finish-load', () => setTimeout(() => { runRoutines({ kind: 'start' }); onClock(); setInterval(onClock, 5000); }, 4000));
+  powerMonitor.on('on-ac', () => runRoutines({ kind: 'power' }));
+  powerMonitor.on('on-battery', () => runRoutines({ kind: 'battery' }));
   const moved = () => { bounds = null; mouseAt = ''; nextMouse(0); };
   for (const event of ['show','move','resize']) win.on(event, moved);
   moved();
   setTimeout(() => files.refresh(), 4000);
   powerMonitor.on('lock-screen', () => { screenLocked = true; pauseDesktop(); });
-  powerMonitor.on('unlock-screen', () => { screenLocked = false; moved(); pauseDesktop(); });
+  powerMonitor.on('unlock-screen', () => { screenLocked = false; moved(); pauseDesktop(); runRoutines({ kind: 'unlock' }); });
   powerMonitor.on('suspend', () => { suspended = true; pauseDesktop(); });
   powerMonitor.on('resume', () => { suspended = false; moved(); pauseDesktop(); applyTaskbar(); });
   // log off / shut down: give the Windows taskbar back before Windows closes us

@@ -193,7 +193,7 @@
       drawn = true;
     };
     const calm = () => S.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const loop = (now) => { raf = 0; if (document.hidden || (calm() && drawn)) return; if (!calm()) raf = requestAnimationFrame(loop); if (now - last < 34 && drawn) return; last = now; paint(now); };
+    const loop = (now) => { raf = 0; if (document.hidden || (calm() && drawn)) return; if (!calm()) raf = requestAnimationFrame(loop); if (now - last < 15 && drawn) return; last = now; paint(now); };
     const run = () => { if (!raf && !document.hidden) raf = requestAnimationFrame(loop); };
     return {
       tick: true, media: true,

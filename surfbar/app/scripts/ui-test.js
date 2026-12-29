@@ -140,6 +140,21 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
     const lit = await wp.evaluate(() => { const c = document.getElementById('c'), t = document.createElement('canvas'); t.width = 32; t.height = 18; const g = t.getContext('2d'); g.drawImage(c, 0, 0, 32, 18); const d = g.getImageData(0, 0, 32, 18).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 24) n++; return n; });
     if (lit < 200) errs.push(`wallpaper ${st} is black (${lit})`);
   }
+  // 9.0: a full dock stays on screen while it grows, high contrast keeps its colour, and a panel always finishes opening
+  const q = await b.newPage({ viewport: { width: 1280, height: 720 } }); q.on('pageerror', (e) => errs.push('9.0: ' + e.message));
+  await q.goto('file://' + path.resolve(__dirname, '../src/renderer/index.html') + '?reset'); await q.waitForFunction(() => window.SurfUI && document.querySelector('#dock .app'));
+  await q.evaluate(() => SurfUI.setSettings({ theme: 'dark', highContrast: true, magnification: 1.8, dockSize: 82 })); await q.waitForTimeout(700);
+  for (const i of [0, -1]) {
+    const box = await q.locator('#dock .app').nth(i).boundingBox(); await q.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 }); await q.waitForTimeout(700);
+    const m = await q.evaluate(() => { const r = [...document.querySelectorAll('#dock .app')].map((x) => x.getBoundingClientRect()); return { l: Math.min(...r.map((x) => x.left)), r: Math.max(...r.map((x) => x.right)), big: Math.max(...r.map((x) => x.width)) / Math.min(...r.map((x) => x.width)) }; });
+    if (m.l < 0 || m.r > 1280) errs.push('the magnified dock leaves the screen ' + JSON.stringify(m));
+    if (m.big < 1.3) errs.push('the dock did not magnify ' + JSON.stringify(m));
+  }
+  await q.evaluate(() => { SurfUI.openPanel('start', null, { force: true }); SurfUI.openPanel('sound', null, { force: true }); }); await q.waitForTimeout(900);
+  const pn = await q.evaluate(() => { const live = [...document.querySelectorAll('.panel:not(.warm)')]; return { n: live.length, o: getComputedStyle(live[0]).opacity, pre: live[0].classList.contains('pre'), dark: getComputedStyle(document.body).getPropertyValue('--panel') }; });
+  if (pn.n !== 1 || pn.o !== '1' || pn.pre) errs.push('a panel did not finish opening ' + JSON.stringify(pn));
+  if (!(pn.dark.split(',').reduce((x, y) => x + +y, 0) > 60)) errs.push('high contrast is black again: ' + pn.dark);
+  await q.close();
   // 3.5: the panel with Descargas and the shelf, the top bar, the full-screen views and every gadget
   await p.evaluate(() => SurfUI.openPanel('stack', null, { force: true })); await p.waitForTimeout(600); await shot('48-descargas');
   if (!(await p.locator('.stackp .fitem').count())) errs.push('the downloads panel is empty'); await p.evaluate(() => SurfUI.closePanel());

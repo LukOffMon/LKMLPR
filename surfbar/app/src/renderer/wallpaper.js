@@ -8,7 +8,7 @@
 
   function create(canvas, opts = {}) {
     // [frames per second, resolution]. Frames: enough for a step of about 2 px of the screen. Soft scenes have no edges to keep sharp.
-    const COST = { waves: [20, 0.5], aurora: [15, 0.12], particles: [15, 0.6], gradient: [8, 0.08], mountains: [4, 0.6], snow: [20, 0.6], stars: [10, 0.6] };
+    const COST = { waves: [30, 0.6], aurora: [24, 0.12], particles: [30, 0.6], gradient: [15, 0.08], mountains: [8, 0.75], snow: [30, 0.6], stars: [15, 0.75] };
     let g = canvas.getContext('2d', { alpha: false });
     let o = { style: 'waves', speed: 1, accent: '#3d8bff', scale: 0.6, panX: 0, panY: 0, ...opts };
     const wrap = (v, m) => ((v % m) + m) % m;
