@@ -35,7 +35,7 @@
   const CORNER_ACTIONS = { '': 'Nada', overview: 'Vista general', launcher: 'Lanzador', files: 'Archivos', desktop: 'Mostrar el escritorio', rest: 'Pantalla de descanso', lock: 'Bloquear' };
   const OS_DEFAULTS = {
     topbar: false, bar: 'glass', barTitle: true, barMusic: true, barStats: false, barButtons: false,
-    borders: false, borderQuiet: true, titlebars: false, corners: 'default', gap: 8, exGlass: 100,
+    borders: false, borderQuiet: true, titlebars: false, corners: 'default', gap: 8, exGlass: 100, noBorder: false, backGlass: 100,
     winE: false, filesHere: true, tileKeys: true, corner: { tl: '', tr: '', bl: '', br: '' },
     rest: 0, restMusic: true, splash: false, chime: false, look: '',
   };
@@ -45,7 +45,7 @@
     const n = (v, a, b, d) => (Number.isFinite(v) ? clamp(Math.round(v), a, b) : d);
     out.bar = ['glass', 'solid', 'clear'].includes(o.bar) ? o.bar : 'glass';
     out.corners = ['default', 'square', 'round', 'small'].includes(o.corners) ? o.corners : 'default';
-    out.gap = n(o.gap, 0, 40, 8); out.exGlass = n(o.exGlass, 60, 100, 100); out.rest = n(o.rest, 0, 120, 0);
+    out.gap = n(o.gap, 0, 40, 8); out.exGlass = n(o.exGlass, 60, 100, 100); out.backGlass = n(o.backGlass, 60, 100, 100); out.rest = n(o.rest, 0, 120, 0);
     out.look = has(LOOKS, o.look) ? o.look : '';
     const c = o.corner && typeof o.corner === 'object' ? o.corner : {};
     out.corner = {}; for (const k of ['tl', 'tr', 'bl', 'br']) out.corner[k] = Object.prototype.hasOwnProperty.call(CORNER_ACTIONS, c[k]) ? c[k] : '';
@@ -105,7 +105,8 @@
   const colorRef = (hex) => { const n = parseInt(String(hex).slice(1), 16); return ((n & 255) << 16) | (n & 0xff00) | (n >> 16); };
   const ink = (hex) => { const n = parseInt(String(hex).slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? '#101318' : '#ffffff'; };
   function windowStyle(os, accent, active) {
-    return { border: !os.borders ? -1 : active ? colorRef(accent) : os.borderQuiet ? colorRef('#3a4152') : colorRef(accent), caption: os.titlebars && active ? colorRef(accent) : -1, text: os.titlebars && active ? colorRef(ink(accent)) : -1 };
+    // -2: no border at all (Windows 11). Your color, when it is on, still marks the active window
+    return { border: os.borders && active ? colorRef(accent) : os.noBorder ? -2 : !os.borders ? -1 : os.borderQuiet ? colorRef('#3a4152') : colorRef(accent), caption: os.titlebars && active ? colorRef(accent) : -1, text: os.titlebars && active ? colorRef(ink(accent)) : -1 };
   }
   const CORNER_ID = { default: 0, square: 1, round: 2, small: 3 };
 

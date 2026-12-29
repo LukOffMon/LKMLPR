@@ -180,19 +180,20 @@ function createOs(d) {
   }
 
   // ---------------------------------------------------------------- borders, title bars, corners, glass Explorer
-  let styleSig = '', styledAny = false, faded = new Set(), styling = false;
-  const wantsStyle = () => { const o = OS(); return o.borders || o.titlebars || o.corners !== 'default'; };
+  let styleSig = '', styledAny = false, faded = new Map(), styling = false;
+  const wantsStyle = () => { const o = OS(); return o.borders || o.noBorder || o.titlebars || o.corners !== 'default'; };
   async function restyle(wins) {
     if (!isWin || styling || !wins) return; styling = true;
     try {
       const o = OS();
       if (wantsStyle()) {
-        const sig = JSON.stringify([o.borders, o.borderQuiet, o.titlebars, o.corners, S().accent, wins.map((w) => [w.hwnd, w.active])]);
+        const sig = JSON.stringify([o.borders, o.noBorder, o.borderQuiet, o.titlebars, o.corners, S().accent, wins.map((w) => [w.hwnd, w.active])]);
         if (sig !== styleSig) { styleSig = sig; styledAny = true; await platform.winStyle(wins.map((w) => ({ hwnd: w.hwnd, ...O.windowStyle(o, S().accent, w.active) })), O.CORNER_ID[o.corners]); }
       } else if (styledAny) { styledAny = false; styleSig = ''; await platform.winStyle(wins.map((w) => ({ hwnd: w.hwnd, border: -1, caption: -1, text: -1 })), 0); }
-      const ex = wins.filter((w) => /\\explorer\.exe$/i.test(w.path || '')).map((w) => w.hwnd);
-      if (o.exGlass < 100) { const fresh = ex.filter((h) => !faded.has(h + ':' + o.exGlass)); if (fresh.length) { await platform.winFade(fresh, o.exGlass); faded = new Set(ex.map((h) => h + ':' + o.exGlass)); } }
-      else if (faded.size) { await platform.winFade([...faded].map((k) => +k.split(':')[0]), 100); faded = new Set(); }
+      const level = (w) => Math.min(w.active ? 100 : o.backGlass, /\\explorer\.exe$/i.test(w.path || '') ? o.exGlass : 100), next = new Map(), change = {};
+      for (const w of wins) { const p = level(w); if (p < 100) next.set(w.hwnd, p); if (p !== (faded.get(w.hwnd) || 100)) (change[p] = change[p] || []).push(w.hwnd); }
+      for (const p of Object.keys(change)) await platform.winFade(change[p], +p);
+      faded = next;
     } catch (e) { styleSig = ''; console.warn('window style', e.message); } finally { styling = false; }
   }
 

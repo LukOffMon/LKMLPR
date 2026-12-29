@@ -45,6 +45,7 @@
 
   // ------------------------------------------------------------------ state
   let L = null; // Liquid player state
+  let SONG = null; // cover and colors of what plays
   let S = null, D = {}, T = null, M = null, G = { id: ID, type: TYPE, size: 'm', opts: {} };
   const root = $('#g');
   root.classList.add('g-' + TYPE);
@@ -464,10 +465,10 @@
       $('.ti').textContent = title;
       $('.ar').textContent = sub;
       $('.pp').innerHTML = I(playing ? 'pause' : 'play');
-      const time = lq ? (L ? L.time : 0) : m ? m.position : 0, dur = lq ? (L ? L.duration : 0) : m ? m.duration : 0;
+      const time = lq ? (L ? L.time : 0) : m ? SurfSong.position(m, Date.now()) : 0, dur = lq ? (L ? L.duration : 0) : m ? m.duration : 0;
       $('.bar').hidden = !dur;
       $('.bar i').style.width = dur ? `${Math.min(100, (time / dur) * 100)}%` : '0';
-      const cover = t && t.c ? t.c : '';
+      const cover = t && t.c ? t.c : m && SONG && SONG.title === m.title ? SONG.art : '';
       if (cover !== this.cover) {
         this.cover = cover;
         const art = $('.art');
@@ -688,7 +689,7 @@
     document.addEventListener('visibilitychange', () => { restartTimer(); if (!document.hidden) safe(() => g.update()); });
     api.onSettings((s) => { applySettings(s); safe(() => g.update()); });
     api.onTick(t => { T = { ...T, ...t }; if (g.tick && !document.hidden) safe(() => g.update()); });
-    if (g.media) { api.onMedia(m => { M = m; if (!document.hidden) safe(() => g.update()); }); if (api.onLiquid) api.onLiquid(l => { L = l; if (!document.hidden) safe(() => g.update()); }); }
+    if (g.media) { api.onMedia(m => { M = m; if (!document.hidden) safe(() => g.update()); }); if (api.onSong) { api.songNow().then(r => { SONG = r.song; safe(() => g.update()); }).catch(() => {}); api.onSong(s => { SONG = s; if (!document.hidden) safe(() => g.update()); }); } if (api.onLiquid) api.onLiquid(l => { L = l; if (!document.hidden) safe(() => g.update()); }); }
     api.onData(({ key, value }) => { D[key] = value; if (g.data && g.data.includes(key) && !(document.activeElement && document.activeElement.matches('input, textarea'))) safe(() => g.update()); });
     api.onRecord((rec) => { G = rec; applySettings(S); safe(() => g.update()); });
     window.__gadgetReady = true;

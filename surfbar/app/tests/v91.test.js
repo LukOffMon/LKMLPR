@@ -10,9 +10,9 @@ const ctx = (o = {}) => ({ settings: { ...DEFAULTS }, toggles: {}, volume: 50, w
 const ask = (q, o) => X.interpret(C, q, ctx(o));
 const src = (f) => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
 
-test('9.1 brings 80 things: 38 phrases, 6 tricks, 33 options and 3 tools of Settings', () => {
-  assert.deepEqual([X.CMDS.length, X.TRICKS.length, X.OPTIONS.length], [38, 6, 33]);
-  assert.equal(new Set(X.OPTIONS.map((o) => o.k)).size, 33); assert.equal(new Set(X.CMDS.map((c) => c[1])).size, 38);
+test('9.1 brings 80 things: 38 phrases, 6 tricks, 33 options and 3 tools of Settings (9.2 adds 16 options)', () => {
+  assert.deepEqual([X.CMDS.length, X.TRICKS.length, X.OPTIONS.length], [38, 6, 49]);
+  assert.equal(new Set(X.OPTIONS.map((o) => o.k)).size, 49); assert.equal(new Set(X.CMDS.map((c) => c[1])).size, 38);
   const app = src('renderer/app.js'); for (const s of ['Tus rutinas', 'Lo que SurfBar sabe de ti', 'Recordar en una semana']) assert.ok(app.includes(s), s);
 });
 

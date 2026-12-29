@@ -83,7 +83,7 @@ const OUT = process.argv[2] && path.resolve(process.argv[2]); if (OUT) fs.mkdirS
 
   // ---- navigation
   await p.waitForTimeout(400); await open('home'); ok('no «back» at first', await p.isHidden('.phead .back'));
-  await p.click('.tabs button[data-k=appearance]'); await p.waitForTimeout(200); const jumps = await p.$$eval('.jump button', (l) => l.map((x) => x.textContent)); ok('links to its parts', jumps.length === 5, jumps);
+  await p.click('.tabs button[data-k=appearance]'); await p.waitForTimeout(200); const jumps = await p.$$eval('.jump button', (l) => l.map((x) => x.textContent)); ok('links to its parts', jumps.length === 6, jumps);
   await p.click('.jump button:has-text("Vidrio")'); await p.waitForTimeout(700); ok('goes there', await p.evaluate(() => { const s = [...document.querySelectorAll('.tabpane .sect')].find((x) => x.textContent === 'Vidrio').getBoundingClientRect(), t = document.querySelector('.tabpane').getBoundingClientRect(); return s.top >= t.top - 2 && s.bottom <= t.bottom; }));
   const y = await p.evaluate(() => document.querySelector('.tabpane').scrollTop); await p.click('.tabs button[data-k=data]'); await p.waitForTimeout(150); await p.keyboard.press('Alt+ArrowLeft'); await p.waitForTimeout(250); ok('back to the same place', (await p.getAttribute('.tabs .sel', 'data-k')) === 'appearance' && Math.abs((await p.evaluate(() => document.querySelector('.tabpane').scrollTop)) - y) < 3);
   await p.focus('.tabs .sel'); await p.keyboard.press('ArrowDown'); ok('arrows', (await p.getAttribute('.tabs .sel', 'data-k')) === 'os' && (await p.evaluate(() => document.activeElement.dataset.k)) === 'os');

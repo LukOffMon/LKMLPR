@@ -19,12 +19,14 @@ const { createWeb } = require('./web');
 const updater = require('./update');
 const { createGadgets } = require('./gadgets');
 const { createLiquid, SITE: LIQUID_SITE } = require('./liquid');
+const { createSong } = require('./song');
+const { createIsland } = require('./island');
 const { createLiquidPlayer } = require('./liquid-player');
 const { createLiquidAccount, PARTITION: LIQUID_PARTITION } = require('./liquid-account');
 const { createClaudeUsage } = require('./claude-usage');
 const claudeUsage = createClaudeUsage();
 const { createBrowser } = require('./browser');
-const { createOs } = require('./os');
+const { createOs, BAR_H } = require('./os');
 const { watchDownloads } = require('./downloads');
 let updating = false;
 
@@ -55,13 +57,16 @@ let desiredWork = null, peekUntil = 0, workCheckedAt = 0, workBackoffUntil = 0, 
 const clipHistory = [];
 let lastClip = '';
 
+let song = null, island = null; // up here: send() can run before the rest of the file
+
 // ---------------------------------------------------------------- helpers
-const BROADCAST = new Set(['tick', 'settings', 'media', 'liquid']);
+const BROADCAST = new Set(['tick', 'settings', 'media', 'liquid', 'song']);
 const cleanErr = (e) => String((e && e.message) || e || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const send = (ch, payload) => {
   if (win && !win.isDestroyed()) win.webContents.send(ch, payload);
   if (gadgets && BROADCAST.has(ch)) gadgets.broadcast(ch, payload);
   if (osx && BROADCAST.has(ch)) osx.broadcast(ch, payload);
+  if (island) island.send(ch, payload);
 };
 const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -267,6 +272,11 @@ function updateSettings(patch, opts = {}) {
   if (osx) osx.settingsChanged(patch);
   if ('os' in patch) { if (before.os.winE !== s.os.winE) applyWinKey(); if (before.os.tileKeys !== s.os.tileKeys) registerExtraShortcuts(); if (before.os.topbar !== s.os.topbar && s.hideTaskbar && !('hideTaskbar' in patch)) applyTaskbarSoon(); }
   if ('downloadNotices' in patch) applyDownloads();
+  if ('attention' in patch) applyAttention();
+  if (['altDrag', 'centerNew', 'shakeFind'].some((k) => k in patch)) applyHand();
+  if (island && ['island', 'position', 'displayId', 'dockSize', 'dockGap', 'os', 'hideTaskbar'].some((k) => k in patch)) island.sync();
+  if (song && (('lyrics' in patch && before.lyrics !== s.lyrics) || ('offline' in patch && before.offline && !s.offline))) song.again();
+  if ('songScene' in patch) wallSong();
   if ('hotkey' in patch) registerHotkey();
   if ('launchAtLogin' in patch) applyLoginItem();
   if (patch.liquid === false && player) player.cmd('pause').catch(() => {});
@@ -288,6 +298,9 @@ function updateSettings(patch, opts = {}) {
   send('settings', s);
   return s;
 }
+
+const applyHand = () => { const s = store.settings; return platform.hand({ drag: s.altDrag, shake: s.shakeFind, center: s.centerNew }).catch((e) => console.warn('hand', e.message)); };
+const applyAttention = () => platform.attention(store.settings.attention).catch((e) => console.warn('attention', e.message));
 
 function applyLoginItem() {
   if (!app.isPackaged) return;
@@ -367,7 +380,7 @@ async function tickOnce() {
   const now = Date.now();
   const checkWork = keepHidden && desiredWork && now - workCheckedAt >= 2000 && now > workBackoffUntil;
   if (checkWork) workCheckedAt = now;
-  try { t = await platform.tick({ taskbar: keepHidden, work: checkWork ? desiredWork : null, own: osx ? osx.ownWindows() : [] }); } catch (e) { t = null; }
+  try { t = await platform.tick({ taskbar: keepHidden, work: checkWork ? desiredWork : null, own: osx ? osx.ownWindows() : [], using: store.settings.inUse, lang: store.settings.widgets.includes('lang') }); } catch (e) { t = null; }
   if (t && t.workFixed) {
     workFixes = workFixes.filter((x) => now - x < 60000); workFixes.push(now);
     if (workFixes.length >= 4) { workBackoffUntil = now + 5 * 60000; workFixes = []; console.warn('work area keeps being reset by Windows; pausing for 5 min'); }
@@ -385,6 +398,7 @@ async function tickOnce() {
   // one reading is not enough: a window that flashes over the screen made the bar vanish and come back
   if (t) { fullSeen = t.fullscreen ? fullSeen + 1 : 0; t.fullscreen = fullSeen >= 2; }
   if (gadgets && t) gadgets.setFullscreen(!!t.fullscreen);
+  if (island && t) island.setFullscreen(!!t.fullscreen);
   if (t && store.settings.autoHideFullscreen && win) {
     if (t.fullscreen && win.isVisible() && !win.isFocused()) win.hide();
     else if (!t.fullscreen && !win.isVisible() && !manualHidden) win.showInactive();
@@ -398,6 +412,7 @@ async function tickOnce() {
     disk: diskInfo(), screen: screenToday(), covered: t ? !!t.covered : !!prev.covered,
     fullscreen: t ? !!t.fullscreen : !!prev.fullscreen, saver: t ? !!t.saver : !!prev.saver,
   };
+  if (t) sense(t);
   pauseDesktop();
   if (t) appsOpened(lastTick.windows);
   if (osx && t) osx.onTick(lastTick);
@@ -417,15 +432,42 @@ async function tickOnce() {
 }
 let manualHidden = false;
 
+// who is using the microphone or the camera, and the keyboard language: told only when they change
+let sensed = { using: [], lang: '' };
+function sense(t) {
+  const next = { using: C.usingNow(t.using), lang: typeof t.lang === 'string' ? t.lang : '' };
+  if (JSON.stringify(next) !== JSON.stringify(sensed)) { sensed = next; send('sense', sensed); }
+}
+
+// the song (cover, colors, lyrics) for the dock and the wallpaper, whichever player it comes from
+let wallSongSig = '';
+function songNow() {
+  const l = player && store.settings.liquid ? liquidState() : null, who = C.pickPlayer(l, lastMedia, store.settings.liquid);
+  if (who === 'liquid' && l && l.track) return { source: 'liquid', title: l.track.t, artist: l.track.a, duration: l.duration, cover: l.track.c, playing: !!l.playing, position: l.time || 0, at: Date.now(), rate: 1 };
+  return who === 'system' ? { source: 'system', ...lastMedia } : null;
+}
+function songTick() {
+  if (!song) return;
+  const m = songNow(); song.set(m); wallSong(m);
+}
+function wallSong(m = songNow()) {
+  if (!wallWin || wallWin.isDestroyed()) return;
+  const s = store.settings.songScene && m && m.playing ? song.now : null;
+  // Liquid says its time every second: the wallpaper counts by itself and only hears about jumps
+  const start = s ? Math.round(((m.at || 0) / 1000 - m.position) / 2) : 0, sig = s ? [s.key, !!s.art, s.lyric, start].join() : '';
+  if (sig === wallSongSig) return;
+  wallSongSig = sig; wallWin.webContents.send('wall:song', s && { ...s, playing: true, position: m.position, at: m.at, rate: m.rate, duration: m.duration });
+}
+
 let mediaSig = '', readingMedia = false;
 async function mediaTick() {
-  const wanted = store.settings.widgets.includes('media') || store.settings.os.barMusic || (!turbo.enabled && gadgets?.list().some(g => g.type === 'media' || g.type === 'buddy'));
+  const wanted = store.settings.widgets.includes('media') || store.settings.os.barMusic || store.settings.lyricLine || store.settings.island || (store.settings.songScene && store.settings.wallpaper.enabled) || (!turbo.enabled && gadgets?.list().some(g => g.type === 'media' || g.type === 'buddy'));
   if (readingMedia || screenLocked || suspended || !wanted) return;
   readingMedia = true;
   try { lastMedia = await platform.media(); } catch { lastMedia = null; } finally { readingMedia = false; }
   // the same answer as last time (nothing playing, or paused) is not sent again
   const sig = JSON.stringify(lastMedia); if (sig === mediaSig) return;
-  mediaSig = sig; send('media', lastMedia);
+  mediaSig = sig; send('media', lastMedia); songTick();
 }
 
 // screen time: count active (non-idle, unlocked) seconds per day and per hour
@@ -447,7 +489,8 @@ function screenTick(step) {
 
 // clipboard history: text only, kept in memory (never written to disk), only when the user turned it on
 function pollClipboard() {
-  if (!store.settings.clipboardHistory || store.settings.privateMode || screenLocked) return;
+  const keep = store.settings.clipboardHistory && !store.settings.privateMode;
+  if (!(keep || store.settings.cleanLinks) || screenLocked) return;
   let t = '';
   try { t = clipboard.readText(); } catch { return; }
   if (!t || t === lastClip || t.length > 5000) return;
@@ -455,7 +498,9 @@ function pollClipboard() {
     const f = clipboard.availableFormats().join('|');
     if (/ExcludeClipboardContentFromMonitorProcessing|CanIncludeInClipboardHistory|Clipboard Viewer Ignore/i.test(f)) { lastClip = t; return; } // password managers
   } catch { /* formats unavailable: keep going */ }
+  if (store.settings.cleanLinks) { const c = C.cleanLink(t); if (c !== t) { clipboard.writeText(c); t = c; } }
   lastClip = t;
+  if (!keep) return;
   const i = clipHistory.indexOf(t); if (i >= 0) clipHistory.splice(i, 1);
   clipHistory.unshift(t);
   if (clipHistory.length > 30) clipHistory.pop();
@@ -844,6 +889,10 @@ function ipc() {
   h('sys:volume', (v) => platform.setVolume(Math.max(0, Math.min(100, Math.round(v)))));
   h('sys:mute', (m) => platform.setMute(!!m));
   // returns a plain value: handing back the timer made Electron fail with «An object could not be cloned»
+  h('song:now', () => ({ song: song && song.now, sense: sensed }));
+  h('song:retry', () => { if (song) song.again(); return true; });
+  h('sys:seek', async (sec) => { if (!isFinite(+sec)) throw new Error('bad position'); mediaSig = ''; const r = await platform.mediaSeek(Math.max(0, +sec)); setTimeout(mediaTick, 300); return r !== false; });
+  h('sys:nextLang', () => platform.nextLang());
   h('sys:media', async (cmd) => { mediaSig = ''; const r = await platform.mediaCmd(cmd); setTimeout(mediaTick, 350); return r !== false; });
   // Liquid: SurfBar's own music player
   const LCMD = ['play', 'pause', 'toggle', 'next', 'prev', 'seek', 'volume', 'shuffle', 'repeat', 'mix', 'eq'];
@@ -1303,7 +1352,7 @@ async function applyWallpaper() {
     try { ok = await platform.desktopAttach({ hwnd, ...wallRect() }); } catch (e) { console.error('wallpaper attach', e.message); }
     if (!ok) { wallWin.destroy(); wallWin = null; send('toast', { text: 'Windows no permitió poner el fondo animado detrás de los iconos', error: true }); updateSettings({ wallpaper: { ...w, enabled: false } }); return; }
     wallWin.showInactive();
-    wallImageStamp = ''; // a new window has no picture yet
+    wallImageStamp = ''; wallSongSig = ''; // a new window has no picture yet
     wallPaused = false; pauseDesktop();
   }
   const now = store.settings.wallpaper; // it may have changed while the window was opening
@@ -1311,7 +1360,7 @@ async function applyWallpaper() {
     if (now.pic.startsWith('art:')) send('gallery:need', { id: now.pic.slice(4), ...wallSize() }); // drawn once per screen size, then kept
     else { send('toast', { text: 'Esa imagen ya no está en tu galería', error: true }); updateSettings({ wallpaper: { ...now, style: 'photo', pic: '' } }); return; }
   }
-  wallSettings();
+  wallSettings(); wallSong();
   if (now.style === 'photo' || now.style === 'gallery') sendWallImage();
   watchWallpaper();
 }
@@ -1433,13 +1482,17 @@ function accountPlaylists() {
 const findPlaylist = (id) => (id.startsWith('acc:') ? accountPlaylists().find((p) => p.id === id) : liquid.playlist(id)) || null;
 
 function setupLiquid() {
+  song = createSong({
+    nativeImage, paletteFromPixels: C.paletteFromPixels, sysArt: () => platform.mediaArt(), fetchImpl: (u, o) => goOnline(u, o),
+    wantLyrics: () => store.settings.lyrics, broadcast: (s) => { send('song', s); wallSong(); },
+  });
   liquid = createLiquid({ fetchImpl: (u, o) => goOnline(u, o), dir: app.getPath('userData') });
   if (!store.data.liquid || typeof store.data.liquid !== 'object') store.data.liquid = {};
   player = createLiquidPlayer({
     liquid,
     data: store.data.liquid,
     save: (now) => store.saveData(now),
-    broadcast: () => send('liquid', liquidState()),
+    broadcast: () => { send('liquid', liquidState()); songTick(); },
     online: () => net.isOnline(),
     log: (t) => console.warn('Liquid player:', t),
     createWindow: createLiquidWindow,
@@ -1800,6 +1853,7 @@ async function boot() {
   });
   ipc();
   createWindow();
+  island = createIsland({ BrowserWindow, ipcMain, screen, store, isWin, targetDisplay, topRoom: () => (store.settings.position === 'top' ? barMetrics(store.settings).bar + 7 + store.settings.dockGap : store.settings.os.topbar && store.settings.hideTaskbar ? BAR_H : 0) });
   gadgets = createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store, isWin, onChange: () => rebuildTray(), toBottom: (hwnds) => platform.toBottom(hwnds).catch(() => {}) });
   gadgets.setSettingsHandler((patch) => updateSettings(patch));
   if (selfTestOut) { selfTest(selfTestOut); return; }
@@ -1813,6 +1867,7 @@ async function boot() {
     if (ev === 'winkey') onWinKey();
     else if (ev === 'wincombo') osx.openFiles();
     else if (ev === 'winnum' && msg && msg.n >= 1 && msg.n <= 9) send('pinned:activate', msg.n - 1);
+    else if (ev === 'flash' && msg) send('flash', msg.hwnd);
     else if (ev === 'tray') refreshTray();
     else if (ev === 'canvas' && msg) {
       canvasMoved = !!(msg.x || msg.y);
@@ -1820,14 +1875,14 @@ async function boot() {
       send('canvas', m);
       if (wallWin && !wallWin.isDestroyed()) wallWin.webContents.send('wall:pan', m);
     }
-    else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); applyCanvas(); if (store.settings.hideTaskbar) applyTaskbar(); }
+    else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); applyCanvas(); applyAttention(); applyHand(); if (store.settings.hideTaskbar) applyTaskbar(); }
   });
   win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
   win.webContents.once('did-finish-load', () => setTimeout(announceUpdate, 3000));
   { const t = C.cliRunText(argv); if (t) win.webContents.once('did-finish-load', () => setTimeout(() => send('cli:run', t), 2500)); }
   watchWallpaper();
   // room first, bar after: the other way round it opened on top of your maximized windows and they jumped a moment later
-  platform.start().then(async () => { if (store.settings.os.splash) osx.openStage('boot').catch((e) => console.error('splash', e.message)); await applyTaskbar(); osx.start(); listApps(); applyWallpaper(); applyTrayHost(); applyCanvas(); }).catch((e) => { console.error('helper', e.message); listApps(); });
+  platform.start().then(async () => { if (store.settings.os.splash) osx.openStage('boot').catch((e) => console.error('splash', e.message)); await applyTaskbar(); osx.start(); listApps(); applyWallpaper(); applyTrayHost(); applyCanvas(); applyAttention(); applyHand(); island.sync(); }).catch((e) => { console.error('helper', e.message); listApps(); });
   let mediaAt = 0, screenAt = Date.now(), autoAt = 0, wallAt = 0;
   function heartbeat() {
     if (quitting) return;

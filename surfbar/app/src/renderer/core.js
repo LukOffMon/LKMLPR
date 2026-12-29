@@ -429,6 +429,7 @@
     toggles: { label: 'Interruptores rápidos', desc: 'Wi-Fi, Bluetooth y más en el dock', words: ['toggles', 'quick toggles', 'interruptores', 'switches'] },
     volume: { label: 'Volumen', desc: 'Control de altavoces con arrastre y rueda', words: ['volume', 'volumen', 'audio'] },
     apps: { label: 'Apps', desc: 'Tus apps con magnificación estilo Mac', words: ['apps', 'aplicaciones', 'dock apps'] },
+    lang: { label: 'Idioma del teclado', desc: 'En qué idioma escribes · clic para el siguiente', words: ['idioma del teclado', 'teclado', 'keyboard language', 'layout'] },
     clock: { label: 'Reloj', desc: 'Hora con segundos y fecha · abre el calendario', words: ['clock', 'reloj', 'hora'] },
     system: { label: 'Rendimiento', desc: 'CPU y memoria en vivo', words: ['system', 'cpu', 'ram', 'memory', 'memoria', 'rendimiento', 'sistema', 'performance'] },
     screentime: { label: 'Tiempo en pantalla', desc: 'Cuánto llevas hoy frente a la PC', words: ['screen time', 'tiempo en pantalla', 'screentime', 'uso'] },
@@ -603,6 +604,25 @@
   };
   const toHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
   // pixels: RGBA or BGRA bytes (Electron's toBitmap() is BGRA on Windows). Returns null for a gray picture.
+  // A copied link without what only serves to follow you. Anything that is not exactly one link comes back as it was.
+  const TRACK = /^(utm_\w+|fbclid|gclid|dclid|gbraid|wbraid|msclkid|yclid|twclid|ttclid|igsh|igshid|mc_eid|mc_cid|_hsenc|_hsmi|vero_id|mkt_tok|ref_src|ref_url|oly_\w+)$/i;
+  function cleanLink(t) {
+    if (!/^https?:\/\/\S+$/i.test(t)) return t;
+    const i = t.indexOf('?'); if (i < 0) return t;
+    const h = t.indexOf('#', i), hash = h < 0 ? '' : t.slice(h), si = /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|spotify\.com)\//i.test(t);
+    const all = t.slice(i + 1, h < 0 ? undefined : h).split('&'), keep = all.filter((p) => { const k = p.split('=')[0]; return !TRACK.test(k) && !(si && k === 'si'); });
+    return keep.length === all.length ? t : t.slice(0, i) + (keep.length ? '?' + keep.join('&') : '') + hash;
+  }
+  // «Informe - Word» beside Word's icon: «Informe»
+  function shortTitle(title, app) {
+    const t = String(title || '').replace(/^\(\d+\+?\)\s*/, '').trim(), i = Math.max(t.lastIndexOf(' - '), t.lastIndexOf(' — '), t.lastIndexOf(' – '));
+    return i > 0 && (t.length - i < 28 || (app && t.slice(i + 3).toLowerCase().includes(app.toLowerCase()))) ? t.slice(0, i).trim() : t || app || '';
+  }
+  // «microphone|Discord» per line, as the helper says it -> [{ k: 'mic' | 'cam', app }], SurfBar left out
+  function usingNow(text) {
+    return String(text || '').split('\n').map((l) => l.split('|')).filter((p) => p.length === 2 && p[1] && !/^(surfbar|electron)$/i.test(p[1]))
+      .map(([k, app]) => ({ k: k === 'webcam' ? 'cam' : 'mic', app: app.slice(0, 40).replace(/^[a-z]/, (c) => c.toUpperCase()) }));
+  }
   function paletteFromPixels(px, opts = {}) {
     const bgra = opts.bgra !== false;
     const buckets = Array.from({ length: 24 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
@@ -635,8 +655,7 @@
   const QUOTES = [['La simplicidad es la máxima sofisticación.', 'Leonardo da Vinci'], ['Hecho es mejor que perfecto.', 'Anónimo'], ['No cuentes los días, haz que los días cuenten.', 'Muhammad Ali'], ['El secreto para avanzar es empezar.', 'Mark Twain'], ['La mejor forma de predecir el futuro es crearlo.', 'Peter Drucker'], ['Lo que no se mide no se puede mejorar.', 'Peter Drucker'], ['Un viaje de mil millas comienza con un paso.', 'Lao Tsé'], ['Haz hoy lo que otros no quieren, mañana vivirás como otros no pueden.', 'Jerry Rice'], ['La disciplina es el puente entre metas y logros.', 'Jim Rohn'], ['Si puedes soñarlo, puedes hacerlo.', 'Walt Disney'], ['La creatividad es la inteligencia divirtiéndose.', 'Albert Einstein'], ['Cae siete veces, levántate ocho.', 'Proverbio japonés'], ['El tiempo es lo más valioso que puedes gastar.', 'Theophrastus'], ['La suerte es lo que sucede cuando la preparación se encuentra con la oportunidad.', 'Séneca'], ['Menos, pero mejor.', 'Dieter Rams'], ['Sé el cambio que quieres ver en el mundo.', 'Gandhi'], ['El éxito es la suma de pequeños esfuerzos repetidos día tras día.', 'Robert Collier'], ['Todo parece imposible hasta que se hace.', 'Nelson Mandela'], ['Enfócate en el progreso, no en la perfección.', 'Anónimo'], ['Las olas no se detienen, pero puedes aprender a surfear.', 'Jon Kabat-Zinn'], ['Lo que haces cada día importa más que lo que haces de vez en cuando.', 'Gretchen Rubin'], ['No esperes. El momento nunca será el justo.', 'Napoleon Hill'], ['La calma es un superpoder.', 'Anónimo'], ['Primero haz lo necesario, luego lo posible, y de pronto harás lo imposible.', 'Francisco de Asís'], ['Quien tiene un porqué para vivir puede soportar casi cualquier cómo.', 'Friedrich Nietzsche'], ['La paciencia es amarga, pero su fruto es dulce.', 'Jean-Jacques Rousseau'], ['El mejor momento para plantar un árbol fue hace 20 años; el segundo mejor es ahora.', 'Proverbio chino'], ['Haz una cosa a la vez, y hazla bien.', 'Anónimo'], ['Descansar también es avanzar.', 'Anónimo'], ['La curiosidad es la mecha en la vela del aprendizaje.', 'William Arthur Ward']];
   const GADGET_SCALE = { s: 0.8, m: 1, l: 1.3 };
 
-  // Desktop themes: a whole set of gadgets laid out in one click (ideas from Norbanner's desktop themes and
-  // Serpantinum's widget presets, rebuilt on SurfBar's own gadgets). Each item names a corner or the center;
+  // Desktop themes: a whole set of gadgets laid out in one click. Each item names a corner or the center;
   // items in the same spot stack away from the edge in the order given.
   const DESK_THEMES = {
     company: { label: 'Con compañía', desc: 'La Ola, tu música y la hora', items: [['bigclock', 'm', 'tl'], ['buddy', 'l', 'br'], ['media', 'm', 'bl']] },
@@ -682,7 +701,7 @@
     if (n >= 1e3) return `${Math.round(n / 1e3)} k`;
     return String(Math.round(n));
   }
-  // SurfBar from a terminal, a shortcut or a script (idea from Norbanner's `norbanner shell …`):
+  // SurfBar from a terminal, a shortcut or a script:
   //   SurfBar.exe --run "perfil noche"     SurfBar.exe --run=volumen 30
   // Returns the text to run, or '' when the command line asks for nothing.
   function cliRunText(argv) {
@@ -1247,6 +1266,7 @@
     if (gal.length && /^(otro fondo|cambia el fondo|cambiar fondo|fondo aleatorio|fondo al azar|sorprendeme con un fondo)$/.test(q)) push({ key: 'gallery:rand', type: 'wallpaper', style: 'gallery', pic: randomPic(gal), enabled: true, icon: 'image', title: 'Poner otro fondo de la galería', sub: 'Uno al azar · tu fondo de Windows no cambia', primary: 'Poner', done: 'Fondo nuevo' });
     if ((m = q.match(/^fondo\s+(.{3,})$/))) gal.filter((x) => norm(x.name).startsWith(m[1])).slice(0, 4).forEach((x) => push({ key: 'gallery:' + x.id, type: 'wallpaper', style: 'gallery', pic: 'art:' + x.id, enabled: true, icon: 'image', title: `Fondo «${x.name}»`, sub: 'Galería de SurfBar', primary: 'Poner', done: `Fondo «${x.name}»` }));
     if (/^(quitar fondo animado|desactivar fondo animado|fondo normal|sin fondo animado)$/.test(q)) push({ key: 'wp:off', type: 'wallpaper', enabled: false, icon: 'desktop', title: 'Quitar el fondo animado', sub: 'Vuelve tu fondo de pantalla normal', primary: 'Quitar', done: 'Fondo animado desactivado' });
+    if (/^(letra|letras|la letra|letra de (la|esta) cancion|lyrics|karaoke)$/.test(q)) push({ key: 'panel:lyrics', type: 'panel', panel: 'media', opts: { tab: 'lyrics' }, icon: 'music', title: 'Letra de la canción', sub: 'Sigue lo que está sonando', primary: 'Abrir' });
     if (q === 'modo turbo') push({ key: 'panel:optimize:surf', type: 'panel', panel: 'optimize', opts: { tab: 'surf' }, icon: 'bolt', title: 'Modo turbo', sub: 'Rendimiento de SurfBar', primary: 'Abrir' });
     if (/^(limpiar|limpieza|limpiar pc|limpia la pc|optimizar|optimiza|acelerar|acelerar pc|acelera la pc|mantenimiento|optimizar pc|liberar espacio|archivos temporales|borrar temporales)$/.test(q)) push({ key: 'panel:optimize', type: 'panel', panel: 'optimize', opts: { tab: /^optimiz/.test(q) ? 'summary' : 'clean' }, icon: 'spark', title: 'Optimizar: limpieza y rendimiento', sub: 'Temporales, apps al iniciar, procesos, energía', primary: 'Abrir' });
     if (/^(procesos|procesos pesados|que consume memoria|que esta lento|que consume|administrador de procesos)$/.test(q)) push({ key: 'panel:optimize:procs', type: 'panel', panel: 'optimize', opts: { tab: 'procs' }, icon: 'chip', title: 'Procesos que más memoria usan', sub: 'Cierra lo que no necesites', primary: 'Abrir' });
@@ -1465,6 +1485,6 @@
   return {
     ENGINES, engineOf, engineUrl, webAddress, norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    pickPlayer, randomPic, DESK_THEMES, deskLayout, matchDeskTheme, cliRunText, fmtTokens, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizState, versionName, mousePoll, tickDiff, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
+    usingNow, cleanLink, shortTitle, pickPlayer, randomPic, DESK_THEMES, deskLayout, matchDeskTheme, cliRunText, fmtTokens, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizState, versionName, mousePoll, tickDiff, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });

@@ -77,7 +77,7 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
   const half = Math.ceil(all.length / 2);
   for (const [i, part] of [[0, all.slice(0, half)], [1, all.slice(half)]]) {
     await p.evaluate((w) => SurfUI.setSettings({ widgets: w, dockSize: 60 }), part); await p.waitForTimeout(1200);
-    const n = await p.evaluate(() => document.querySelectorAll('#dock > .seg').length);
+    const n = await p.evaluate(() => document.querySelectorAll('#dock > .seg:not(.inuse)').length);
     if (n !== part.length) errs.push(`dock shows ${n} of ${part.length} widgets`);
     await shot('29-widgets-' + i);
   }

@@ -54,6 +54,9 @@
     return { windows: running, volume: vol, muted: tog.mute, cpu, mem, memTotal: 16e9, rx, tx, uptime: 3600 * 5 + 1234, history: hist, disk: { total: 512e9, free: 171e9 }, screen: { total: hours.reduce((a, b) => a + b, 0), hours } };
   };
   let media = { title: 'Golden Hour Drive', artist: 'Nova Lane', album: 'Coastline', app: 'Spotify', playing: true, position: 74, duration: 212 };
+  // invented words, so the demo needs no network and nobody's lyrics
+  const demoSong = () => ({ key: media.title, source: 'system', title: media.title, artist: media.artist, album: media.album || '', duration: media.duration, art: scene(28), colors: { accent: '#e8a24d', surface: [26, 20, 14], panel: [34, 26, 18] },
+    lyric: store.settings.lyrics ? 'ok' : 'off', lines: store.settings.lyrics ? Array.from({ length: 34 }, (_, i) => ({ t: 4 + i * 6, text: i % 9 === 8 ? '' : ['La tarde se pinta de cobre', 'y el mar se queda a escuchar', 'vamos sin prisa en el coche', 'nadie nos quiere apurar'][i % 4] })) : [] });
   const SITES = [['Bandeja de entrada', 'mail.example.com'], ['Recetas de la abuela', 'recetas.example.org'], ['Documentación', 'docs.example.com']].map(([title, host]) => ({ title, host, url: `https://${host}/`, mark: true }));
   let SHELF = [];
   const FILES = [
@@ -129,12 +132,13 @@
       // demo of «Colores de tu fondo»: a pink wallpaper's palette
       if (p.wallColors === true) p = { ...p, accent: '#e8789d', wallPalette: { accent: '#e8789d', surface: [24, 14, 18], panel: [32, 19, 24] } };
       if (p.wallColors === false) p = { ...p, wallPalette: null };
-      store.settings = clampS({ ...store.settings, ...p }); save(); return store.settings;
+      store.settings = clampS({ ...store.settings, ...p }); save(); if ('lyrics' in p) setTimeout(() => emit('song', demoSong()), 50); return store.settings;
     },
     async resetSettings() { const keep = { pinned: store.settings.pinned, widgets: store.settings.widgets, recent: store.settings.recent }; store.settings = { ...defaults, ...keep }; save(); return store.settings; },
     async setData(k, v) { data[k] = v; return true; },
     liquid: liq.api, onLiquid: on('liquid'),
-    onSettings: on('settings'), onTick: on('tick'), onMedia: on('media'), onPanel: on('panel'), onPanelToggle: on('panelToggle'), onBlur: on('blur'), onToast: on('toast'), onHotkey: on('hotkey'),
+    onSettings: on('settings'), onTick: on('tick'), onMedia: on('media'), onSong: on('song'), onSense: on('sense'), onFlash: on('flash'),
+    async songNow() { return { song: demoSong(), sense: { using: [], lang: 'es-MX' } }; }, async songRetry() { return true; }, onPanel: on('panel'), onPanelToggle: on('panelToggle'), onBlur: on('blur'), onToast: on('toast'), onHotkey: on('hotkey'),
     onMouseAt(cb) { window.__mouseAt = cb; }, ignoreMouse(v) { window.__ignoring = v; }, focus() {}, release() {}, ready() { window.__surfReady = true; }, reportError(m) { console.error('[surf]', m); },
     apps: {
       async importTaskbar() { return 0; },
@@ -156,6 +160,7 @@
       async power() { return false; }, async peekTaskbar() { return false; },
       async volume(v) { vol = v; tog.mute = false; return true; }, async mute(m) { tog.mute = m; return true; },
       async media(cmd) { if (cmd === 'toggle') media.playing = !media.playing; if (cmd === 'next') media = { ...media, title: 'Salt & Static', artist: 'Harbor Kids', position: 0 }; if (cmd === 'prev') media.position = 0; setTimeout(() => emit('media', media), 100); return true; },
+      async seek(sec) { media = { ...media, position: sec, at: Date.now() }; emit('media', media); return true; }, async nextLang() { return true; },
       async toggles() { return { ...tog }; }, async toggle(id, v) { await sleep(120); if (['dnd', 'nightLight', 'hotspot'].includes(id)) return { ok: true, opened: true }; tog[id] = v; return { ok: true, value: v }; },
       async command() { return true; },
     },

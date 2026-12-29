@@ -81,7 +81,7 @@ const DEFAULTS = Object.freeze({
   ...X.OPT_DEFAULTS,
 });
 
-const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockGap', 'dockPlate', 'dockFont', 'iconSpace', 'iconShape', 'iconGray', 'runMark', 'magReach'];
+const APPEARANCE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockGap', 'dockPlate', 'dockMaterial', 'liquidEdge', 'solidMax', 'appLabels', 'ownCss', 'dockFont', 'iconSpace', 'iconShape', 'iconGray', 'runMark', 'magReach'];
 
 const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 

@@ -21,15 +21,24 @@
     { k: 'dailyAccent', d: false, tab: 'look', sect: 'Cambia solo', t: 'Un color distinto cada día', s: 'Doce tonos que se turnan. Si eliges un color a mano, se apaga', w: 'acento aleatorio' },
     { k: 'dockGap', d: 7, r: [0, 40, 1, ' px'], tab: 'appearance', sect: 'Tamaño y lugar', t: 'Separación del borde', s: 'Cuánto flota la barra sobre el borde de la pantalla', w: 'margen distancia' },
     { k: 'dockPlate', d: true, tab: 'appearance', sect: 'Color y forma', t: 'Fondo de la barra', s: 'Apagado, solo se ven tus iconos y widgets', w: 'transparente sin fondo invisible' },
+    { k: 'dockMaterial', d: 'none', o: [['none', 'Liso'], ['grain', 'Grano'], ['metal', 'Metal'], ['marble', 'Mármol'], ['wood', 'Madera']], tab: 'appearance', sect: 'Color y forma', t: 'Material de la barra', s: 'Una textura suave sobre tu color', w: 'textura piedra acero' },
     { k: 'dockFont', d: 'system', o: [['system', 'Windows'], ['narrow', 'Compacta'], ['serif', 'Con serifas'], ['mono', 'Código']], tab: 'appearance', sect: 'Color y forma', t: 'Letra', s: 'En la barra y los paneles', w: 'fuente tipografia font' },
     { k: 'dimIdle', d: false, tab: 'appearance', sect: 'Tamaño y lugar', t: 'Atenuar cuando no la usas', s: 'Se aclara al acercar el ratón', w: 'transparente reposo' },
     { k: 'tuckDelay', d: 650, r: [200, 4000, 50, ' ms'], tab: 'appearance', sect: 'Tamaño y lugar', t: 'Espera antes de ocultarse', s: 'Cuando la barra se oculta sola', w: 'retraso tiempo esconder' },
+    { k: 'tuckWhen', d: 'always', o: [['always', 'Siempre'], ['max', 'Con ventana maximizada']], tab: 'appearance', sect: 'Tamaño y lugar', t: 'Cuándo se oculta', s: 'Si la barra se oculta sola. En el escritorio puede quedarse a la vista', w: 'autoocultar esconder maximizar' },
+    { k: 'solidMax', d: false, tab: 'appearance', sect: 'Color y forma', t: 'Sólida con ventana maximizada', s: 'Transparente en el escritorio, lisa cuando una ventana llena la pantalla', w: 'transparencia dinamica opaca' },
+    { k: 'appLabels', d: 'none', o: [['none', 'Nunca'], ['active', 'En la activa'], ['open', 'En las abiertas']], tab: 'appearance', sect: 'Iconos', t: 'Nombre de la ventana junto al icono', s: 'Con nombres no hay lupa. Solo con la barra arriba o abajo', w: 'etiquetas titulo texto taskbar labels' },
     { k: 'iconSpace', d: 6, r: [0, 24, 1, ' px'], tab: 'appearance', sect: 'Iconos', t: 'Espacio entre apps', w: 'separacion juntas' },
     { k: 'iconShape', d: 'own', o: [['own', 'La suya'], ['circle', 'Círculo'], ['soft', 'Suave'], ['square', 'Cuadro']], tab: 'appearance', sect: 'Iconos', t: 'Forma de los iconos', s: 'Pone a todos sobre la misma ficha', w: 'redondos uniformes' },
     { k: 'iconGray', d: false, tab: 'appearance', sect: 'Iconos', t: 'Iconos en gris', s: 'Recuperan su color al pasar el ratón y mientras la app está al frente', w: 'blanco y negro monocromo' },
     { k: 'runMark', d: 'line', o: [['line', 'Raya'], ['dot', 'Punto'], ['glow', 'Brillo'], ['none', 'Nada']], tab: 'appearance', sect: 'Iconos', t: 'Marca de app abierta', w: 'indicador' },
     { k: 'magReach', d: 'mid', o: [['near', 'Cerca'], ['mid', 'Normal'], ['far', 'Amplio']], tab: 'appearance', sect: 'Iconos', t: 'Alcance de la lupa', s: 'Cuántos vecinos crecen con el icono', w: 'magnificacion zoom' },
     { k: 'launchBounce', d: true, tab: 'appearance', sect: 'Iconos', t: 'Rebote al abrir una app', w: 'salto animacion' },
+    { k: 'liquidEdge', d: true, tab: 'appearance', sect: 'Vidrio', t: 'Borde líquido', s: 'La orilla de la barra dobla tu fondo como un vidrio grueso', w: 'liquid glass refraccion lente' },
+    { k: 'coverColors', d: true, tab: 'look', sect: 'Música', t: 'Colores de la portada', s: 'La barra toma el color de la canción mientras suena', w: 'caratula album ambiente' },
+    { k: 'lyrics', d: false, tab: 'look', sect: 'Música', t: 'Letra de las canciones', s: 'Busca la letra en lrclib.net. Envía solo el título y el artista de lo que suena', w: 'letras lyrics karaoke' },
+    { k: 'lyricLine', d: false, tab: 'look', sect: 'Música', t: 'Línea que suena, sobre la barra', s: 'Una frase a la vez, junto con la canción', w: 'letra subtitulo karaoke' },
+    { k: 'songScene', d: false, tab: 'look', sect: 'Música', t: 'La canción en tu escritorio', s: 'Portada y letra en grande mientras suena, sobre el fondo animado', w: 'escena fondo album' },
     { k: 'dateStyle', d: 'short', o: [['short', 'lun 28 dic'], ['long', 'lunes 28 de diciembre'], ['num', '28/12/2026'], ['iso', '2026-12-28']], tab: 'clock', sect: 'Reloj', t: 'Fecha en la barra', w: 'formato' },
     { k: 'clockWords', d: false, tab: 'clock', sect: 'Reloj', t: 'La hora con palabras', s: '«diez y cuarto» en vez de 10:15', w: 'texto letras' },
     { k: 'weekStart', d: 'mon', o: [['mon', 'Lunes'], ['sun', 'Domingo']], tab: 'clock', sect: 'Calendario', t: 'La semana empieza en' },
@@ -38,20 +47,27 @@
     { k: 'wheelApp', d: 'windows', o: [['windows', 'Sus ventanas'], ['volume', 'Su volumen'], ['none', 'Nada']], tab: 'mouse', sect: 'Ratón en la barra', t: 'Rueda sobre una app', s: '«Su volumen» sube o baja solo esa app', w: 'scroll mezclador' },
     { k: 'middleClick', d: 'new', o: [['new', 'Otra ventana'], ['close', 'Cerrarla'], ['none', 'Nada']], tab: 'mouse', sect: 'Ratón en la barra', t: 'Clic con la rueda en una app', w: 'clic central boton medio' },
     { k: 'dblDock', d: 'none', o: [['none', 'Nada'], ['launcher', 'Lanzador'], ['overview', 'Ventanas'], ['toggles', 'Controles'], ['lock', 'Bloquear']], tab: 'mouse', sect: 'Ratón en la barra', t: 'Doble clic en un hueco de la barra' },
+    { k: 'altDrag', d: false, tab: 'mouse', sect: 'Ventanas con el ratón', t: 'Alt + arrastrar mueve la ventana', s: 'Desde cualquier parte. Con el botón derecho cambia su tamaño', w: 'altdrag mover redimensionar' },
+    { k: 'centerNew', d: false, tab: 'mouse', sect: 'Ventanas con el ratón', t: 'Abrir las ventanas nuevas al centro', s: 'Las maximizadas se quedan igual', w: 'centrar medio' },
+    { k: 'shakeFind', d: false, tab: 'mouse', sect: 'Ventanas con el ratón', t: 'Agitar el ratón para encontrarlo', s: 'La flecha crece un segundo, como en Mac', w: 'cursor puntero perdido grande' },
+    { k: 'island', d: false, tab: 'notices', sect: 'Isla', t: 'Isla arriba de la pantalla', s: 'Aparece con tu música, el temporizador, el micrófono en uso o al conectar el cargador', w: 'dynamic island pildora iphone' },
     { k: 'toastTime', d: '1', o: [['1', 'Normal'], ['2', 'Doble'], ['4', 'Largo']], tab: 'notices', sect: 'Cómo avisa', t: 'Cuánto duran los avisos', w: 'notificaciones tiempo segundos' },
+    { k: 'attention', d: true, tab: 'notices', sect: 'Cómo avisa', t: 'Marcar las apps que te buscan', s: 'Un punto rojo en su icono, o cuántos mensajes tienes si la app lo dice', w: 'insignia parpadeo mensajes sin leer' },
     { k: 'flashNotice', d: false, tab: 'notices', sect: 'Cómo avisa', t: 'Destello al avisar', s: 'Un borde de luz en la barra, por si no oyes el sonido', w: 'visual sordera' },
     { k: 'speakNotices', d: false, tab: 'notices', sect: 'Cómo avisa', t: 'Leer los avisos en voz alta', s: 'Con la voz en español de Windows', w: 'hablar narrador voz' },
     { k: 'quietOn', d: false, tab: 'notices', sect: 'Horas de silencio', t: 'Horas de silencio', s: 'Sin sonidos, voz, destellos ni avisos de Windows. Los de la barra se siguen viendo', w: 'no molestar noche' },
     { k: 'battAlert', d: 'off', o: [['off', 'Nunca'], ['low', 'Al 20 %'], ['both', '20 % y 80 %']], tab: 'notices', sect: 'Batería', t: 'Avisar de la batería', s: 'Al 20 % para conectarla; al 80 % para desconectarla y cuidarla', w: 'carga laptop' },
     { k: 'privateMode', d: false, tab: 'privacy', sect: 'Qué se guarda', t: 'Modo privado', s: 'Mientras está encendido no se guardan búsquedas, apps que abres, portapapeles ni tiempo en pantalla', w: 'incognito rastro' },
+    { k: 'cleanLinks', d: false, tab: 'privacy', sect: 'Qué se guarda', t: 'Limpiar los enlaces que copias', s: 'Quita utm, fbclid y otros rastreadores. El enlace abre lo mismo', w: 'rastreo url portapapeles tracking' },
     { k: 'screenTime', d: true, tab: 'privacy', sect: 'Qué se guarda', t: 'Medir el tiempo en pantalla', s: 'Se queda en esta PC, 31 días', w: 'uso horas' },
+    { k: 'inUse', d: true, tab: 'privacy', sect: 'Micrófono y cámara', t: 'Decir qué app los usa', s: 'Un icono aparece en la barra. Un clic silencia el micrófono', w: 'camara espiar llamada privacidad' },
     { k: 'offline', d: false, tab: 'privacy', sect: 'Internet', t: 'Sin internet', s: 'SurfBar no se conecta a nada: sin clima, divisas, Liquid ni actualizaciones. Tus otras apps siguen igual', w: 'desconectar red conexion avion' },
     { k: 'autoBackup', d: true, tab: 'data', sect: 'Copias automáticas', t: 'Copia diaria', s: 'Guarda en esta PC las últimas 7', w: 'respaldo backup' },
     { k: 'strongFocus', d: false, tab: 'access', sect: 'Ver mejor', t: 'Foco del teclado más visible', s: 'Un borde grueso en lo que tienes elegido', w: 'tabulador contorno' },
     { k: 'clearText', d: false, tab: 'access', sect: 'Ver mejor', t: 'Texto más legible', s: 'Letra más gruesa y con más aire', w: 'dislexia negrita espaciado' },
     { k: 'safeColors', d: false, tab: 'access', sect: 'Ver mejor', t: 'Colores para daltonismo', s: 'Bien, cuidado y mal se ven azul, amarillo y naranja', w: 'verde rojo daltonico' },
   ];
-  const HIDDEN = { quietFrom: '22:00', quietTo: '07:00', snoozeUntil: 0, routines: [], aliases: [], vars: {}, presenting: null };
+  const HIDDEN = { quietFrom: '22:00', quietTo: '07:00', snoozeUntil: 0, routines: [], aliases: [], vars: {}, presenting: null, ownCss: '' };
   const OPT_DEFAULTS = Object.fromEntries([...OPTIONS.map((x) => [x.k, x.d]), ...Object.entries(HIDDEN)]);
   const isTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
   const text = (s, n) => String(typeof s === 'string' ? s : '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -64,6 +80,7 @@
       else if (x.o) o[x.k] = x.o.some(([id]) => id === String(v)) ? String(v) : x.d;
       else o[x.k] = typeof v === 'boolean' ? v : x.d;
     }
+    o.ownCss = typeof o.ownCss === 'string' ? o.ownCss.slice(0, 20000) : '';
     for (const k of ['quietFrom', 'quietTo']) if (!isTime(o[k])) o[k] = HIDDEN[k];
     o.snoozeUntil = typeof o.snoozeUntil === 'number' && isFinite(o.snoozeUntil) ? o.snoozeUntil : 0;
     o.routines = (Array.isArray(o.routines) ? o.routines : []).filter((r) => r && Object.hasOwn(WHEN, r.when) && text(r.run, 200)).slice(0, 20)
@@ -171,7 +188,7 @@
   };
   const lines = (t) => t.split(/\r?\n/).map((x) => x.trimEnd()).filter((x) => x.trim());
   const uniq = (l) => [...new Set(l || [])].join('\n');
-  const THEME = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockStyle', 'glass', 'glassBlur', 'glassShine', 'iconStyle', 'compact', 'dockGap', 'dockPlate', 'dockFont', 'iconSpace', 'iconShape', 'iconGray', 'runMark', 'magReach', 'dateStyle'];
+  const THEME = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockStyle', 'glass', 'glassBlur', 'glassShine', 'iconStyle', 'compact', 'dockGap', 'dockPlate', 'dockMaterial', 'liquidEdge', 'dockFont', 'iconSpace', 'iconShape', 'iconGray', 'runMark', 'magReach', 'dateStyle'];
   const b64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const themeCode = (s) => 'surf1:' + b64(JSON.stringify(THEME.map((k) => s[k] ?? null)));
   function readTheme(code) {

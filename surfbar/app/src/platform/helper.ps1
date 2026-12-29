@@ -410,6 +410,244 @@ namespace SurfNative {
   // ---------- Windows, shell, taskbar ----------
   public class WinInfo { public long hwnd; public int pid; public string title; public string path; public bool minimized; public bool active; }
 
+  // ---------- apps that ask for attention, the microphone and the camera ----------
+  // A window that flashes on the taskbar tells the shell; a registered shell window hears it.
+  public static class Sense {
+    delegate IntPtr WndProcD(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct WNDCLASSEX { public int cbSize; public uint style; public WndProcD lpfnWndProc; public int cbClsExtra; public int cbWndExtra; public IntPtr hInstance; public IntPtr hIcon; public IntPtr hCursor; public IntPtr hbrBackground; public string lpszMenuName; public string lpszClassName; public IntPtr hIconSm; }
+    [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr w; public IntPtr l; public uint time; public int x; public int y; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassEx(ref WNDCLASSEX wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex, string cls, string title, int style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+    [DllImport("user32.dll")] static extern IntPtr DefWindowProc(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
+    [DllImport("user32.dll")] static extern bool RegisterShellHookWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+    [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint tid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+    static readonly WndProcD proc = WndProc; // keep the delegate alive
+    static System.Threading.Thread thread;
+    static uint shell;
+    static readonly Dictionary<long, DateTime> told = new Dictionary<long, DateTime>();
+    public static volatile bool Attention;
+    public static void Start() {
+      if (thread != null) return;
+      thread = new System.Threading.Thread(delegate () {
+        shell = RegisterWindowMessage("SHELLHOOK");
+        var wc = new WNDCLASSEX { cbSize = Marshal.SizeOf(typeof(WNDCLASSEX)), lpfnWndProc = proc, hInstance = GetModuleHandle(null), lpszClassName = "SurfBarSense" };
+        RegisterClassEx(ref wc);
+        IntPtr h = CreateWindowEx(0x80 | 0x08000000, "SurfBarSense", "", unchecked((int)0x80000000), 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+        if (h == IntPtr.Zero || !RegisterShellHookWindow(h)) return;
+        MSG m;
+        while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) DispatchMessage(ref m);
+      });
+      thread.IsBackground = true; thread.Start();
+    }
+    static IntPtr WndProc(IntPtr h, uint msg, IntPtr w, IntPtr l) {
+      if (msg == shell && shell != 0) {
+        if (w.ToInt64() == 1 && Hand.Center) Hand.NewWindow(l); // HSHELL_WINDOWCREATED
+        if (Attention && w.ToInt64() == 0x8006 && l != IntPtr.Zero && l != GetForegroundWindow()) { // HSHELL_FLASH, sent again on every blink
+          long k = GetAncestor(l, 3).ToInt64(); DateTime was, now = DateTime.UtcNow; // the main window, also when a dialog of it blinks
+          if (k != 0 && (!told.TryGetValue(k, out was) || (now - was).TotalSeconds > 3)) { if (told.Count > 200) told.Clear(); told[k] = now; Out.Send("{\"event\":\"flash\",\"hwnd\":" + k + "}"); }
+        }
+        return IntPtr.Zero;
+      }
+      return DefWindowProc(h, msg, w, l);
+    }
+
+    // Windows writes when each app started and stopped using them: no stop time means it is using it now.
+    static DateTime usingAt = DateTime.MinValue; static string usingWas = "";
+    static readonly HashSet<string> open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    static void Scan(Microsoft.Win32.RegistryKey k, string kind, bool desktop, List<string> list) {
+      foreach (string n in k.GetSubKeyNames()) {
+        if (n == "NonPackaged") { using (var s = k.OpenSubKey(n)) if (s != null) Scan(s, kind, true, list); continue; }
+        using (var s = k.OpenSubKey(n)) {
+          if (s == null) continue;
+          object a = s.GetValue("LastUsedTimeStart"), b = s.GetValue("LastUsedTimeStop");
+          if (!(a is long) || !(b is long) || (long)a == 0 || (long)b != 0) continue;
+          string name = n;
+          if (desktop) { // a program that crashed never wrote its stop time
+            name = Path.GetFileNameWithoutExtension(n.Replace('#', '\\'));
+            var p = Process.GetProcessesByName(name); foreach (var x in p) x.Dispose(); if (p.Length == 0) continue;
+          } else { int u = n.LastIndexOf('_'); if (u > 0) name = n.Substring(0, u); int d = name.LastIndexOf('.'); if (d > 0) name = name.Substring(d + 1); }
+          list.Add(kind + "|" + name);
+        }
+      }
+    }
+    public static string Using() {
+      if ((DateTime.UtcNow - usingAt).TotalSeconds < 3) return usingWas;
+      usingAt = DateTime.UtcNow; var list = new List<string>();
+      foreach (string kind in new[] { "microphone", "webcam" })
+        try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\" + kind)) if (k != null) Scan(k, kind, false, list); } catch { }
+      return usingWas = string.Join("\n", list.ToArray());
+    }
+    // the keyboard language of the window in front
+    public static string Lang() {
+      int id = (int)(GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero)).ToInt64() & 0xffff);
+      try { return id == 0 ? "" : new System.Globalization.CultureInfo(id).Name; } catch { return ""; }
+    }
+  }
+
+  // ---------- windows by hand: Alt + drag, shake to find the pointer, new windows in the middle ----------
+  public static class Hand {
+    delegate IntPtr LLProc(int nCode, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] public struct PT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] struct MSLL { public PT pt; public int data; public uint flags; public uint time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr w; public IntPtr l; public uint time; public int x; public int y; }
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
+    [StructLayout(LayoutKind.Sequential)] struct MI { public int cb; public RECT mon; public RECT work; public uint f; }
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, LLProc fn, IntPtr hMod, uint tid);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] static extern IntPtr SetTimer(IntPtr h, IntPtr id, uint ms, IntPtr fn);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, int data, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out PT p);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetLong(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MI mi);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadImage(IntPtr inst, string name, uint type, int cx, int cy, uint flags);
+    [DllImport("user32.dll", EntryPoint = "LoadImageW")] static extern IntPtr LoadStock(IntPtr inst, IntPtr id, uint type, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern bool SetSystemCursor(IntPtr cur, uint id);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
+    static readonly LLProc proc = Hook;
+    static System.Threading.Thread thread;
+    static volatile bool drag, shake; public static volatile bool Center;
+    static uint ownPid;
+    static IntPtr hook = IntPtr.Zero, target = IntPtr.Zero;
+    static bool moving, resizing, moved; static PT from; static RECT start; static int sideX, sideY;
+    static readonly System.Threading.AutoResetEvent wake = new System.Threading.AutoResetEvent(false);
+    static readonly object gate = new object(); static PT want; static bool pending;
+
+    public static void Set(bool dragOn, bool shakeOn, bool center, int pid) {
+      drag = dragOn; shake = shakeOn; Center = center; ownPid = (uint)pid;
+      if (center) Sense.Start();
+      if ((!dragOn && !shakeOn) || thread != null) return;
+      thread = new System.Threading.Thread(delegate () {
+        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }
+        SetTimer(IntPtr.Zero, IntPtr.Zero, 30, IntPtr.Zero);
+        MSG m; while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) if (m.message == 0x113) try { Tick(); } catch { }
+      });
+      thread.IsBackground = true; thread.Priority = System.Threading.ThreadPriority.Highest; thread.Start();
+      var mover = new System.Threading.Thread(Mover); mover.IsBackground = true; mover.Start();
+    }
+    static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+    // The hook sees every movement of the mouse, so it is only in place while Alt is held or a window is being dragged.
+    static void Tick() {
+      bool need = target != IntPtr.Zero || (drag && Down(0x12) && !Down(0x11) && !Down(0x10) && !Down(0x5B));
+      if (need && hook == IntPtr.Zero) hook = SetWindowsHookEx(14, proc, GetModuleHandle(null), 0);
+      else if (!need && hook != IntPtr.Zero) { UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
+      Shake();
+    }
+    static bool Movable(IntPtr h) {
+      if (h == IntPtr.Zero || !IsWindowVisible(h) || IsIconic(h)) return false;
+      uint pid; GetWindowThreadProcessId(h, out pid); if (pid == ownPid) return false;
+      int st = GetLong(h, -16); if ((st & 0x00C00000) != 0x00C00000 && (st & 0x00040000) == 0) return false; // no title bar and no border: a game or part of Windows
+      var c = new StringBuilder(64); GetClassName(h, c, 64); string s = c.ToString();
+      return s != "Progman" && s != "WorkerW" && s != "Shell_TrayWnd" && s != "Shell_SecondaryTrayWnd" && s != "Windows.UI.Core.CoreWindow";
+    }
+    static IntPtr Hook(int n, IntPtr w, IntPtr l) {
+      if (n >= 0) {
+        int msg = w.ToInt32(); var m = (MSLL)Marshal.PtrToStructure(l, typeof(MSLL));
+        if ((m.flags & 1) == 0) { // not injected
+          if (target == IntPtr.Zero && (msg == 0x201 || msg == 0x204) && drag && Down(0x12)) {
+            IntPtr h = GetAncestor(WindowFromPoint(m.pt), 2);
+            if (Movable(h) && GetWindowRect(h, out start) && !(msg == 0x204 && IsZoomed(h))) {
+              target = h; from = m.pt; moved = false; resizing = msg == 0x204; moving = !resizing;
+              sideX = m.pt.x < (start.l + start.r) / 2 ? -1 : 1; sideY = m.pt.y < (start.t + start.b) / 2 ? -1 : 1;
+              return new IntPtr(1);
+            }
+          } else if (target != IntPtr.Zero && msg == 0x200) {
+            if (!moved && Math.Abs(m.pt.x - from.x) + Math.Abs(m.pt.y - from.y) > 5) moved = true;
+            if (moved) { lock (gate) { want = m.pt; pending = true; } wake.Set(); }
+          } else if (target != IntPtr.Zero && ((moving && msg == 0x202) || (resizing && msg == 0x205))) {
+            bool right = resizing; target = IntPtr.Zero; moving = resizing = false;
+            // Alt let go on its own would open the window's menu
+            if (moved) { keybd_event(0xFF, 0, 0, UIntPtr.Zero); keybd_event(0xFF, 0, 2, UIntPtr.Zero); }
+            else System.Threading.ThreadPool.QueueUserWorkItem(delegate (object o) { mouse_event(right ? 0x0008u : 0x0002u, 0, 0, 0, UIntPtr.Zero); mouse_event(right ? 0x0010u : 0x0004u, 0, 0, 0, UIntPtr.Zero); }); // it was only a click: the app gets it
+            return new IntPtr(1);
+          }
+        }
+      }
+      return CallNextHookEx(hook, n, w, l);
+    }
+    static void Mover() {
+      try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }
+      while (true) {
+        wake.WaitOne();
+        PT p; lock (gate) { if (!pending) continue; p = want; pending = false; }
+        IntPtr h = target; if (h == IntPtr.Zero) continue; bool size = resizing;
+        if (IsZoomed(h)) { // like dragging its title bar: it comes back to its own size, under the pointer
+          double fx = (from.x - start.l) / (double)Math.Max(1, start.r - start.l); ShowWindow(h, 9); RECT r; GetWindowRect(h, out r); int ww = r.r - r.l, hh = r.b - r.t;
+          start.l = from.x - (int)(ww * fx); start.t = from.y - 16; start.r = start.l + ww; start.b = start.t + hh;
+        }
+        int dx = p.x - from.x, dy = p.y - from.y, W = start.r - start.l, H = start.b - start.t;
+        if (!size) SetWindowPos(h, IntPtr.Zero, start.l + dx, start.t + dy, 0, 0, 0x0001 | 0x0004 | 0x0010 | 0x4000);
+        else {
+          int w = Math.Max(160, W + sideX * dx), t = Math.Max(90, H + sideY * dy);
+          SetWindowPos(h, IntPtr.Zero, sideX < 0 ? start.r - w : start.l, sideY < 0 ? start.b - t : start.t, w, t, 0x0004 | 0x0010 | 0x4000);
+        }
+      }
+    }
+    // ---- shake: four quick changes of direction make the arrow big for a moment
+    static int lastX, legFrom, dir, turns; static DateTime firstTurn, bigUntil; static bool big;
+    static void Shake() {
+      if (big && DateTime.UtcNow > bigUntil) Small();
+      if (!shake || Down(1) || Down(2)) { turns = 0; return; }
+      PT p; if (!GetCursorPos(out p)) return;
+      int d = Math.Sign(p.x - lastX); var now = DateTime.UtcNow;
+      if (d != 0 && d != dir) {
+        if (Math.Abs(lastX - legFrom) > 90) { if (turns == 0 || (now - firstTurn).TotalMilliseconds > 900) { turns = 0; firstTurn = now; } turns++; } else turns = 0;
+        legFrom = lastX; dir = d;
+      }
+      lastX = p.x;
+      if (turns >= 4) { turns = 0; Big(); }
+    }
+    static void Big() {
+      bigUntil = DateTime.UtcNow.AddMilliseconds(1100); if (big) return;
+      string file = null; try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Cursors")) if (k != null) file = k.GetValue("Arrow") as string; } catch { }
+      IntPtr c = string.IsNullOrEmpty(file) ? IntPtr.Zero : LoadImage(IntPtr.Zero, Environment.ExpandEnvironmentVariables(file), 2, 128, 128, 0x10);
+      if (c == IntPtr.Zero) c = LoadStock(IntPtr.Zero, new IntPtr(32512), 2, 128, 128, 0);
+      if (c != IntPtr.Zero && SetSystemCursor(c, 32512)) big = true;
+    }
+    public static void Small() { if (!big) return; big = false; SystemParametersInfo(0x57, 0, IntPtr.Zero, 0); } // Windows reads your own cursors again
+
+    public static void NewWindow(IntPtr h) {
+      System.Threading.ThreadPool.QueueUserWorkItem(delegate (object o) {
+        System.Threading.Thread.Sleep(70); // the app puts it where it wants first
+        IntPtr was = IntPtr.Zero; try { was = SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }
+        try {
+          if (!Center || !Movable(h) || IsZoomed(h) || GetWindow(h, 4) != IntPtr.Zero) return;
+          RECT r; if (!GetWindowRect(h, out r)) return;
+          var mi = new MI(); mi.cb = Marshal.SizeOf(typeof(MI)); if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return;
+          int w = r.r - r.l, t = r.b - r.t; if (w >= mi.work.r - mi.work.l || t >= mi.work.b - mi.work.t) return;
+          SetWindowPos(h, IntPtr.Zero, (mi.work.l + mi.work.r - w) / 2, (mi.work.t + mi.work.b - t) / 2, 0, 0, 0x0001 | 0x0004 | 0x0010 | 0x4000);
+        } finally { if (was != IntPtr.Zero) try { SetThreadDpiAwarenessContext(was); } catch { } }
+      });
+    }
+  }
+
   public static class Win {
     [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus([Out] byte[] data);
     public static bool Saver() { byte[] b = new byte[12]; return GetSystemPowerStatus(b) && b[3] == 1; }
@@ -1352,8 +1590,25 @@ function Get-Media {
   $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
   $info = $s.GetPlaybackInfo()
   $tl = $s.GetTimelineProperties()
-  @{ title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle; app = $s.SourceAppUserModelId;
+  # when that position was true: between two notices of the player, the dock counts by itself
+  $at = $tl.LastUpdatedTime.ToUnixTimeMilliseconds(); if ($at -lt 1000000000000) { $at = 0 }
+  $rate = 1; if ($info.PlaybackRate) { $rate = [double]$info.PlaybackRate }
+  @{ at = $at; rate = $rate; title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle; app = $s.SourceAppUserModelId;
      playing = ($info.PlaybackStatus -eq 'Playing'); position = $tl.Position.TotalSeconds; duration = $tl.EndTime.TotalSeconds }
+}
+# The cover of what is playing, as the player gives it to Windows (JPEG or PNG)
+function Get-MediaArt {
+  $s = Get-MediaSession
+  if (-not $s) { return $null }
+  $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+  if (-not $p.Thumbnail) { return $null }
+  $null = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
+  $st = Await ($p.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+  try {
+    if ($st.Size -le 0 -or $st.Size -gt 8MB) { return $null }
+    $in = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st.GetInputStreamAt(0)); $m = New-Object IO.MemoryStream
+    try { $in.CopyTo($m); return @{ title = $p.Title; data = [Convert]::ToBase64String($m.ToArray()) } } finally { $in.Dispose(); $m.Dispose() }
+  } finally { $st.Dispose() }
 }
 function Get-Radios {
   Init-WinRT
@@ -1691,6 +1946,7 @@ $script:exMenu = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905ba
 $script:exTweaks = @{
   ext = @($script:exAdv, 'HideFileExt', 0, 1, 1); hidden = @($script:exAdv, 'Hidden', 1, 2, 2); thispc = @($script:exAdv, 'LaunchTo', 1, 2, 2)
   compact = @($script:exAdv, 'UseCompactMode', 1, 0, 0); checks = @($script:exAdv, 'AutoCheckSelect', 1, 0, 0); fullpath = @($script:exCab, 'FullPath', 1, 0, 0)
+  faststart = @("$($script:exMain)\Serialize", 'StartupDelayInMSec', 0, $null, 10000)
   recent = @($script:exMain, 'ShowRecent', 1, 0, 1); frequent = @($script:exMain, 'ShowFrequent', 1, 0, 1)
 }
 function Get-ExTweaks {
@@ -1704,7 +1960,8 @@ function Set-ExTweak([string]$id, [bool]$on) {
   } else {
     $t = $script:exTweaks[$id]; if (-not $t) { throw "unknown tweak $id" }
     if (-not (Test-Path $t[0])) { New-Item $t[0] -Force | Out-Null }
-    Set-ItemProperty $t[0] -Name $t[1] -Value $(if ($on) { $t[2] } else { $t[3] }) -Type DWord
+    if (-not $on -and $null -eq $t[3]) { Remove-ItemProperty $t[0] -Name $t[1] -ErrorAction SilentlyContinue } # Windows' own value is having none
+    else { Set-ItemProperty $t[0] -Name $t[1] -Value $(if ($on) { $t[2] } else { $t[3] }) -Type DWord }
   }
   [SurfNative.WinX]::Changed($null)
   # open Explorer windows redraw with the new option
@@ -1718,6 +1975,8 @@ function Invoke-Cmd($cmd, $a) {
     'tick' {
       $o = @{ windows = $(Set-Own $a.own; [SurfNative.Win]::List($selfPid)); fullscreen = [SurfNative.Win]::ForegroundFullscreen($selfPid); saver = [SurfNative.Win]::Saver(); covered = [SurfNative.Desk]::Covered(); net = (Get-NetBytes) }
       try { $o.volume = [math]::Round([SurfNative.Audio]::GetVolume() * 100); $o.muted = [SurfNative.Audio]::GetMute(0) } catch { $o.volume = $null }
+      if ($a.using) { $o.using = [SurfNative.Sense]::Using() }
+      if ($a.lang) { $o.lang = [SurfNative.Sense]::Lang() }
       if ($a.taskbar) {
         if ([SurfNative.Win]::TaskbarVisible()) { [SurfNative.Win]::ShowTaskbar($false) }
         if ($a.work) { $o.workFixed = [SurfNative.Win]::EnsureWorkArea([int[]]@($a.work)) }
@@ -1725,6 +1984,11 @@ function Invoke-Cmd($cmd, $a) {
       return $o
     }
     'media.get' { try { return (Get-Media) } catch { return $null } }
+    'media.art' { return (Get-MediaArt) }
+    'media.seek' { $s = Get-MediaSession; if (-not $s) { return $false }; return (Await ($s.TryChangePlaybackPositionAsync([long]([double]$a.sec * 10000000))) ([bool])) }
+    'attention' { [SurfNative.Sense]::Attention = [bool]$a.on; if ($a.on) { [SurfNative.Sense]::Start() }; return $true }
+    'hand' { [SurfNative.Hand]::Set([bool]$a.drag, [bool]$a.shake, [bool]$a.center, $selfPid); return $true }
+    'lang.next' { [SurfNative.Win]::Combo(0x5B, 0x20); return $true }
     'media.cmd' {
       $ok = $false
       try {
@@ -2008,7 +2272,7 @@ while ($true) {
 # stdin closed. A normal quit gives everything back first and then kills this process, so it never gets here.
 # Reaching this line means SurfBar ended without quitting (crash, Task Manager, killed): undo what it leaves
 # behind, or the user is stuck without a taskbar and with windows slid off the screen.
-try { [SurfNative.WinX]::RestoreAll() } catch { }
+try { [SurfNative.WinX]::RestoreAll(); [SurfNative.Hand]::Small() } catch { }
 try { [SurfNative.Canvas]::CenterNow() } catch { }
 try { if ([SurfNative.Tray]::Running) { [SurfNative.Tray]::Stop() } } catch { }
 if ($script:guard) {
