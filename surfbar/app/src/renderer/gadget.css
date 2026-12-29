@@ -16,12 +16,12 @@ input, textarea { font: inherit; color: inherit; }
   background: color-mix(in srgb, var(--sheet) 94%, transparent); border: 1px solid var(--rule);
   box-shadow: 0 4px 14px rgb(var(--shade));
   padding: calc(14px * var(--k)); display: flex; flex-direction: column; gap: calc(8px * var(--k));
-  -webkit-app-region: drag; animation: pop .18s var(--ease);
+  -webkit-app-region: drag; animation: pop .42s var(--soft);
 }
 body.locked .gadget { -webkit-app-region: no-drag; }
 body.contrast .gadget { background: var(--sheet); }
 body:is(.still, .reduce-motion) * { animation: none !important; transition: none !important; }
-@keyframes pop { from { transform: scale(.98); opacity: 0; } }
+@keyframes pop { from { transform: scale(.92); opacity: 0; } }
 button, input, textarea, .nodrag, .row, .list, a { -webkit-app-region: no-drag; }
 
 .hd { display: flex; align-items: center; gap: 8px; font-size: .92em; color: var(--muted); font-weight: 600; }

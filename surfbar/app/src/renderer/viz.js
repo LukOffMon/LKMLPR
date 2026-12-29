@@ -5,7 +5,7 @@
   const C = window.SurfCore;
   const N = 64;
   const inApp = /Electron/i.test(navigator.userAgent) && !!(window.surf || window.wall);
-  let stream = null, ctx = null, an = null, bytes = null, timer = 0, state, generation = 0;
+  let stream = null, ctx = null, an = null, bytes = null, timer = 0, raf = 0, state, generation = 0;
   const bands = new Array(N).fill(0), next = bands.slice();
   let status = 'idle'; // idle | starting | live | demo | error
   const subs = new Set();
@@ -30,14 +30,14 @@
     stream.getAudioTracks()[0].addEventListener('ended', () => { if (subs.size) restart(); });
   }
   function close() {
-    generation++; clearTimeout(timer); state = null;
+    generation++; clearTimeout(timer); cancelAnimationFrame(raf); state = null;
     try { stream && stream.getTracks().forEach((t) => t.stop()); } catch { /* gone */ }
     try { ctx && ctx.close(); } catch { /* gone */ }
     stream = null; ctx = null; an = null; bytes = null;
     bands.fill(0);
     status = 'idle';
   }
-  let retry = 0;
+  let retry = 0, drawn = 0;
   async function restart() { close(); await start(); }
   async function start() {
     if (status === 'live' || status === 'starting' || status === 'demo') return;
@@ -66,7 +66,9 @@
   }
   function loop() {
     if (!subs.size) return;
-    const now = performance.now();
+    const now = performance.now(), dt = Math.min(100, now - drawn);
+    if (dt < 15) { raf = requestAnimationFrame(loop); return; } // 60 times a second is smooth; the screen may ask for 240
+    drawn = now;
     if (status === 'live' && an) {
       try { an.getByteFrequencyData(bytes); } catch { restart(); return; }
       state = C.vizState(state, bytes.some(audible), now);
@@ -77,9 +79,10 @@
       C.vizBands(bytes, ctx.sampleRate, an.fftSize, N, 50, 12000, next);
     } else if (status === 'demo') demoBands(now / 1000);
     else return;
-    C.vizSmooth(bands, next, 0.6, 0.12, bands);
+    const per = (k) => 1 - (1 - k) ** (dt / 34); // the same rise and fall whatever the frame rate
+    C.vizSmooth(bands, next, per(0.6), per(0.12), bands);
     notify(false);
-    timer = setTimeout(loop, Math.max(1, Math.ceil(34 - (performance.now() - now))));
+    raf = requestAnimationFrame(loop);
   }
   const audible = v => v > 2;
   function subscribe(cb) {

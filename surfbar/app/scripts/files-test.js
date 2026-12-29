@@ -24,7 +24,7 @@ put('Descargas/Lista.txt', 'otra lista'); fs.mkdirSync(path.join(home, 'Escritor
     emit: (ev, v) => p.evaluate(([e, d]) => window.__emit && window.__emit('x:' + e, d), [ev, v]).catch(() => {}),
   });
   let clip = { files: [], cut: false };
-  const settings = { accent: '#3d8bff', radius: 65, theme: process.argv[3] || 'dark', textScale: 100, reduceMotion: false };
+  const contrast = process.argv[3] === 'contrast', settings = { accent: contrast ? '#a78bfa' : '#3d8bff', radius: 65, theme: contrast ? 'dark' : process.argv[3] || 'dark', highContrast: contrast, textScale: 100, reduceMotion: false };
   const H = {
     init: () => ({ settings, places: x.places(), state: { ...x.state, views: undefined }, isWin: true }),
     drives: () => [{ path: 'C:\\', label: 'Windows', type: 'Fixed', total: 1e12, free: 312e9 }, { path: 'D:\\', label: 'Fotos', type: 'Fixed', total: 2e12, free: 130e9 }, { path: 'E:\\', label: '', type: 'Removable', total: 64e9, free: 41e9 }],

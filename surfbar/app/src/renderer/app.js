@@ -59,7 +59,7 @@
     if (!api.mouseAreas || areaFrame) return;
     areaFrame = requestAnimationFrame(() => {
       areaFrame = 0;
-      const rects = $$('#dock,.panel,.toast,.wprev').map(node => {
+      const rects = $$('#dock,.panel:not(.warm),.toast,.wprev').map(node => {
         const r = node.getBoundingClientRect(), pad = node === dock ? 24 : 8;
         return { left: r.left - pad, right: r.right + pad, top: r.top - pad, bottom: r.bottom + pad };
       });
@@ -191,8 +191,7 @@
     root.setProperty('--icon', bar - 16 + 'px');
     root.setProperty('--r', Math.round(6 + (bar / 2 - 6) * S.radius / 100) + 'px');
     root.setProperty('--pr', Math.round(8 + 14 * S.radius / 100) + 'px');
-    root.setProperty('--op', String(S.opacity / 100));
-    root.setProperty('--gblur', (S.glassBlur ?? 50) * 0.44 + 'px');
+    root.setProperty('--op', String(S.opacity / 100)); root.setProperty('--op0', String(S.opacity / 100));
     root.setProperty('--shine', String((S.glassShine ?? 30) / 100));
     for (const k of ['glass', 'tint', 'dark']) document.body.classList.toggle('icons-' + k, S.iconStyle === k);
     root.setProperty('--gap', Math.round(bar * 0.1) + 'px');
@@ -224,9 +223,11 @@
     syncJobs(); reportAreas(); syncView();
     if (current && current.onSettings) current.onSettings();
   }
+  // one change arrives three times (ours, the answer and the notice to every window): only what is new is painted
+  const newSettings = (s) => { if (JSON.stringify(s) !== JSON.stringify(S)) applySettings(s); };
   async function setSettings(patch) {
     applySettings({ ...S, ...patch }); // optimistic
-    try { applySettings(await api.setSettings(patch)); } catch (e) { toast('No se pudo guardar el ajuste', { error: true }); }
+    try { newSettings(await api.setSettings(patch)); } catch (e) { toast('No se pudo guardar el ajuste', { error: true }); }
   }
 
   // ------------------------------------------------------------------ dock
@@ -619,48 +620,56 @@
     }
     // magnification: icons grow from the edge of the screen, their neighbours make room and the bar stretches with them.
     // Only transforms change (no layout per frame), so the numbers below are worked out from the resting positions.
-    let ramp = 0, last = 0;
+    // The place and the size both chase the mouse instead of jumping to it: fast sweeps, coming in and leaving are one movement.
+    let at = 0, level = 0, last = 0;
     function recordCenters() {
       const v = document.body.classList.contains('vert'), fit = parseFloat(dock.style.getPropertyValue('--fit')) || 1, r = restingRect(dock);
       const kids = [...e.children].map((n) => { const size = v ? n.offsetHeight : n.offsetWidth; return { n, app: n.matches('.app'), size, c: (v ? r.top + (dock.clientTop + e.offsetTop + n.offsetTop + size / 2) * fit : r.left + (dock.clientLeft + e.offsetLeft + n.offsetLeft + size / 2) * fit) }; });
       const segsNow = $$(':scope > .seg', dock), me = segsNow.indexOf(e);
-      base = { v, fit, kids, len: v ? dock.offsetHeight : dock.offsetWidth, before: segsNow.slice(0, me), after: segsNow.slice(me + 1), plate: S.dockStyle === 'docked' ? null : $('.plate', dock) };
-      ramp = 0; last = 0;
+      const room = (v ? [r.top, innerHeight - r.bottom] : [r.left, innerWidth - r.right]).map((x) => Math.max(0, x - 4) / fit);
+      base = { v, fit, kids, room, len: v ? dock.offsetHeight : dock.offsetWidth, before: segsNow.slice(0, me).reverse(), after: segsNow.slice(me + 1), plate: S.dockStyle === 'docked' ? null : $('.plate', dock) };
       dock.classList.add('mag');
     }
     function magFrame(now) {
       raf = 0;
-      if (mx == null || !base) return;
-      ramp = Math.min(1, ramp + (last ? Math.min(40, now - last) : 8) / 110); last = now; // eases in instead of jumping when the mouse lands in the middle
-      const { v, fit, kids } = base, amp = (S.magnification - 1) * (1 - (1 - ramp) ** 2);
+      if (!base) return;
+      const dt = last ? Math.min(40, now - last) : 8, goal = mx == null ? 0 : 1; last = now;
+      if (mx != null) at += (mx - at) * (1 - Math.exp(-dt / 26));
+      level += (goal - level) * (1 - Math.exp(-dt / (goal ? 60 : 75)));
+      if (Math.abs(goal - level) < 0.004) level = goal;
+      if (!goal && !level) { resetMag(); return; }
+      const { v, fit, kids, room } = base, amp = (S.magnification - 1) * level;
       const move = (px) => (px ? (v ? `translateY(${px.toFixed(2)}px)` : `translateX(${px.toFixed(2)}px)`) : '');
-      const grow = kids.map((k) => { if (!k.app) return 0; const d = (mx - k.c) / fit, sigma = k.size * 1.25; return k.size * amp * Math.exp(-(d * d) / (2 * sigma * sigma)); });
-      const all = grow.reduce((a, b) => a + b, 0); let at = -all / 2;
-      kids.forEach((k, i) => { const s = k.app ? 1 + grow[i] / k.size : 1; k.n.style.transform = `${move(at + grow[i] / 2)} scale(${s.toFixed(4)})`; if (k.app) k.n.style.setProperty('--s', s.toFixed(4)); at += grow[i]; });
-      base.before.forEach((n) => { n.style.transform = move(-all / 2); }); base.after.forEach((n) => { n.style.transform = move(all / 2); });
-      if (base.plate) base.plate.style.transform = `scale${v ? 'Y' : 'X'}(${(1 + all / base.len).toFixed(5)})`;
-      if (ramp < 1) raf = requestAnimationFrame(magFrame);
+      const grow = kids.map((k) => { if (!k.app) return 0; const d = (at - k.c) / fit, sigma = k.size * 1.25; return k.size * amp * Math.exp(-(d * d) / (2 * sigma * sigma)); });
+      const all = grow.reduce((a, b) => a + b, 0), half = all / 2; let x = -half;
+      kids.forEach((k, i) => { const s = k.app ? 1 + grow[i] / k.size : 1; k.n.style.transform = `${move(x + grow[i] / 2)} scale(${s.toFixed(4)})`; if (k.app) k.n.style.setProperty('--s', s.toFixed(4)); x += grow[i]; });
+      // a bar as wide as the screen has nowhere to stretch: its widgets close ranks (they have 22 px between them) so nothing leaves the screen
+      const push = (list, side, sign) => { const give = list.length ? Math.min(16, Math.max(0, half - side) / list.length) : 0; list.forEach((n, i) => { n.style.transform = move(sign * (half - give * (i + 1))); }); return half - give * list.length; };
+      const a = push(base.before, room[0], -1), b = push(base.after, room[1], 1);
+      if (base.plate) base.plate.style.transform = `${move((b - a) / 2)} scale${v ? 'Y' : 'X'}(${(1 + (a + b) / base.len).toFixed(5)})`;
+      if (level !== goal || (mx != null && Math.abs(mx - at) > 0.2)) raf = requestAnimationFrame(magFrame); else last = 0;
     }
     function resetMag() {
-      mx = null; dock.classList.remove('mag');
+      mx = null; level = 0; last = 0; dock.classList.remove('mag');
       if (!base) return;
       for (const n of [...base.kids.map((k) => k.n), ...base.before, ...base.after, base.plate]) if (n) { n.style.transform = ''; n.style.removeProperty('--s'); }
       base = null;
     }
     e.addEventListener('mousemove', (ev) => {
       if (S.perfMode === 'light' || S.magnification <= 1.01 || dragIdx >= 0 || still()) return;
-      if (!base) recordCenters();
-      mx = document.body.classList.contains('vert') ? ev.clientY : ev.clientX;
+      const to = document.body.classList.contains('vert') ? ev.clientY : ev.clientX;
+      if (!base) { recordCenters(); at = to; }
+      mx = to;
       if (!raf) raf = requestAnimationFrame(magFrame);
     });
-    e.addEventListener('mouseleave', resetMag);
+    e.addEventListener('mouseleave', () => { mx = null; if (base && !raf) raf = requestAnimationFrame(magFrame); });
 
     render();
     return {
       el: e,
       update() {
         const sig = groupsUnpinned().map((a) => a.target).join('|');
-        if (sig !== runningSig && mx == null) render(); else updRun();
+        if (sig !== runningSig && !base) render(); else updRun();
       },
       rerender() { resetMag(); render(); },
       destroy: resetMag,
@@ -1918,10 +1927,10 @@
     draw(); return { el: e };
   }
   function WhatsNewPanel() {
-    const e = el('section', 'data', head(`Novedades de SurfBar ${P.version || ''}`, 'Lo que cambió en esta versión') + '<div class="pbody"><div class="empty">Cargando…</div></div>');
+    const e = el('section', 'data', head(`Novedades de SurfBar ${C.versionName(P.version)}`, 'Lo que cambió en esta versión') + '<div class="pbody"><div class="empty">Cargando…</div></div>');
     wireClose(e);
     api.changelog().then((c) => {
-      const sub = $('.phead .sub', e); if (sub && c.since) sub.textContent = `Todo lo nuevo desde la ${c.since}, la versión que tenías`;
+      const sub = $('.phead .sub', e); if (sub && c.since) sub.textContent = `Todo lo nuevo desde la ${C.versionName(c.since)}, la versión que tenías`;
       const lines = String(c.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
       const html = lines.map((l) => l.startsWith('### ') ? `<div class="sect">${esc(l.slice(4))}</div>` : /^[-*]\s/.test(l) ? `<div class="trow" style="align-items:flex-start"><span style="color:var(--accent)">${I('check')}</span><div class="tx"><div class="s" style="color:var(--text);font-size:12.5px">${esc(l.slice(2)).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</div></div></div>` : `<p class="muted" style="margin:6px 8px">${esc(l)}</p>`).join('');
       $('.pbody', e).innerHTML = (/^3\./.test(P.version || '') ? `<div class="srow"><div class="tx"><div class="t">Cambia todo Windows de una vez</div><div class="s">10 sistemas: fondo, colores, barra superior y ventanas. Puedes volver al tuyo</div></div><button class="btn sm pri nwos">${I('brush')}Elegir</button></div>` : '') + (html || '<div class="empty">Esta versión trae mejoras y correcciones.</div>');
@@ -1982,14 +1991,14 @@
   // ---------- in-app update
   let updState = { busy: false, progress: 0, info: null, error: '' };
   function UpdatePanel() {
-    const e = el('section', 'data', head('Actualizar SurfBar', `Tienes la versión ${P.version || ''}`) + '<div class="pbody"><div class="ub"></div></div>');
+    const e = el('section', 'data', head('Actualizar SurfBar', `Tienes la versión ${C.versionName(P.version)}`) + '<div class="pbody"><div class="ub"></div></div>');
     wireClose(e);
     const box = $('.ub', e);
     function draw() {
       const u = updState, i = u.info;
       if (u.busy) {
         const pct = Math.round(u.progress * 100);
-        box.innerHTML = `<div class="kpi"><div class="k">${pct < 100 ? 'Descargando' : 'Instalando'} SurfBar ${esc(i ? i.latest : '')}</div><div class="v tabnum">${pct}%</div><div class="bar" style="margin-top:10px;height:8px"><i style="width:${pct}%"></i></div><div class="s muted" style="margin-top:10px;font-size:12px">${pct < 100 ? 'No cierres SurfBar.' : i && i.quick ? 'SurfBar se reiniciará en un momento con la versión nueva.' : 'SurfBar se cerrará y se abrirá solo con la versión nueva.'}</div></div>`;
+        box.innerHTML = `<div class="kpi"><div class="k">${pct < 100 ? 'Descargando' : 'Instalando'} SurfBar ${esc(C.versionName(i && i.latest))}</div><div class="v tabnum">${pct}%</div><div class="bar" style="margin-top:10px;height:8px"><i style="width:${pct}%"></i></div><div class="s muted" style="margin-top:10px;font-size:12px">${pct < 100 ? 'No cierres SurfBar.' : i && i.quick ? 'SurfBar se reiniciará en un momento con la versión nueva.' : 'SurfBar se cerrará y se abrirá solo con la versión nueva.'}</div></div>`;
         return;
       }
       if (!i) { box.innerHTML = '<div class="empty">Buscando actualizaciones…</div>'; return; }
@@ -2001,7 +2010,7 @@
       }
       if (!i.newer) { box.innerHTML = `<div class="empty">${I('check')}<br>Tienes la versión más reciente (${esc(i.current)}).</div>`; return; }
       const notes = String(i.notes || '').split('\n').map((l) => l.trim()).filter((l) => /^[-*•]/.test(l)).slice(0, 6).map((l) => `<li>${esc(l.replace(/^[-*•]\s*/, '').replace(/\*\*/g, ''))}</li>`).join('');
-      box.innerHTML = `<div class="kpi"><div class="k">Versión nueva disponible</div><div class="v">SurfBar ${esc(i.latest)}</div>${i.size ? `<div class="s muted" style="font-size:12px">${i.quick ? `Actualización rápida · solo ${fmtBytes(i.size)} · sin reinstalar` : `${fmtBytes(i.size)} · se instala sola`} · conserva tus ajustes</div>` : ''}${notes ? `<ul style="margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:12.5px;line-height:1.5">${notes}</ul>` : ''}<div style="margin-top:14px;display:flex;gap:8px"><button class="btn pri go">${I('import')}${i.canInstall ? 'Instalar ahora' : 'Descargar'}</button></div></div>`;
+      box.innerHTML = `<div class="kpi"><div class="k">Versión nueva disponible</div><div class="v">SurfBar ${esc(C.versionName(i.latest))}</div>${i.size ? `<div class="s muted" style="font-size:12px">${i.quick ? `Actualización rápida · solo ${fmtBytes(i.size)} · sin reinstalar` : `${fmtBytes(i.size)} · se instala sola`} · conserva tus ajustes</div>` : ''}${notes ? `<ul style="margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:12.5px;line-height:1.5">${notes}</ul>` : ''}<div style="margin-top:14px;display:flex;gap:8px"><button class="btn pri go">${I('import')}${i.canInstall ? 'Instalar ahora' : 'Descargar'}</button></div></div>`;
       $('.go', box).onclick = install;
     }
     async function install() {
@@ -2018,7 +2027,7 @@
     if (api.demo) return;
     try {
       const r = await api.net.update(false);
-      if (r && r.newer) { updState.info = r; toast(`SurfBar ${r.latest} está disponible · clic para actualizar`, { icon: 'import', ms: 15000, onClick: () => openPanel('update', null, { force: true }) }); }
+      if (r && r.newer) { updState.info = r; toast(`SurfBar ${C.versionName(r.latest)} está disponible · clic para actualizar`, { icon: 'import', ms: 15000, onClick: () => openPanel('update', null, { force: true }) }); }
     } catch { /* offline: try later */ }
   }
 
@@ -2131,13 +2140,13 @@
   const panelSize = new ResizeObserver(() => positionPanel());
   function openPanel(name, anchor, opts = {}) {
     if (current && current.name === name && !opts.force) { closePanel(); return; }
-    closePanel(true);
+    closePanel(!!current && current.name === name);
     if (typeof cancelTuck === 'function') { cancelTuck(); setTucked(false); }
     const builder = PANELS[name];
     if (!builder) return;
     hidePreview();
     const p = builder(opts);
-    p.el.classList.add('panel');
+    p.el.classList.add('panel', 'pre');
     layer.append(p.el);
     panelSize.disconnect(); panelSize.observe(p.el);
     current = { name, anchor: anchor || (segs[name] && segs[name].el) || null, ...p };
@@ -2145,7 +2154,17 @@
     positionPanel();
     setIgnore(false);
     api.focus();
-    requestAnimationFrame(() => p.focus && p.focus());
+    requestAnimationFrame(() => { p.focus && p.focus(); requestAnimationFrame(() => p.el.classList.remove('pre')); });
+  }
+  // The first time a panel opens Chromium has to load its fonts, styles and icons (up to a tenth of a second for Inicio).
+  // Done once here, unseen and while nothing else happens, so that wait never lands on a click.
+  function warmPanels(names) {
+    if (!names.length) return;
+    requestIdleCallback(() => {
+      if (current || dragLock || document.hidden) { setTimeout(() => warmPanels(names), 4000); return; }
+      const p = PANELS[names[0]]({}); p.el.classList.add('panel', 'pre', 'warm'); p.el.inert = true; $('#stage').append(p.el);
+      requestAnimationFrame(() => requestAnimationFrame(() => { p.cleanup && p.cleanup(); p.el.remove(); setTimeout(() => warmPanels(names.slice(1)), 250); }));
+    });
   }
   // Where the dock sits when it is shown. Measuring it mid-animation, or while tucked away (auto-hide), put
   // panels below the screen edge: their bottom was cut off.
@@ -2168,6 +2187,7 @@
     const dr = restingRect(dock);
     const ar = current.anchor && current.anchor.isConnected && dock.contains(current.anchor) ? restingRect(current.anchor) : current.anchor && current.anchor.isConnected ? current.anchor.getBoundingClientRect() : dr;
     const side = S.position === 'left' || S.position === 'right';
+    const setGlassAt = (x, y) => { e.style.setProperty('--px', Math.round(x) + 'px'); e.style.setProperty('--py', Math.round(y) + 'px'); }; // which part of the wallpaper is behind
     // the panel is zoomed by the text size: its own lengths are in unzoomed px, the screen's are not
     const z = (S.textScale || 100) / 100, own = (px) => `${px / z}px`;
     e.style.maxWidth = side ? own(Math.round(window.innerWidth - dr.width - 27)) : '';
@@ -2182,10 +2202,12 @@
       else { e.style.right = own(Math.round(window.innerWidth - dr.left + 10)); e.style.left = ''; } // anchored by its right edge: width can change as it fills
       e.style.setProperty('--ox', S.position === 'left' ? '0px' : own(w));
       e.style.setProperty('--oy', own(clamp(cy - top, 20, h - 20)));
+      setGlassAt(S.position === 'left' ? dr.right + 10 : dr.left - 10 - w, top);
       return;
     }
     const cx = ar.left + ar.width / 2;
     const left = clamp(cx - w / 2, 10, window.innerWidth - w - 10);
+    setGlassAt(left, S.position === 'top' ? dr.bottom + 10 : dr.top - 10 - parseFloat(cs.height) * z);
     e.style.left = own(left); e.style.right = '';
     e.style.setProperty('--ox', own(clamp(cx - left, 20, w - 20)));
     if (S.position === 'top') { e.style.top = own(dr.bottom + 10); e.style.bottom = ''; e.style.maxHeight = own(window.innerHeight - dr.bottom - 20); }
@@ -2197,7 +2219,7 @@
     syncView(); syncJobs(); reportAreas();
     c.cleanup && c.cleanup();
     if (instant) c.el.remove();
-    else { c.el.classList.add('out'); setTimeout(() => c.el.remove(), 200); }
+    else { c.el.classList.add('out'); setTimeout(() => c.el.remove(), 220); }
     api.release();
     if (typeof scheduleTuck === 'function') scheduleTuck(900);
   }
@@ -2751,7 +2773,8 @@
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     canvas.width = w * dpr; canvas.height = h * dpr;
-    const g = canvas.getContext('2d'); g.scale(dpr, dpr);
+    const g = canvas.getContext('2d', { willReadFrequently: true }); // drawn by the processor: waking the graphics card for two small charts froze the opening
+    g.scale(dpr, dpr);
     const max = opts.max || Math.max(1, ...series.flatMap((s) => s.data));
     series.forEach((s) => {
       const n = s.data.length; if (n < 2) return;
@@ -2981,7 +3004,7 @@
   const ACCENTS = ['#3d8bff', '#ff3d7f', '#ff3b3b', '#ff8a1f', '#ffcc1f', '#22c55e', '#14b8a6', '#22d3ee', '#8b5cf6', '#e8edf5'];
   function SettingsPanel(opts) {
     let exTw = null, osState = null; let tab = opts.tab || 'home', mineAsked = false, webOk = false; // webOk: the installed browsers are known, asked when the tab opens
-    const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${P.version || ''}`) + `<div class="body"><nav class="tabs" aria-label="Secciones de ajustes"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabpane"></div></div>`);
+    const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${C.versionName(P.version)}`) + `<div class="body"><nav class="tabs" aria-label="Secciones de ajustes"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabpane"></div></div>`);
     wireClose(e);
     const previews = [];
     const tabs = [['home', 'Inicio', 'star'], ['look', 'Fondo y color', 'image'], ['os', 'Sistema nuevo', 'brush'], ['appearance', 'Apariencia', 'spark'], ['widgets', 'Widgets', 'widget'], ['gadgets', 'Gadgets', 'desktop'], ['access', 'Accesibilidad', 'contrast'], ['apps', 'Apps del dock', 'icons'], ['browser', 'Navegador', 'globe'], ['system', 'Sistema', 'gear'], ['data', 'Datos', 'disk'], ['about', 'Acerca de', 'wave']];
@@ -3044,7 +3067,7 @@
         const w = S.wallpaper;
         const up = T.uptime ? `${Math.floor(T.uptime / 3600)} h ${Math.floor((T.uptime % 3600) / 60)} min` : '—';
         const card = (go, ic, t, s) => `<button class="hcard" data-go="${go}">${I(ic)}<b>${t}</b><span>${s}</span></button>`;
-        pane.innerHTML = `<div class="hero${night ? ' night' : ''}"><div class="hx"><div class="hk">${esc(cap(new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }).format(now)))}</div><h2>${hi}${P.user ? ', ' + esc(P.user) : ''}</h2><p>SurfBar ${esc(P.version || '')} · todo lo de tu barra, en un lugar</p></div><div class="orb" aria-hidden="true"></div></div>
+        pane.innerHTML = `<div class="hero${night ? ' night' : ''}"><div class="hx"><div class="hk">${esc(cap(new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }).format(now)))}</div><h2>${hi}${P.user ? ', ' + esc(P.user) : ''}</h2><p>SurfBar ${esc(C.versionName(P.version))} · todo lo de tu barra, en un lugar</p></div><div class="orb" aria-hidden="true"></div></div>
           ${row('Colores de tu fondo', 'El acento y el tono de la barra salen de tu fondo de pantalla, y cambian con él', sw('wallColors', S.wallColors))}
           ${row('Visualizador en el escritorio', 'Barras abajo de la pantalla que bailan con tu música', `<button class="sw2 hviz${w.enabled && w.viz ? ' on' : ''}"></button>`)}
           <div class="sect">Tu equipo</div>
@@ -3317,7 +3340,7 @@
           $('.diag', pane).innerHTML = k('Puente con Windows', d.helper ? 'Activo' : P.isWin ? 'Detenido' : 'No aplica') + k('Respuesta media', d.tickAvgMs == null ? '—' : `${d.tickAvgMs} ms (máx ${d.tickMaxMs})`) + k('Memoria', `${d.memoryMB} MB`) + k('Barra de Windows', d.taskbarHidden ? 'Reemplazada' : 'Visible') + k('Versión', `${esc(d.version)} · Electron ${esc(d.electron)}`) + k('Abierto hace', `${d.uptimeMin} min`);
         }).catch(() => {});
       } else if (tab === 'about') {
-        pane.innerHTML = `<div class="about"><img class="logo" src="logo.svg" alt=""><h2>SurfBar</h2><p>Tu barra de tareas, reinventada.<br>Versión ${esc(P.version || '')} · ${esc(P.os || '')}</p><div style="display:flex;gap:8px;justify-content:center"><button class="btn pri up">${I('undo')}Buscar actualizaciones</button><button class="btn site">${I('globe')}Sitio web</button></div><p class="ust" style="margin-top:14px"></p></div>`;
+        pane.innerHTML = `<div class="about"><img class="logo" src="logo.svg" alt=""><h2>SurfBar</h2><p>Tu barra de tareas, reinventada.<br>Versión ${esc(C.versionName(P.version))} · ${esc(P.os || '')}</p><div style="display:flex;gap:8px;justify-content:center"><button class="btn pri up">${I('undo')}Buscar actualizaciones</button><button class="btn site">${I('globe')}Sitio web</button></div><p class="ust" style="margin-top:14px"></p></div>`;
         $('.site', pane).onclick = () => api.openUrl('https://lukoffmon.github.io/LKMLPR/surfbar/');
         $('.up', pane).onclick = () => openPanel('update', null, { force: true });
       }
@@ -3521,9 +3544,24 @@
   const PANELS = { stack: StackPanel, calc: CalcPanel, claude: ClaudePanel, map: MapPanel, search: SearchPanel, keys: KeysPanel, toggles: TogglesPanel, calendar: CalendarPanel, system: SystemPanel, screentime: ScreenPanel, weather: WeatherPanel, media: MediaPanel, notes: NotesPanel, timer: TimerPanel, settings: SettingsPanel, welcome: WelcomePanel, clipboard: ClipboardPanel, todo: TodoPanel, power: PowerPanel, help: HelpPanel, replace: ReplacePanel, start: StartPanel, update: UpdatePanel, whatsnew: WhatsNewPanel, tiles: TilesPanel, desktop: DesktopPanel, optimize: OptimizePanel, usb: UsbPanel, tray: TrayPanel, sound: SoundPanel, devices: DevicesPanel, network: NetworkPanel };
 
   // ------------------------------------------------------------------ live updates
-  api.onSettings((s) => applySettings(s));
+  api.onSettings((s) => newSettings(s));
   // glass: the wallpaper, blurred, behind the dock (aligned with where the dock sits on screen)
-  let GLASS = null;
+  let GLASS = null, softKey = '', softUrl = '';
+  // Blurs the wallpaper once, small, and keeps the picture: stretching it back costs nothing while the bar or a panel moves.
+  function softWall(css) {
+    const root = document.documentElement.style, src = /^url\("(.+)"\)$/.exec(css), px = (S.glassBlur ?? 50) * 0.44, key = css + px;
+    if (key === softKey) return; softKey = key;
+    if (!src) { root.setProperty('--soft-wall', css); return; }
+    const im = new Image();
+    im.onload = () => {
+      if (key !== softKey) return;
+      const c = document.createElement('canvas'), w = c.width = px > 9 ? 384 : 1280, h = c.height = Math.round(w * GLASS.screenH / GLASS.screenW), g = c.getContext('2d');
+      const b = px * w / GLASS.screenW, m = b * 2, k = Math.max((w + 2 * m) / im.width, (h + 2 * m) / im.height); // a little larger, so the blur never pulls in the empty edge
+      g.filter = `blur(${b.toFixed(2)}px) saturate(1.25)`; g.drawImage(im, (w - im.width * k) / 2, (h - im.height * k) / 2, im.width * k, im.height * k);
+      c.toBlob((blob) => { if (!blob || key !== softKey) return; const old = softUrl; softUrl = URL.createObjectURL(blob); root.setProperty('--soft-wall', `url("${softUrl}")`); if (old) setTimeout(() => URL.revokeObjectURL(old), 1000); });
+    };
+    im.src = src[1];
+  }
   function paintGlass() {
     const root = document.documentElement.style;
     const on = S && S.glass && GLASS;
@@ -3531,8 +3569,8 @@
     if (!on) return;
     const a = hexRgb(S.accent);
     const img = S.wallpaper && S.wallpaper.enabled && !['photo', 'gallery'].includes(S.wallpaper.style) ? `radial-gradient(60% 120% at 30% 0%, rgba(${a}, .9), transparent 70%), linear-gradient(120deg, #0b1440, rgba(${a}, .6), #120a3a)` : GLASS.url ? `url("${GLASS.url}")` : `linear-gradient(120deg, #0b1440, rgba(${a}, .5), #120a3a)`;
-    root.setProperty('--wall', img);
-    const r = dock.getBoundingClientRect();
+    softWall(img);
+    const r = restingRect(dock);
     root.setProperty('--wall-w', GLASS.screenW + 'px'); root.setProperty('--wall-h', GLASS.screenH + 'px');
     root.setProperty('--wall-x', -(r.left + GLASS.offsetX) + 'px'); root.setProperty('--wall-y', -(r.top + GLASS.offsetY) + 'px');
   }
@@ -3625,6 +3663,7 @@
     if (api.usageGet) api.usageGet().then((u) => Object.assign(USAGE, u || {})).catch(() => {});
     if (api.onPinnedActivate) api.onPinnedActivate((i) => { const a = S.pinned[i]; if (a) activate(a, null); });
     if (P.justUpdated) setTimeout(() => openPanel('whatsnew', null, { force: true }), 2500);
+    setTimeout(() => warmPanels(['start', 'search', 'toggles', 'settings', 'stack', 'system']), 2500);
     setTimeout(autoCheckUpdate, 45000); setInterval(autoCheckUpdate, 6 * 3600 * 1000);
     if (api.onClip) api.onClip((n) => { clipCount = n; segs.clipboard && segs.clipboard.update(); });
     api.ready();

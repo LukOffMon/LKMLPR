@@ -31,10 +31,14 @@ Se compararon tres con capturas: **A, Pizarra** (grises neutros), **B, Marea** y
 - **Texto:** 12 px como mínimo, títulos de panel de 20 px, sin mayúsculas sostenidas.
 - **Radios:** `--pr` para la ventana, `--rm` para lo de adentro y `--rc` para controles. Siguen tu ajuste de esquinas.
 - **Iconos** de línea de `icons.js`. Nunca caracteres sueltos como ✓ o ×.
-- **Alto contraste:** fondos sólidos y líneas visibles.
+- **Alto contraste:** nunca negro plano. Conserva el tono del acento, sube la opacidad del dock a 80 % o más, usa texto blanco y líneas visibles.
+- **Vidrio:** el fondo de pantalla se desenfoca una sola vez y se guarda como imagen (`softWall` en `app.js`). Lo usan el dock y los paneles oscuros. Nunca `blur()` en vivo.
 
 ## Movimiento
-- Solo `transform` y `opacity`. De 120 a 250 ms. Siempre se puede interrumpir.
+- Solo `transform` y `opacity`. Siempre se puede interrumpir.
+- Dos resortes en `tokens.css`: `--soft` para superficies (paneles, dock, menús) y `--spring` para piezas pequeñas (interruptores, iconos). Lo que se va, se va más rápido de lo que llegó.
+- La magnificación persigue al ratón cuadro por cuadro en un solo ciclo, que se detiene al llegar.
+- Se mide el **cuadro más lento** de cada acción, no el promedio: un promedio de tres segundos esconde el tirón que sí se siente.
 - Cada movimiento explica algo: de dónde sale un panel, hacia dónde entras en una carpeta, qué icono se movió.
 - En reposo no se mueve nada, salvo el fondo animado que tú enciendas.
 - Con «Reducir movimiento», los cambios son inmediatos.

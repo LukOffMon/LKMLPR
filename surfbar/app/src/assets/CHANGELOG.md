@@ -1,5 +1,23 @@
 # SurfBar — cambios
 
+## 9.0.99
+**SurfBar 9.0.0.99: vuelve el color, vuelve el vidrio y todo se mueve sin tirones.**
+
+### Fluidez
+- **Los paneles abren sin congelarse.** SurfBar los prepara cuando no haces nada, así que Inicio ya no se traba la primera vez.
+- **Los iconos siguen al ratón** de forma continua al crecer y al volver, y el movimiento se puede interrumpir a la mitad.
+- **Con el dock lleno, nada se sale de la pantalla** al agrandar iconos: lo de alrededor se junta para hacer lugar.
+- **Paneles, menús, avisos e interruptores** se mueven con resorte. Si abres otro panel, el anterior se despide en vez de desaparecer.
+- **El visualizador de música** pasa de 30 a 60 cuadros por segundo.
+- **Olas, partículas, nieve, aurora y estrellas** recuperan más cuadros por segundo que en la 3.5.
+- **Tu uso de Claude** se lee por partes. Antes, un registro muy grande podía frenar todo el dock un instante.
+
+### Diseño
+- **El alto contraste ya no es negro.** Conserva tu color de acento, con texto blanco y líneas claras.
+- **Vidrio de verdad** en el dock y en los paneles oscuros: se ve tu fondo de pantalla, sin costo en cada cuadro.
+- **Los puntos de las apps abiertas** se quedan dentro de la barra cuando el icono crece.
+- **Campos de búsqueda** con un solo borde al escribir, y el día de hoy se distingue mejor en el calendario.
+
 ## 3.5.0
 **SurfBar se ve como una sola app, tus archivos llegan al dock y los fondos animados pesan menos.**
 

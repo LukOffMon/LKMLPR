@@ -539,6 +539,8 @@
     const quiet = sound ? null : prev?.quiet ?? now, asleep = quiet != null && now - quiet >= 1500;
     return { quiet, asleep, clear: asleep && !prev?.asleep, delay: asleep ? 250 : 34 };
   }
+  // From 9 on the version is shown with four parts. Inside it stays 9.0.99: updates and npm only understand three.
+  const versionName = (v) => String(v || '').replace(/^(9|\d\d+)\.(\d+)\.(\d+)$/, '$1.$2.0.$3');
   function mousePoll(x, y, rects, moved) {
     let near = false, hit = false;
     for (const r of rects) {
@@ -546,7 +548,7 @@
       if (d <= 100) near = true;
       if (d <= 0) { hit = true; break; }
     }
-    return { hit, delay: !moved ? 50 : near ? 12 : 36 };
+    return { hit, delay: !moved ? 40 : near ? 8 : 16 };
   }
   function tickDiff(prev, next) {
     const changes = {};
@@ -1463,6 +1465,6 @@
   return {
     ENGINES, engineOf, engineUrl, webAddress, norm, clamp, fuzzy, fuzzyTypo, lev, evalMath, looksLikeMath, fmtNum, parseConversion, convertUnit, unitOf, fmtMoney,
     parseTimeQuery, timeIn, tzOffsetMinutes, interpret, parseWhen, matchSettingName, matchWord,
-    pickPlayer, randomPic, DESK_THEMES, deskLayout, matchDeskTheme, cliRunText, fmtTokens, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizState, mousePoll, tickDiff, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
+    pickPlayer, randomPic, DESK_THEMES, deskLayout, matchDeskTheme, cliRunText, fmtTokens, PROFILE_KEYS, PROFILE_MAX, profileName, profileSnapshot, findProfile, saveProfile, SETTINGS, TOGGLES, WIDGETS, GADGETS, GADGET_SCALE, vizState, versionName, mousePoll, tickDiff, vizBands, vizSmooth, storePackage, inStorePackage, paletteFromPixels, rgbToHsl, hslToRgb, toHex, QUOTES, gadgetSize, placeGadget, freeSpot, streak, moonAge, toRoman, fromRoman, factorize, COLORS, COLOR_NAME_ES, CITIES, TRY, CURRENCIES, ymd, parseDate, isoWeek, SETTINGS_PAGES, WEB,
   };
 });
