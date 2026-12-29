@@ -1652,7 +1652,7 @@ async function selfTest(outFile) {
     // a window of another program with its title where the bar goes; it writes where it ends up
     const probe = require('child_process').execFile('powershell.exe', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.StartPosition = 'Manual'; $f.SetBounds(200, 0, 500, 300); $t = New-Object Windows.Forms.Timer; $t.Interval = 300; $t.Add_Tick({ [Console]::WriteLine($f.Top) }); $f.Add_Shown({ $t.Start() }); [void]$f.ShowDialog()"], { windowsHide: true });
     let top2 = ''; probe.stdout.on('data', (d) => { top2 = String(d).trim().split(/\s+/).pop(); }); for (let i = 0; i < 60 && !top2; i++) await nap(250);
-    store.setSettings({ hideTaskbar: true });
+    const was = store.settings.os; store.setSettings({ hideTaskbar: true, os: { ...was, topbar: true } });
     try {
       await applyTaskbar(); osx.layout(); const strip = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'SurfBar · barra superior'); strip.on('move', () => pushed.push(strip.getBounds().y));
       for (let i = 0; i < 6; i++) {
@@ -1664,7 +1664,7 @@ async function selfTest(outFile) {
       const work = (await platform.taskbarGet()).work; if (String(work) !== String(desiredWork)) throw new Error(`work area ${work}, wanted ${desiredWork}`);
       if (top2 !== '' && Number(top2) < work[1]) throw new Error(`a title stayed under the bar: ${top2}`);
       return { bar: seen, pushed, work, other: top2 };
-    } finally { probe.kill(); await restoreTaskbar(); store.setSettings({ hideTaskbar: false }); osx.layout(); }
+    } finally { probe.kill(); await restoreTaskbar(); store.setSettings({ hideTaskbar: false, os: was }); osx.layout(); }
   });
   await step('tray', async () => {
     if (!isWin) return 'n/a';
