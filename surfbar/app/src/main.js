@@ -88,7 +88,7 @@ function layoutWindow() {
   const area = s.hideTaskbar && isWin ? d.bounds : d.workArea;
   const want = layout.windowRect(s.position, area);
   const cur = win.getBounds();
-  if (cur.x !== want.x || cur.y !== want.y || cur.width !== want.width || cur.height !== want.height) win.setBounds(want);
+  if (['x', 'y', 'width', 'height'].some((k) => Math.abs(cur[k] - want[k]) > 1)) win.setBounds(want); // 1: rounding at 125 % and 150 %
 }
 
 // ---------------------------------------------------------------- Windows taskbar
@@ -201,6 +201,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => { win.showInactive(); });
   win.on('blur', () => send('win:blur'));
+  let held; win.on('move', () => { clearTimeout(held); held = setTimeout(() => { if (win && !win.isDestroyed()) layoutWindow(); }, 30); }); // see holdBar in os.js
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) openWeb(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('render-process-gone', () => { if (!quitting) setTimeout(() => win && !win.isDestroyed() && win.reload(), 800); });
@@ -383,7 +384,7 @@ async function tickOnce() {
   try { t = await platform.tick({ taskbar: keepHidden, work: checkWork ? desiredWork : null, own: osx ? osx.ownWindows() : [], using: store.settings.inUse, lang: store.settings.widgets.includes('lang') }); } catch (e) { t = null; }
   if (t && t.workFixed) {
     workFixes = workFixes.filter((x) => now - x < 60000); workFixes.push(now);
-    if (workFixes.length >= 4) { workBackoffUntil = now + 5 * 60000; workFixes = []; console.warn('work area keeps being reset by Windows; pausing for 5 min'); }
+    if (workFixes.length >= 4) { workBackoffUntil = now + 15000; workFixes = []; console.warn('work area keeps being reset by Windows; pausing for 15 s'); }
   }
   pollClipboard();
   const cpu = cpuUsage();
@@ -1643,6 +1644,28 @@ async function selfTest(outFile) {
       await restoreTaskbar(); store.setSettings({ hideTaskbar: false });
     }
   });
+  // the bar stays at the edge and no window is left under it, whatever happens to the work area
+  await step('nothing.cut', async () => {
+    if (!isWin) return 'n/a';
+    if (!(await platform.taskbarGet()).visible) return 'no Windows taskbar in this session';
+    const nap = (ms) => new Promise((r) => setTimeout(r, ms)), top = targetDisplay().bounds.y, seen = [], pushed = [];
+    // a window of another program with its title where the bar goes; it writes where it ends up
+    const probe = execFile('powershell.exe', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.StartPosition = 'Manual'; $f.SetBounds(200, 0, 500, 300); $t = New-Object Windows.Forms.Timer; $t.Interval = 300; $t.Add_Tick({ [Console]::WriteLine($f.Top) }); $f.Add_Shown({ $t.Start() }); [void]$f.ShowDialog()"], { windowsHide: true });
+    let top2 = ''; probe.stdout.on('data', (d) => { top2 = String(d).trim().split(/\s+/).pop(); }); for (let i = 0; i < 60 && !top2; i++) await nap(250);
+    store.setSettings({ hideTaskbar: true });
+    try {
+      await applyTaskbar(); osx.layout(); const strip = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'SurfBar · barra superior'); strip.on('move', () => pushed.push(strip.getBounds().y));
+      for (let i = 0; i < 6; i++) {
+        // what Windows does by itself: give the whole screen back, loudly
+        if (i === 2) await platform.taskbarHide(layout.workArea('bottom', screen.dipToScreenRect(null, targetDisplay().bounds), 0, 0), store.data.taskbar);
+        workCheckedAt = 0; await tick(); await nap(900); seen.push(osx.barBounds().y);
+      }
+      if (seen.some((y) => y !== top)) throw new Error('the bar moved: ' + seen);
+      const work = (await platform.taskbarGet()).work; if (String(work) !== String(desiredWork)) throw new Error(`work area ${work}, wanted ${desiredWork}`);
+      if (top2 !== '' && Number(top2) < work[1]) throw new Error(`a title stayed under the bar: ${top2}`);
+      return { bar: seen, pushed, work, other: top2 };
+    } finally { probe.kill(); await restoreTaskbar(); store.setSettings({ hideTaskbar: false }); osx.layout(); }
+  });
   await step('tray', async () => {
     if (!isWin) return 'n/a';
     const ok = await platform.trayStart();
@@ -1728,7 +1751,7 @@ async function selfTest(outFile) {
     if (rendererErrors.length) throw new Error(rendererErrors.join(' | '));
     return img.getSize();
   });
-  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'gadgets', 'taskbar.pins', 'winkey', 'update.swap', 'taskbar.hide', 'clean.scan', 'desk.plan', 'procs.top', 'tray', 'devices'];
+  const critical = ['helper.start', 'tick', 'apps', 'icon', 'renderer', 'gadgets', 'taskbar.pins', 'winkey', 'update.swap', 'taskbar.hide', 'nothing.cut', 'clean.scan', 'desk.plan', 'procs.top', 'tray', 'devices'];
   report.ok = critical.every((k) => report.steps[k] && report.steps[k].ok);
   fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
   quitting = true;

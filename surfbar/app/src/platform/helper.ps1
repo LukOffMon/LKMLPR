@@ -682,6 +682,7 @@ namespace SurfNative {
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetRect(IntPtr h, int attr, out RECT val, int size);
     [DllImport("user32.dll", EntryPoint = "IsZoomed")] static extern bool Zoomed(IntPtr h);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmInt(IntPtr h, int attr, out int val, int size);
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder s, ref int size);
@@ -831,6 +832,50 @@ namespace SurfNative {
         return true;
       }, IntPtr.Zero);
     }
+    // Where a window must go so SurfBar's bar does not cover it, or null when it is fine. Rectangles are left, top,
+    // right, bottom: `win` as Windows places it and `vis` what is seen (without the invisible resize border).
+    public static int[] Fit(int[] win, int[] vis, bool max, bool sizable, int[] mon, int[] w) {
+      if (w[0] < mon[0] || w[1] < mon[1] || w[2] > mon[2] || w[3] > mon[3]) return null; // the bar is on another screen
+      int[] n;
+      if (max) {
+        if (vis[0] >= w[0] - 1 && vis[1] >= w[1] - 1 && vis[2] <= w[2] + 1 && vis[3] <= w[3] + 1) return null;
+        n = w;
+      } else {
+        // only a title under the top bar: that window can no longer be moved or closed with the mouse
+        if (vis[1] >= w[1] || vis[1] < mon[1] - 8) return null;
+        int bottom = vis[3] + w[1] - vis[1];
+        if (sizable && bottom > w[3]) bottom = Math.Max(Math.Min(vis[3], w[3]), w[1] + 200);
+        n = new int[] { vis[0], w[1], vis[2], bottom };
+      }
+      return new int[] { n[0] + win[0] - vis[0], n[1] + win[1] - vis[1], n[2] + win[2] - vis[2], n[3] + win[3] - vis[3] };
+    }
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    static readonly Dictionary<long, string> tried = new Dictionary<long, string>();
+    // Windows already covered by the bar: opened before it, restored to an old place, or missed by a work-area change.
+    public static int KeepClear(int[] w, int selfPid) {
+      if (w == null || w.Length != 4 || GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0) return 0; // being dragged
+      if (Canvas.X != 0 || Canvas.Y != 0) return 0; // the desktop is slid: windows are off the screen on purpose
+      int count = 0; var seen = new HashSet<long>();
+      EnumWindows(delegate (IntPtr h, IntPtr l) {
+        long st = GetLong(h, -16).ToInt64(); RECT q, v; int pid, cloak;
+        if (!IsWindowVisible(h) || IsIconic(h) || (GetLong(h, -20).ToInt64() & 0x80) != 0) return true;
+        bool max = Maximized(h); if (!max && (st & 0xC00000) != 0xC00000) return true;
+        GetWindowThreadProcessId(h, out pid); if (pid == selfPid) return true;
+        if (DwmInt(h, 14, out cloak, 4) == 0 && cloak != 0) return true;
+        if (!GetWindowRect(h, out q) || DwmGetRect(h, 9, out v, Marshal.SizeOf(typeof(RECT))) != 0 || (!max && Fills(h))) return true;
+        var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO)); if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return true;
+        int[] n = Fit(Box(q), Box(v), max, (st & 0x40000) != 0, Box(mi.rcMonitor), w); if (n == null) return true;
+        // once per place: an app that insists on its own position is left alone
+        long id = h.ToInt64(); string key = string.Join(",", Box(q)), was; seen.Add(id);
+        if (tried.TryGetValue(id, out was) && was == key) return true;
+        tried[id] = key; count++;
+        SetWindowPos(h, IntPtr.Zero, n[0], n[1], n[2] - n[0], n[3] - n[1], 0x0004 | 0x0010 | 0x0200 | 0x4000);
+        return true;
+      }, IntPtr.Zero);
+      foreach (long id in new List<long>(tried.Keys)) if (!seen.Contains(id)) tried.Remove(id);
+      return count;
+    }
+    static int[] Box(RECT r) { return new int[] { r.Left, r.Top, r.Right, r.Bottom }; }
     public static int[] GetWorkArea() { var r = new RECT(); SystemParametersInfo(0x0030, 0, ref r, 0); return new int[] { r.Left, r.Top, r.Right, r.Bottom }; }
 
     // ----- Desktop icons (same command Explorer uses for View > Show desktop icons) -----
@@ -1979,7 +2024,7 @@ function Invoke-Cmd($cmd, $a) {
       if ($a.lang) { $o.lang = [SurfNative.Sense]::Lang() }
       if ($a.taskbar) {
         if ([SurfNative.Win]::TaskbarVisible()) { [SurfNative.Win]::ShowTaskbar($false) }
-        if ($a.work) { $o.workFixed = [SurfNative.Win]::EnsureWorkArea([int[]]@($a.work)) }
+        if ($a.work) { $o.workFixed = [SurfNative.Win]::EnsureWorkArea([int[]]@($a.work)); $o.cleared = [SurfNative.Win]::KeepClear([int[]]@($a.work), $selfPid) }
       }
       return $o
     }
