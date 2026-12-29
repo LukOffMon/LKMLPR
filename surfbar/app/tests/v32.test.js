@@ -28,10 +28,11 @@ function world() {
 }
 
 test('the mouse of the whole PC never waits for SurfBar', () => {
-  for (const f of ['src/main.js', 'src/os.js', 'src/gadgets.js']) assert.doesNotMatch(read(f).replace(/\/\/.*$/gm, ''), /forward:\s*true|statfsSync/, f);
+  for (const f of ['src/main.js', 'src/os.js', 'src/gadgets.js', 'src/island.js']) assert.doesNotMatch(read(f).replace(/\/\/.*$/gm, ''), /forward:\s*true|statfsSync/, f);
   const ps = read('src/platform/helper.ps1');
   // the mouse hook is installed on demand and the hooks never write to the pipe themselves
-  assert.equal(ps.split('SetWindowsHookEx(14').length, 2);
+  assert.equal(ps.split('SetWindowsHookEx(14').length, 3); // the endless desktop and Alt + drag
+  assert.match(ps, /if \(need && hook == IntPtr\.Zero\) hook = SetWindowsHookEx\(14/);
   assert.match(ps, /if \(want && hook == IntPtr\.Zero\) hook = SetWindowsHookEx\(14/);
   assert.equal(ps.replace(/public static class Out \{[\s\S]*?\n {2}\}/, '').match(/[^\]]Console\.Out\.WriteLine/g), null);
 });

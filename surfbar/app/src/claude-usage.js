@@ -1,6 +1,6 @@
 // Claude Code usage, read only from the local logs Claude Code keeps in ~/.claude/projects/**/*.jsonl.
 // Nothing is sent anywhere and no credentials are touched: each assistant reply in those logs carries its own
-// token counts, model and time, and that is all this reads. (Idea from Norbanner's "Claude Code usage" widget.)
+// token counts, model and time, and that is all this reads.
 'use strict';
 const fs = require('fs');
 const path = require('path');

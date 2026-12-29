@@ -43,6 +43,36 @@
     if (clock.lastChild.textContent !== label) clock.lastChild.textContent = label;
     clockTimer = setTimeout(tickClock, 60050 - Date.now() % 60000);
   }
+  // the song over the wallpaper: cover, title and the lines around the one that sounds. It wakes up once per line.
+  const box = document.getElementById('song'), veil = document.getElementById('veil'), list = box.querySelector('ol');
+  let song = null, songTimer = 0, at = -2;
+  function lines() {
+    clearTimeout(songTimer);
+    if (!song || stopped()) return;
+    const all = song.lines || [], pos = SurfSong.position(song, Date.now()) + 0.15, i = SurfSong.lineAt(all, pos);
+    if (i !== at) {
+      at = i; const keep = new Map([...list.children].map((n) => [+n.dataset.i, n]));
+      const want = []; for (let j = Math.max(0, i - 1); j < all.length && want.length < 4; j++) if (all[j].text) want.push(j);
+      for (const [j, n] of keep) if (!want.includes(j)) n.remove();
+      for (const j of want) {
+        let n = keep.get(j); if (!n) { n = document.createElement('li'); n.dataset.i = j; n.textContent = all[j].text; }
+        n.className = j === i ? 'now' : ''; if (!n.isConnected) list.append(n);
+      }
+      [...list.children].sort((a, b) => a.dataset.i - b.dataset.i).forEach((n, k) => { if (list.children[k] !== n) list.insertBefore(n, list.children[k]); });
+    }
+    if (all[i + 1]) songTimer = setTimeout(lines, Math.min(30000, Math.max(40, (all[i + 1].t - pos) * 1000)));
+  }
+  function setSong(s) {
+    if (s) {
+      if (!song || song.key !== s.key || song.lyric !== s.lyric) { list.textContent = ''; at = -2; }
+      box.querySelector('h1').textContent = s.title; box.querySelector('h2').textContent = s.artist;
+      const im = box.querySelector('img'); if (s.art) { if (im.src !== s.art) im.src = s.art; } else im.removeAttribute('src');
+      const c = s.colors && s.colors.surface; veil.style.setProperty('--veil', c ? `rgb(${c.join(' ')})` : '#05081a');
+    }
+    song = s; box.classList.toggle('on', !!s); veil.classList.toggle('on', !!s); apply({});
+  }
+  window.SurfWallSong = setSong;
+
   function apply(s) {
     cur = { ...cur, ...s };
     const isPhoto = cur.style === 'photo' || cur.style === 'gallery';
@@ -50,11 +80,11 @@
     w.set({ style: cur.style, speed: cur.speed, accent: cur.accent, still: still() });
     photo.classList.toggle('on', isPhoto);
     canvas.classList.toggle('off', isPhoto);
-    const htmlClock = cur.clock;
+    const htmlClock = cur.clock && !song;
     clock.classList.toggle('on', htmlClock);
     clearTimeout(clockTimer);
     if (htmlClock && !stopped()) tickClock();
-    applyViz();
+    applyViz(); lines();
   }
   apply({});
   document.addEventListener('visibilitychange', () => apply({}));
@@ -72,6 +102,7 @@
   if (window.wall) {
     window.wall.onSettings((s) => apply(s));
     window.wall.onPause((p) => { paused = !!p; apply({}); });
+    if (window.wall.onSong) window.wall.onSong(setSong);
     if (window.wall.onPan) window.wall.onPan(pan);
     let url;
     window.wall.onImage((data) => {

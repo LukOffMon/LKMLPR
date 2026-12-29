@@ -169,6 +169,11 @@ function createPlatform() {
     async setVolume(v) { if (helper) return call('volume.set', { value: v }); fakeVolume = v; return true; },
     async setMute(m) { if (helper) return call('mute.set', { value: !!m }); fakeMuted = !!m; return true; },
     async media() { return helper ? call('media.get', {}, 6000) : null; },
+    async mediaArt() { return helper ? call('media.art', {}, 9000) : null; },
+    async mediaSeek(sec) { return helper ? call('media.seek', { sec }) : false; },
+    async attention(on) { return helper ? call('attention', { on: !!on }) : false; },
+    async hand(o) { return helper ? call('hand', o) : false; },
+    async nextLang() { return helper ? call('lang.next', {}) : false; },
     async mediaCmd(cmd) { return helper ? call('media.cmd', { cmd }) : false; },
     async toggles() { return helper ? call('toggles.get', {}, 10000) : { mute: fakeMuted }; },
     async setToggle(id, value) {

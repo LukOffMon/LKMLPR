@@ -7,7 +7,7 @@ const C = require('./renderer/core.js');
 
 const IMG = /\.(png|jpe?g|gif|webp|bmp)$/i;
 
-const WANTS = { tick: new Set(['system', 'network', 'buddy', 'screentime']), media: new Set(['media', 'buddy']), liquid: new Set(['media', 'buddy']) };
+const WANTS = { tick: new Set(['system', 'network', 'buddy', 'screentime']), media: new Set(['media', 'buddy']), liquid: new Set(['media', 'buddy']), song: new Set(['media']) };
 
 function createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store, onChange, isWin, toBottom }) {
   const wins = new Map(); // id -> BrowserWindow

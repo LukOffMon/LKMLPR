@@ -1,5 +1,36 @@
 # SurfBar — cambios
 
+## 9.2.0
+**Tu música en toda la pantalla, avisos en los iconos y ventanas que obedecen.**
+
+### Música
+- **Letra sincronizada** en el reproductor: sigue la canción y un clic te lleva a esa línea. La enciendes tú; busca en lrclib.net y envía solo el título y el artista.
+- **La línea que suena,** sobre la barra.
+- **La canción en tu escritorio:** portada y letra en grande sobre el fondo animado.
+- **Portada de cualquier app** y la barra con sus colores mientras suena.
+- **Adelantar y regresar** también en las apps que Windows controla.
+
+### Isla
+- Una píldora arriba de la pantalla con tu música, el temporizador, el micrófono en uso y el cargador. Aparece solo cuando hay algo que decir. Está en Ajustes → Avisos.
+
+### Ventanas de todas las apps
+- **Alt + arrastrar** mueve una ventana desde cualquier parte; con el botón derecho cambia su tamaño.
+- **Ventanas nuevas al centro,** sin el borde de Windows y con transparencia en las de atrás.
+- **Agita el ratón** y la flecha crece un segundo.
+
+### La barra
+- **Las apps que te buscan** llevan un punto rojo, o cuántos mensajes tienes si la app lo dice.
+- **Micrófono y cámara:** un icono dice qué app los usa. Un clic silencia el micrófono.
+- **Nombre de la ventana** junto al icono.
+- **Se oculta solo con una ventana maximizada,** o se vuelve lisa.
+- **Borde líquido** que dobla tu fondo, y materiales: grano, metal, mármol y madera.
+- **Estilo propio con CSS:** cuatro ejemplos y una prueba de 15 segundos que vuelve sola.
+- **Widget del idioma del teclado.**
+
+### Más
+- **Enlaces limpios:** quita los rastreadores de lo que copias.
+- **Apps de inicio sin espera** al entrar a Windows.
+
 ## 9.1.0
 **80 funciones nuevas, Ajustes ordenado de nuevo y una versión lista para compartir.**
 
@@ -475,7 +506,7 @@ Tu escritorio vuelve a tener gadgets, SurfBar entiende 25 cosas nuevas y es más
 - La autoprueba en Windows real abre un gadget; 8 pruebas automáticas nuevas.
 
 ## 1.4.0
-SurfBar ahora también cuida tu escritorio y tu sistema. Algunas ideas vienen de [WinGlass](https://github.com/Ayoub-Yone/WinGlass) (MIT), adaptadas y escritas de nuevo para SurfBar.
+SurfBar ahora también cuida tu escritorio y tu sistema.
 
 ### Escritorio
 - **Fondo animado** detrás de los iconos: Olas, Aurora, Partículas o Degradado, con los colores de SurfBar y reloj grande opcional. No cambia tu fondo de pantalla; al apagarlo, Windows vuelve a pintar el tuyo.
@@ -491,7 +522,7 @@ SurfBar ahora también cuida tu escritorio y tu sistema. Algunas ideas vienen de
 - **Plan de energía:** Equilibrado, Alto rendimiento o Economizador.
 - **Discos:** espacio libre por unidad.
 
-### Ideas tomadas de WinGlass
+### También en esta versión
 - **USB:** widget y panel para expulsar memorias de forma segura.
 - **Portapapeles:** el historial ignora lo que copian los gestores de contraseñas.
 - **Rescate:** Ctrl+Alt+Shift+R devuelve la barra de Windows al instante, y el menú del dock tiene «Restaurar la barra de Windows y salir».
