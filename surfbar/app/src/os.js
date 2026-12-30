@@ -70,12 +70,21 @@ function createOs(d) {
   function barBounds() { const b = d.targetDisplay().bounds; return { x: b.x, y: b.y, width: b.width, height: barOpen ? Math.min(560, b.height) : BAR_H }; }
   // Windows makes a transparent window at least 64 px tall, so the bar's lower half was invisible and still took
   // the clicks meant for the app below. Cutting the window to its shape gives that strip back.
+  // Chromium pushes its windows inside the work area whenever that area changes, and SurfBar's own reserve changes it:
+  // the bar ended up one bar lower, over the tabs and title of the window under it.
+  let holding = null;
+  function holdBar() {
+    if (!alive(bar)) return;
+    const is = bar.getBounds(), want = barBounds();
+    if (Math.abs(is.x - want.x) > 1 || Math.abs(is.y - want.y) > 1 || Math.abs(is.width - want.width) > 2) placeBar();
+  }
   function placeBar() { const b = barBounds(); bar.setBounds(b); bar.setShape([{ x: 0, y: 0, width: b.width, height: b.height }]); }
   function applyBar() {
     if (!barOn()) { if (alive(bar)) bar.destroy(); bar = null; return; }
     if (!alive(bar)) {
       bar = new BrowserWindow({ ...barBounds(), show: false, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false, alwaysOnTop: true, backgroundColor: '#00000000', title: 'SurfBar · barra superior', webPreferences: { ...prefs(), backgroundThrottling: false } });
       const w = bar; w.setAlwaysOnTop(true, 'screen-saver'); w.setVisibleOnAllWorkspaces(true); guard(w);
+      w.on('move', () => { clearTimeout(holding); holding = setTimeout(holdBar, 30); });
       w.on('blur', () => { if (barOpen && alive(w)) w.webContents.send('x:barclose'); });
       w.once('ready-to-show', () => { if (!fullscreen) w.showInactive(); });
       w.webContents.on('did-finish-load', () => { w.webContents.send('x:glass', lastGlass); });
@@ -368,11 +377,11 @@ function createOs(d) {
 
   // ---------------------------------------------------------------- called by main
   return {
-    ipc, openFiles, openPath, reveal, openStage, closeStage, setGlass, barReserve, ownWindows, shortcuts, ops, explorer: x,
+    barBounds: () => (alive(bar) ? bar.getBounds() : null), ipc, openFiles, openPath, reveal, openStage, closeStage, setGlass, barReserve, ownWindows, shortcuts, ops, explorer: x,
     broadcast(ch, v) { for (const w of [bar, stage, ...files]) if (alive(w)) w.webContents.send(ch, v); },
     onTick(t) {
       fullscreen = !!t.fullscreen; const a = (t.windows || []).find((w) => w.active); if (a) lastActive = a.hwnd;
-      if (alive(bar)) { if (fullscreen && bar.isVisible() && !barOpen) bar.hide(); else if (!fullscreen && !bar.isVisible()) bar.showInactive(); }
+      if (alive(bar)) { if (fullscreen && bar.isVisible() && !barOpen) bar.hide(); else if (!fullscreen && !bar.isVisible()) bar.showInactive(); holdBar(); }
       restyle(t.windows || []);
     },
     settingsChanged(patch) { if ('os' in patch || 'hideTaskbar' in patch || 'position' in patch || 'displayId' in patch) { applyBar(); } if ('os' in patch) { watchCorners(); watchRest(); } },

@@ -1,5 +1,13 @@
 # SurfBar — cambios
 
+## 9.2.1
+**SurfBar ya no tapa tus ventanas.**
+
+- **La barra superior se queda en su lugar.** A veces bajaba y tapaba las pestañas de Firefox o el título de otras apps. Si algo la mueve, regresa al instante.
+- **Ventanas maximizadas:** si una quedó debajo de la barra o del dock, se acomoda sola en un par de segundos.
+- **Ventanas con el título escondido** bajo la barra: bajan lo justo para que puedas moverlas y cerrarlas.
+- **Si Windows cambia el espacio varias veces,** SurfBar vuelve a cuidarlo a los 15 segundos. Antes tardaba 5 minutos.
+
 ## 9.2.0
 **Tu música en toda la pantalla, avisos en los iconos y ventanas que obedecen.**
 
