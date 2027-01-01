@@ -2178,7 +2178,7 @@ function Invoke-Cmd($cmd, $a) {
       if ($a.using) { $o.using = [SurfNative.Sense]::Using() }
       if ($a.lang) { $o.lang = [SurfNative.Sense]::Lang() }
       if ($a.bars) {
-        if ($a.taskbar -and $script:peeking) { [SurfNative.Win]::ShowTaskbar($false); $script:peeking = $false }
+        if ($a.taskbar) { [SurfNative.Win]::ShowTaskbar($false) } # Explorer shows it again by itself
         $o.space = [SurfNative.Win]::Snapshot($false)
         if ($a.check -and $o.space) { $o.cleared = [SurfNative.Win]::KeepClear($selfPid) }
       }
@@ -2302,7 +2302,7 @@ function Invoke-Cmd($cmd, $a) {
     'wifi.list' { return (Get-WifiNetworks) }
     'wifi.connect' { return (Connect-Wifi ([string]$a.ssid) ([string]$a.password)) }
     'wifi.disconnect' { (Get-WifiAdapter).Disconnect(); return $true }
-    'taskbar.peek' { $script:peeking = [bool]$a.show; [SurfNative.Win]::ShowTaskbar([bool]$a.show); return $true }
+    'taskbar.peek' { [SurfNative.Win]::ShowTaskbar([bool]$a.show); return $true }
     'taskbar.pins' { return (Get-TaskbarPins) }
     'desktop.attach' { return [SurfNative.Desk]::Attach([long]$a.hwnd, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h) }
     'desktop.detach' { [SurfNative.Desk]::Detach([long]$a.hwnd); return $true }
