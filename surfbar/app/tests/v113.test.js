@@ -69,7 +69,7 @@ test('stored profiles are validated like live settings', () => {
 test('renderer runs the profile actions and Settings lists them', () => {
   const a = src('renderer/app.js');
   for (const t of ['profileSave', 'profileApply', 'profileDelete']) assert.ok(a.includes(`case '${t}'`), t);
-  assert.ok(a.includes('<div class="sect">Perfiles</div>'));
+  assert.ok(a.includes("sect('Mis temas')"));
 });
 
 test('wheel on the bar: volume, Ctrl for brightness, never over app icons or widgets that use the wheel', () => {

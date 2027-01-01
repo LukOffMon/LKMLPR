@@ -1,5 +1,26 @@
 # SurfBar — cambios
 
+## 9.3.0
+**Ventanas completas, y el tema y el fondo por fin van juntos.**
+
+### Ventanas
+- **Lo de abajo ya no se corta.** SurfBar le pide a Windows el espacio de sus barras, y cada ventana maximizada se ajusta por los cuatro lados al espacio libre de su pantalla. También con la barra de Windows a un lado.
+- **Sin pelear con Windows.** Antes cambiaba el espacio una y otra vez; ahora lo pide una vez y respeta lo que Windows reserve.
+- **Aviso si queda un hueco.** Si Windows no deja ocultar su barra, SurfBar te lo dice y te lleva al ajuste que lo arregla.
+- **Paneles y Archivos** se quedan dentro de la pantalla, también en pantallas chicas o verticales.
+
+### Tema y fondo
+- **Una sola sección.** Temas, color, fondo y «Mis temas» (antes «Perfiles») están en Ajustes → Tema y fondo. La barra superior, las esquinas y el Explorador quedaron en «Ventanas».
+- **Un tema es el punto de partida.** Si después cambias algo, lo demás se queda igual. Verás «Violeta · con cambios» y un botón para volver al tema.
+- **Un solo fondo a la vez:** el de Windows, una imagen o uno animado. El reloj y el visualizador van encima y no lo cambian.
+- **El color sale de un solo lugar:** del tema, de tu fondo, de Windows o uno propio.
+- **Deshacer y «Volver a mi aspecto»** conservan lo que cambiaste después.
+- Un tema ya no oculta la barra de Windows ni enciende la barra superior.
+
+### Aspecto
+- **Barra, con vista previa.** Ves los cambios mientras los haces. Hay tres estilos listos: Bahía, Arena y Abisal.
+- **Mejor acabado** en paneles, Archivos, gadgets y barra superior: espacios, contraste y textos grandes.
+
 ## 9.2.1
 **SurfBar ya no tapa tus ventanas.**
 

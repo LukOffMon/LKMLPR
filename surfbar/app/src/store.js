@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { PIC } = require('./gallery-store');
-const { sanitizeOs, OS_DEFAULTS } = require('./renderer/os.js');
+const { migrateLook, sanitizeOs, OS_DEFAULTS } = require('./renderer/os.js');
 const { BROWSER_IDS } = require('./browser.js');
 const { ENGINES, GADGETS, PROFILE_KEYS, PROFILE_MAX, profileName, norm } = require('./renderer/core.js');
 const X = require('./renderer/extras.js');
@@ -147,7 +147,7 @@ function sanitize(s) {
   o.browser = o.browser === 'system' || BROWSER_IDS.includes(o.browser) ? o.browser : 'firefox';
   delete o.marea; // the Firefox extension, removed in 2.3
   o.profiles = sanitizeProfiles(o.profiles);
-  return X.cleanOptions(o);
+  return migrateLook(X.cleanOptions(o));
 }
 
 // Profiles: [{ name, s }] where s holds only PROFILE_KEYS, each value checked by the same rules as the live

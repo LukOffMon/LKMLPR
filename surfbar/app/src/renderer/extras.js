@@ -123,13 +123,6 @@
     if (s.dailyAccent) { const c = DAILY[dayOfYear(now) % DAILY.length]; if (s.accent !== c) p.accent = c; }
     return Object.keys(p).length ? p : null;
   }
-  // choosing by hand what the clock was choosing turns the clock's turn off
-  function byHand(patch, before) {
-    const out = { ...patch };
-    if ('theme' in patch && before.dayTheme && !('dayTheme' in patch)) out.dayTheme = false;
-    if (('accent' in patch || patch.wallColors === true) && before.dailyAccent && !('dailyAccent' in patch)) out.dailyAccent = false;
-    return out;
-  }
   function dueRoutines(list, ev) {
     return (list || []).filter((r) => {
       if (!r.on || r.when !== ev.kind) return false;
@@ -389,5 +382,5 @@
   }
   const qrPath = (t) => t.map((row, r) => row.map((x, c) => (x ? `M${c + 4} ${r + 4}h1v1h-1z` : '')).join('')).join('');
 
-  return { OPTIONS, OPT_DEFAULTS, WHEN, CMDS, TRICKS, WORDS, cleanOptions, dateText, clockWords, quietNow, timely, byHand, dueRoutines, interpret, words, morse, strength, contrast, holidays, fixText, themeCode, readTheme, markdown, workReport, stopWork, dur, iso, qr, qrPath, rs, bch, MASK, DAILY };
+  return { OPTIONS, OPT_DEFAULTS, WHEN, CMDS, TRICKS, WORDS, cleanOptions, dateText, clockWords, quietNow, timely, dueRoutines, interpret, words, morse, strength, contrast, holidays, fixText, themeCode, readTheme, markdown, workReport, stopWork, dur, iso, qr, qrPath, rs, bch, MASK, DAILY };
 });

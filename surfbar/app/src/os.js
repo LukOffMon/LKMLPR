@@ -207,15 +207,8 @@ function createOs(d) {
   }
 
   // ---------------------------------------------------------------- looks
-  function applyLook(id) {
-    const p = O.lookPatch(id, S()); if (!p) throw new Error('Ese sistema no existe');
-    if (!store.data.lookBefore) { store.data.lookBefore = O.lookSnapshot(S()); store.saveData(); } // only the user's own look is kept, not the previous system
-    d.updateSettings(p); return true;
-  }
-  function undoLook() {
-    const b = store.data.lookBefore; if (!b) throw new Error('Ya tienes tu propio aspecto');
-    store.data.lookBefore = null; store.saveData(); d.updateSettings(O.lookRestore(b, S())); return true;
-  }
+  const looks = O.lookHistory(S, store.data, () => store.saveData(), (p) => d.updateSettings(p, { restore: true }));
+
 
   // ---------------------------------------------------------------- hot corners and rest
   let inCorner = '', armed = true, cornerTimer = null, restTimer = null;
@@ -246,7 +239,7 @@ function createOs(d) {
   const strs = (l) => (Array.isArray(l) ? l.filter((p) => typeof p === 'string' && path.isAbsolute(p)) : []);
   const ops = {
     files: (p) => { openFiles(typeof p === 'string' ? p : ''); return true; }, launcher: () => openStage('launcher'), overview: () => openStage('overview'), rest: () => openStage('rest'), boot: () => openStage('boot'),
-    look: applyLook, lookUndo: undoLook, set: (p) => { d.updateSettings({ os: { ...OS(), ...p } }); return true; },
+    look: looks.change, lookUndo: () => looks.change(), lookStep: looks.undo, set: (p) => { d.updateSettings({ os: { ...OS(), ...p } }); return true; },
     tile, arrange, untile, only, pin, fade, monitor, sceneSave, sceneApply, sceneDelete: (n) => { store.data.scenes = scenes().filter((s) => s.name !== n); store.saveData(); return true; },
     shots,
     shelf: (op, l) => x.shelf(['add', 'remove', 'clear'].includes(op) ? op : '', strs(l)),
@@ -334,7 +327,7 @@ function createOs(d) {
     h('x:terminal', (p) => { const dir = one(p); if (!fs.statSync(dir).isDirectory()) throw new Error('No es una carpeta'); const cp = require('child_process'); const c = cp.spawn('wt.exe', ['-d', dir], { detached: true, stdio: 'ignore' }); c.on('error', () => cp.spawn('cmd.exe', ['/c', 'start', 'powershell.exe'], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true }).unref()); c.unref(); return true; });
     // pictures are decoded in the window (it knows WebP, BMP and which side is up in a phone photo); here they are only read and saved
     h('x:bytes', async (p) => { if ((await fs.promises.stat(one(p))).size > 2e8) throw new Error('Esa imagen es demasiado grande'); return fs.promises.readFile(p); });
-    h('x:wallpaper', (jpg) => { d.updateSettings({ wallpaper: { ...S().wallpaper, enabled: true, style: 'gallery', pic: d.gallery().addMine(jpg) } }); return true; });
+    h('x:wallpaper', (jpg) => { d.updateSettings({ wallpaper: O.chooseWall(S().wallpaper, { style: 'gallery', pic: d.gallery().addMine(jpg) }) }); return true; });
     // a smaller or converted copy, next to the original, which is never touched
     h('x:image', (p, o, bytes) => x.saveCopy(one(p), (o.width ? ` ${o.width | 0}px` : '') + (o.format === 'png' ? '.png' : '.jpg'), Buffer.from(bytes)));
     h('x:paint', (l, c, png) => { const ps = strs(l); return (async () => { for (const p of ps) await x.paint(p, c, png); return ps.length; })(); });

@@ -104,6 +104,21 @@ const OUT = process.argv[2] && path.resolve(process.argv[2]); if (OUT) fs.mkdirS
     ok(`section ${t}: fits`, r.wide <= 0 && !r.cut.length, r); ok(`section ${t}: names`, !r.mute.length, r.mute);
     if (OUT) { await p.screenshot({ path: path.join(OUT, `set-${t}.png`) }); if (await p.evaluate(() => { const x = document.querySelector('.tabpane'); return x.scrollHeight > x.clientHeight * 1.5; })) { await p.evaluate(() => { const x = document.querySelector('.tabpane'); x.scrollTop = x.scrollHeight; }); await p.waitForTimeout(150); await p.screenshot({ path: path.join(OUT, `set-${t}-2.png`) }); } }
   }
+  // one theme, one background and one color source at a time
+  await set({ position: 'bottom', textScale: 100 }); await open('look');
+  const state = () => p.evaluate(() => ({ theme: (document.querySelector('.osl.sel') || { dataset: {} }).dataset.l, grounds: document.querySelectorAll('.wcard2.sel, .gitem.sel').length, source: [...document.querySelectorAll('[data-k=colorSource] .sel')].map((x) => x.dataset.v).join(), back: !!document.querySelector('.lkback'), pic: SurfUI.settings.wallpaper.pic, accent: SurfUI.settings.accent }));
+  const first = await state();
+  await p.click('.osl[data-l=violeta]'); await p.waitForTimeout(300); let now = await state();
+  ok('theme chosen', now.theme === 'violeta' && now.grounds === 1 && now.source === 'theme' && !now.back, now);
+  await p.click('.gitem[data-pic="art:arcos-negro"] .gpick'); await p.waitForTimeout(200); now = await state();
+  ok('theme with changes', !now.theme && now.back && now.grounds === 1 && now.accent === '#a78bfa', now);
+  await p.click('.swatches [data-c="#ff3b3b"]'); await p.waitForTimeout(200); now = await state(); ok('own color', now.source === 'own' && now.accent === '#ff3b3b', now);
+  await p.click('[data-k=colorSource] [data-v=windows]'); await p.waitForTimeout(200); now = await state(); ok('color of Windows', now.source === 'windows' && now.accent === '#0078d4', now);
+  await p.click('.wcard2[data-s=photo]'); await p.waitForTimeout(200); await p.click('.lviz'); await p.waitForTimeout(200); now = await state(); ok('a layer keeps the background', now.grounds === 1 && await p.locator('.wcard2[data-s=photo].sel').count() === 1, now); await p.click('.lviz'); await p.waitForTimeout(150);
+  await p.click('.lkback'); await p.waitForTimeout(300); now = await state(); ok('back to the theme', now.theme === 'violeta' && now.source === 'theme', now);
+  await p.click('.toast:last-child button'); await p.waitForTimeout(300); now = await state(); ok('undo the theme', now.source === 'windows' && now.back, now);
+  await p.click('.osundo'); await p.waitForTimeout(300); now = await state(); ok('back to my look', !now.back && now.accent === '#0078d4', [first, now]);
+
   // A look is a single undo step, including the automatic modes a manual color turns off.
   await set({ position: 'bottom', theme: 'dark', reduceMotion: true, dockPlate: true, highContrast: false, dockMaterial: 'none', dayTheme: true, dailyAccent: true, glass: true, iconStyle: 'normal', dockSize: 90, radius: 90 });
   await open('appearance');

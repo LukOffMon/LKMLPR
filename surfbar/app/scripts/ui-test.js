@@ -122,6 +122,7 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
   }
   // 3.0: choosing a system from Ajustes, and the windows panel
   await p.evaluate(() => SurfUI.openPanel('settings', null, { force: true, tab: 'os' })); await p.waitForTimeout(900); await shot('46-sistema');
+  await p.evaluate(() => SurfUI.openPanel('settings', null, { force: true, tab: 'look' })); await p.waitForTimeout(600);
   await p.click('.osl[data-l=violeta]'); await p.waitForTimeout(400);
   if ((await p.evaluate(() => SurfUI.settings.accent)) !== '#a78bfa') errs.push('look not applied');
   await p.evaluate(() => SurfUI.openPanel('tiles', null, { force: true })); await p.waitForTimeout(600); await shot('47-ventanas'); await p.evaluate(() => SurfUI.closePanel());

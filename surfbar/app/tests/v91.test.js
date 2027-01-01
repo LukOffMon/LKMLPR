@@ -55,7 +55,8 @@ test('routines run at their time, on their day, and with their app', () => {
 test('the theme by hours and the daily color change only what is needed, and a choice by hand wins', () => {
   assert.deepEqual(X.timely({ dayTheme: true, theme: 'dark' }, new Date(2026, 0, 5, 12)), { theme: 'light' });
   assert.equal(X.timely({ dayTheme: true, theme: 'light' }, new Date(2026, 0, 5, 12)), null);
-  assert.equal(X.byHand({ theme: 'dark' }, { dayTheme: true }).dayTheme, false); assert.ok(!('dayTheme' in X.byHand({ radius: 3 }, { dayTheme: true })));
+  const { appearancePatch } = require('../src/renderer/os.js');
+  assert.equal(appearancePatch({ dayTheme: true }, { theme: 'dark' }).dayTheme, false); assert.ok(!('dayTheme' in appearancePatch({ dayTheme: true }, { radius: 3 })));
 });
 
 test('aliases do not loop, and chains stop at what is not understood', () => {

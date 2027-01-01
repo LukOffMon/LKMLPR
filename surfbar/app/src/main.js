@@ -10,6 +10,7 @@ const { createStore, turboController, cleanWork, cleanAlarms, DEFAULTS } = requi
 const layout = require('./layout');
 const C = require('./renderer/core.js');
 const X = require('./renderer/extras.js');
+const O = require('./renderer/os.js');
 const { createBackups } = require('./backups');
 const { createPlatform, isWin } = require('./platform');
 const { FileIndex } = require('./files');
@@ -97,6 +98,13 @@ function layoutWindow() {
 }
 
 // ---------------------------------------------------------------- Windows taskbar
+let taskbarGap = false, gapAnnounced = false, dockReady = false;
+function reportTaskbarGap(gap) {
+  taskbarGap = gap;
+  if (!dockReady) return;
+  send('toast', { taskbarGap, announce: gap && !gapAnnounced });
+  if (gap) gapAnnounced = true;
+}
 async function applyTaskbar() {
   if (!isWin || quitting) return;
   const s = store.settings;
@@ -128,6 +136,11 @@ async function applyTaskbar() {
   } catch (e) { console.error('taskbar', e.message); }
   applyWinKey();
   relayout();
+  if (!selfTestOut && !quitting) {
+    const state = s.hideTaskbar ? await platform.taskbarGet().catch(() => null) : null;
+    if (s.hideTaskbar === store.settings.hideTaskbar && (!s.hideTaskbar || state))
+      reportTaskbarGap(O.taskbarRefused(s.hideTaskbar, state, selfTestOut));
+  }
 }
 
 // Only real display changes (resolution, scaling, rotation) re-apply the taskbar setup. A pure work-area change is
@@ -276,12 +289,19 @@ function openPanel(name, opts) {
 }
 
 // ---------------------------------------------------------------- settings
+const windowsAccent = () => { try { const c = systemPreferences.getAccentColor(); return /^[0-9a-f]{6}/i.test(c) ? '#' + c.slice(0, 6).toLowerCase() : null; } catch { return null; } };
 function updateSettings(patch, opts = {}) {
   const before = store.settings;
-  // picking a color by hand ends "colors from the wallpaper"; turning that off drops the tint
-  if ('accent' in patch && !opts.fromWall && before.wallColors && patch.wallColors !== true) patch = { ...patch, wallColors: false };
-  if (patch.wallColors === false) patch = { ...patch, wallPalette: null };
-  if (patch.wallColors === true) setTimeout(() => applyWallColors(true, true), 0);
+  if (!opts.automatic && !opts.restore) {
+    patch = O.appearancePatch(before, patch);
+    if (patch.accentFromWindows) {
+      const accent = windowsAccent();
+      if (accent) patch.accent = accent;
+      else send('toast', { text: 'Windows no informa un color de acento', error: true });
+    }
+    if (patch.dailyAccent || patch.dayTheme) Object.assign(patch, X.timely({ ...before, ...patch }, new Date()));
+    if (patch.wallColors) setTimeout(() => applyWallColors(true, true), 0);
+  }
   // the top bar lives in the room SurfBar reserves, so it goes with replacing the Windows taskbar
   if (patch.os && patch.os.topbar && !before.os.topbar && patch.hideTaskbar !== true && !before.hideTaskbar) patch = { ...patch, hideTaskbar: true };
   if (patch.hideTaskbar === false && (patch.os || before.os).topbar) patch = { ...patch, os: { ...(patch.os || before.os), topbar: false } };
@@ -303,7 +323,8 @@ function updateSettings(patch, opts = {}) {
   if ('desktopCanvas' in patch) { applyCanvas(); if (patch.desktopCanvas === false && canvasMoved) platform.canvasCenter(false).catch(() => {}); }
   if ('widgets' in patch || 'trayHost' in patch) applyTrayHost();
   if ('shortcuts' in patch) registerExtraShortcuts();
-  if ('wallpaper' in patch || ('accent' in patch && s.wallpaper.enabled)) applyWallpaper();
+  if ('wallpaper' in patch) applyWallpaper();
+  else if ('accent' in patch && s.wallpaper.enabled) wallSettings();
   if ('glass' in patch || 'displayId' in patch) sendGlass();
   if (gadgets && ('gadgetsShown' in patch || 'gadgetOpacity' in patch)) gadgets.applyVisibility();
   // move SurfBar's window together with the bar; re-reserving the work area can wait
@@ -828,12 +849,8 @@ function partMetrics() {
 // ---------------------------------------------------------------- IPC
 function ipc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
-  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus, work: store.data.work, alarms: store.data.alarms }, defaults: DEFAULTS, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia, liquid: player ? liquidState() : null }));
-  h('settings:set', (patch) => {
-    const s = updateSettings(X.byHand(patch || {}, store.settings));
-    if (s.dayTheme || s.dailyAccent) { const p = X.timely(s, new Date()); if (p) return updateSettings(p); }
-    return s;
-  });
+  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus, work: store.data.work, alarms: store.data.alarms }, defaults: DEFAULTS, platform: { isWin, taskbarGap, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia, liquid: player ? liquidState() : null }));
+  h('settings:set', (patch, restore) => updateSettings(patch || {}, { restore: restore === true }));
   h('settings:reset', () => { const s = store.resetAppearance(); send('settings', s); applyTaskbar(); return s; });
   ipcMain.handle('data:set', async (e, key, value) => {
     if (key === 'events' && Array.isArray(value)) store.data.events = value.slice(0, 5000);
@@ -887,10 +904,10 @@ function ipc() {
   // wallpaper gallery: pictures arrive already decoded and re-encoded as JPEG by SurfBar's own window
   h('gallery:mine', () => gallery.mine().map((x) => { const img = nativeImage.createFromPath(x.file); return { id: x.id, thumb: img.isEmpty() ? '' : 'data:image/jpeg;base64,' + img.resize({ width: 320, quality: 'good' }).toJPEG(80).toString('base64') }; }));
   h('gallery:add', (bytes) => gallery.addMine(bytes));
-  h('gallery:art', (id, w, h2, bytes) => { gallery.saveArt(id, w, h2, bytes); applyWallpaper(); return true; });
+  h('gallery:art', (id, w, h2, bytes) => { gallery.saveArt(id, w, h2, bytes); if (store.settings.wallpaper.pic === 'art:' + id && O.background(store.settings.wallpaper) === 'gallery') applyWallpaper(); return true; });
   h('gallery:remove', (pic) => {
     const w = store.settings.wallpaper;
-    if (w.pic === pic) updateSettings({ wallpaper: { ...w, pic: '', style: w.style === 'gallery' ? 'photo' : w.style } });
+    if (w.pic === pic) updateSettings({ wallpaper: O.background(w) === 'gallery' ? O.chooseWall(w, { style: 'photo', pic: '' }) : { ...w, pic: '' } });
     return gallery.removeMine(pic);
   });
   h('files:search', (q) => files.search(q, 7));
@@ -998,7 +1015,7 @@ function ipc() {
       // audio bars on the desktop: your own wallpaper underneath, the bars along the bottom
       case 'wallViz': {
         const w = store.settings.wallpaper;
-        updateSettings({ wallpaper: { ...w, enabled: true, viz: true, style: w.enabled ? w.style : 'photo' } });
+        updateSettings({ wallpaper: O.chooseWall(w, { viz: true }) });
         return true;
       }
       case 'downloads': return osx.openPath(app.getPath('downloads'));
@@ -1155,7 +1172,7 @@ function ipc() {
   h('snippets:set', (list) => { if (!Array.isArray(list)) return false; store.data.snippets = list.filter((x) => typeof x === 'string').map((x) => x.slice(0, 5000)).slice(0, 50); store.saveData(); return true; });
   h('sys:brightness', async (v) => (v == null ? platform.brightness() : platform.setBrightness(Math.max(0, Math.min(100, Math.round(v))))));
   h('sys:displays', () => screen.getAllDisplays().map((d, i) => ({ id: d.id, label: d.label || `Pantalla ${i + 1}`, primary: d.id === screen.getPrimaryDisplay().id, size: `${d.size.width}×${d.size.height}` })));
-  h('sys:accent', () => { try { const c = systemPreferences.getAccentColor(); return /^[0-9a-f]{6}/i.test(c) ? '#' + c.slice(0, 6).toLowerCase() : null; } catch { return null; } });
+  h('sys:accent', windowsAccent);
   h('app:diagnostics', async () => {
     let mem = 0; try { for (const m of app.getAppMetrics()) mem += (m.memory && m.memory.workingSetSize) || 0; } catch { /* unsupported */ }
     const avg = tickMs.length ? Math.round(tickMs.reduce((a, b) => a + b, 0) / tickMs.length) : null;
@@ -1355,6 +1372,11 @@ async function applyWallpaper() {
     if (w.enabled && !isWin) send('toast', { text: 'El fondo animado solo funciona en Windows', error: true });
     return;
   }
+  // Wait for the final picture before showing a window or sending a fallback image.
+  if (w.style === 'gallery' && w.pic.startsWith('art:') && !galleryPath()) {
+    send('gallery:need', { id: w.pic.slice(4), ...wallSize() });
+    return;
+  }
   if (!wallWin || wallWin.isDestroyed()) {
     const d = targetDisplay();
     wallWin = new BrowserWindow({
@@ -1368,17 +1390,18 @@ async function applyWallpaper() {
     let ok = false;
     try { ok = await platform.desktopAttach({ hwnd, ...wallRect() }); } catch (e) { console.error('wallpaper attach', e.message); }
     if (!ok) { wallWin.destroy(); wallWin = null; send('toast', { text: 'Windows no permitió poner el fondo animado detrás de los iconos', error: true }); updateSettings({ wallpaper: { ...w, enabled: false } }); return; }
-    wallWin.showInactive();
+
     wallImageStamp = ''; wallSongSig = ''; // a new window has no picture yet
     wallPaused = false; pauseDesktop();
   }
   const now = store.settings.wallpaper; // it may have changed while the window was opening
   if (now.style === 'gallery' && !galleryPath()) {
     if (now.pic.startsWith('art:')) send('gallery:need', { id: now.pic.slice(4), ...wallSize() }); // drawn once per screen size, then kept
-    else { send('toast', { text: 'Esa imagen ya no está en tu galería', error: true }); updateSettings({ wallpaper: { ...now, style: 'photo', pic: '' } }); return; }
+    else { send('toast', { text: 'Esa imagen ya no está en tu galería', error: true }); updateSettings({ wallpaper: O.chooseWall(now, { style: 'photo', pic: '' }) }); return; }
   }
   wallSettings(); wallSong();
   if (now.style === 'photo' || now.style === 'gallery') sendWallImage();
+  if (!wallWin.isVisible()) wallWin.showInactive();
   watchWallpaper();
 }
 
@@ -1413,7 +1436,7 @@ function applyWallColors(force, announce, cached) {
   try { const img = cached || nativeImage.createFromPath(p); if (!img.isEmpty()) pal = C.paletteFromPixels(img.resize({ width: 120, quality: 'good' }).toBitmap()); } catch (e) { console.warn('wallpaper colors', e.message); }
   if (!pal || !pal.accent) { if (announce) send('toast', { text: 'Tu fondo casi no tiene color: dejé el acento como estaba' }); return null; }
   const next = { accent: pal.accent, surface: pal.surface, panel: pal.panel };
-  if (JSON.stringify(next) !== JSON.stringify(s.wallPalette) || s.accent !== pal.accent) updateSettings({ accent: pal.accent, wallPalette: next }, { fromWall: true });
+  if (JSON.stringify(next) !== JSON.stringify(s.wallPalette) || s.accent !== pal.accent) updateSettings({ accent: pal.accent, wallPalette: next }, { automatic: true });
   return next;
 }
 let wallSeen = 0, watchedPath = '';
@@ -1866,7 +1889,10 @@ function onClock() {
   const now = new Date(), at = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   if (at === clockAt) return;
   clockAt = at;
-  const p = X.timely(store.settings, now); if (p) updateSettings(p);
+  const p = X.timely(store.settings, now) || {};
+  const accent = store.settings.accentFromWindows && windowsAccent();
+  if (accent && accent !== store.settings.accent) p.accent = accent;
+  if (Object.keys(p).length) updateSettings(p, { automatic: true });
   runRoutines({ kind: 'time', at, day: now.getDay() || 7 });
   if (store.settings.autoBackup && !backups.has(todayKey())) { try { backups.save(todayKey(), backupText()); } catch (e) { console.error('backup', e.message); } }
 }
@@ -1942,6 +1968,7 @@ async function boot() {
     }
     else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); applyCanvas(); applyAttention(); applyHand(); applyTaskbar(); }
   });
+  win.webContents.once('did-finish-load', () => { dockReady = true; if (taskbarGap) reportTaskbarGap(true); });
   win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
   win.webContents.once('did-finish-load', () => setTimeout(announceUpdate, 3000));
   { const t = C.cliRunText(argv); if (t) win.webContents.once('did-finish-load', () => setTimeout(() => send('cli:run', t), 2500)); }

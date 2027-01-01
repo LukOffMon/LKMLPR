@@ -814,7 +814,7 @@
   // ctx: { settings, toggles: {id: bool}, volume }
   // Profiles: a named snapshot of how SurfBar looks (colors, bar, widgets, animated background), to switch
   // between "trabajo", "noche" or "juego" in one step. Only these keys are saved and restored.
-  const PROFILE_KEYS = ['accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockStyle', 'autoHideDock', 'glass', 'glassBlur', 'glassShine', 'iconStyle', 'wallColors', 'accentFromWindows', 'wallpaper', 'widgets', 'compact', 'textScale', 'gadgetsShown', 'dockGap', 'dockPlate', 'dockFont', 'iconSpace', 'iconShape', 'iconGray', 'runMark', 'magReach', 'dimIdle', 'dateStyle'];
+  const PROFILE_KEYS = ['colorSource', 'dailyAccent', 'dayTheme', 'accent', 'radius', 'dockSize', 'magnification', 'opacity', 'theme', 'position', 'dockStyle', 'autoHideDock', 'glass', 'glassBlur', 'glassShine', 'iconStyle', 'wallColors', 'accentFromWindows', 'wallpaper', 'widgets', 'compact', 'textScale', 'gadgetsShown', 'dockGap', 'dockPlate', 'dockFont', 'iconSpace', 'iconShape', 'iconGray', 'runMark', 'magReach', 'dimIdle', 'dateStyle'];
   const PROFILE_MAX = 8;
   const profileName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 24);
   function profileSnapshot(settings) {
@@ -1375,7 +1375,7 @@
       if (p) push({ key: `profile:use:${norm(p.name)}`, type: 'profileApply', name: p.name, icon: 'spark', title: `Usar el perfil «${p.name}»`, sub: 'Perfil · cambia colores, barra, widgets y fondo', primary: 'Usar', done: `Perfil «${p.name}»` });
       else if (profileName(pm[1])) push({ key: 'profile:new', type: 'profileSave', name: profileName(pm[1]), icon: 'spark', title: `Guardar cómo se ve ahora como «${profileName(pm[1])}»`, sub: 'Perfil · ese perfil aún no existe', primary: 'Guardar', done: 'Perfil guardado' });
     }
-    if (/^(perfiles|mis perfiles|profiles)$/.test(q)) push({ key: 'panel:profiles', type: 'panel', panel: 'settings', opts: { tab: 'look' }, icon: 'spark', title: 'Ver mis perfiles', sub: profiles.length ? profiles.map((p) => p.name).join(' · ') : 'Aún no tienes perfiles: escribe «guarda perfil trabajo»', primary: 'Abrir' });
+    if (/^(mis temas|temas guardados|perfiles|mis perfiles|profiles)$/.test(q)) push({ key: 'panel:profiles', type: 'panel', panel: 'settings', opts: { tab: 'look', focus: 'profiles' }, icon: 'spark', title: 'Mis temas guardados', sub: profiles.length ? profiles.map((p) => p.name).join(' · ') : 'Aún no tienes perfiles: escribe «guarda perfil trabajo»', primary: 'Abrir' });
     else if (profiles.length && q.length >= 3) for (const p of profiles) if (norm(p.name) === q) push({ key: `profile:use:${norm(p.name)}`, type: 'profileApply', name: p.name, icon: 'spark', title: `Usar el perfil «${p.name}»`, sub: 'Perfil', primary: 'Usar', done: `Perfil «${p.name}»` });
   
   }
