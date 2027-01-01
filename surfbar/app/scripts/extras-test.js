@@ -104,6 +104,82 @@ const OUT = process.argv[2] && path.resolve(process.argv[2]); if (OUT) fs.mkdirS
     ok(`section ${t}: fits`, r.wide <= 0 && !r.cut.length, r); ok(`section ${t}: names`, !r.mute.length, r.mute);
     if (OUT) { await p.screenshot({ path: path.join(OUT, `set-${t}.png`) }); if (await p.evaluate(() => { const x = document.querySelector('.tabpane'); return x.scrollHeight > x.clientHeight * 1.5; })) { await p.evaluate(() => { const x = document.querySelector('.tabpane'); x.scrollTop = x.scrollHeight; }); await p.waitForTimeout(150); await p.screenshot({ path: path.join(OUT, `set-${t}-2.png`) }); } }
   }
+  // one theme, one background and one color source at a time
+  await set({ position: 'bottom', textScale: 100 }); await open('look');
+  const state = () => p.evaluate(() => ({ theme: (document.querySelector('.osl.sel') || { dataset: {} }).dataset.l, grounds: document.querySelectorAll('.wcard2.sel, .gitem.sel').length, source: [...document.querySelectorAll('[data-k=colorSource] .sel')].map((x) => x.dataset.v).join(), back: !!document.querySelector('.lkback'), pic: SurfUI.settings.wallpaper.pic, accent: SurfUI.settings.accent }));
+  const first = await state();
+  await p.click('.osl[data-l=violeta]'); await p.waitForTimeout(300); let now = await state();
+  ok('theme chosen', now.theme === 'violeta' && now.grounds === 1 && now.source === 'theme' && !now.back, now);
+  await p.click('.gitem[data-pic="art:arcos-negro"] .gpick'); await p.waitForTimeout(200); now = await state();
+  ok('theme with changes', !now.theme && now.back && now.grounds === 1 && now.accent === '#a78bfa', now);
+  await p.click('.swatches [data-c="#ff3b3b"]'); await p.waitForTimeout(200); now = await state(); ok('own color', now.source === 'own' && now.accent === '#ff3b3b', now);
+  await p.click('[data-k=colorSource] [data-v=windows]'); await p.waitForTimeout(200); now = await state(); ok('color of Windows', now.source === 'windows' && now.accent === '#0078d4', now);
+  await p.click('.wcard2[data-s=photo]'); await p.waitForTimeout(200); await p.click('.lviz'); await p.waitForTimeout(200); now = await state(); ok('a layer keeps the background', now.grounds === 1 && await p.locator('.wcard2[data-s=photo].sel').count() === 1, now); await p.click('.lviz'); await p.waitForTimeout(150);
+  await p.click('.lkback'); await p.waitForTimeout(300); now = await state(); ok('back to the theme', now.theme === 'violeta' && now.source === 'theme', now);
+  await p.click('.toast:last-child button'); await p.waitForTimeout(300); now = await state(); ok('undo the theme', now.source === 'windows' && now.back, now);
+  await p.click('.osundo'); await p.waitForTimeout(300); now = await state(); ok('back to my look', !now.back && now.accent === '#0078d4', [first, now]);
+
+  // A look is a single undo step, including the automatic modes a manual color turns off.
+  await set({ position: 'bottom', theme: 'dark', reduceMotion: true, dockPlate: true, highContrast: false, dockMaterial: 'none', dayTheme: true, dailyAccent: true, glass: true, iconStyle: 'normal', dockSize: 90, radius: 90 });
+  await open('appearance');
+  const snapshot = () => p.evaluate(() => ['accent', 'theme', 'radius', 'dockSize', 'glass', 'opacity', 'dockPlate', 'dockMaterial', 'iconStyle', 'dayTheme', 'dailyAccent'].map((k) => SurfUI.settings[k]));
+  const preview = () => p.evaluate(() => {
+    const style = (s) => getComputedStyle(document.querySelector('.barSample ' + s));
+    return [style('.plate').background, style('.plate').borderRadius, style('.plate').height, style('.mat').display, style('.app').background, style('.app').getPropertyValue('--accent')];
+  });
+  const initial = await snapshot(), sample = await preview();
+  ok('sample is decorative', await p.getAttribute('.barScene', 'aria-hidden') === 'true' && !(await p.locator('.barScene button, .barScene [tabindex]').count()));
+  await p.focus('[data-look="0"]');
+  await p.keyboard.press('End'); await p.keyboard.press('Enter');
+  await p.waitForTimeout(120);
+  const changed = await preview();
+  ok('keyboard chooses a look', await p.getAttribute('[data-look="2"]', 'aria-pressed') === 'true' && !(await get('dayTheme')) && !(await get('dailyAccent')));
+  ok('preview follows plate, corners, height, texture, icons and color', sample.every((v, i) => v !== changed[i]), [sample, changed]);
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(120);
+  ok('undo restores the full look', JSON.stringify(await snapshot()) === JSON.stringify(initial) && JSON.stringify(await preview()) === JSON.stringify(sample));
+  await p.focus('[data-k=iconStyle] [data-v=normal]'); await p.keyboard.press('ArrowRight'); await p.keyboard.press('Space');
+  ok('keyboard chooses an icon style', await get('iconStyle') === 'glass' && await p.getAttribute('[data-k=iconStyle] [data-v=glass]', 'aria-pressed') === 'true');
+  await p.click('.srow:has([data-k=iconStyle]) .rdef');
+  ok('reset one option', await get('iconStyle') === 'normal');
+  await p.click('.phead .undo'); ok('undo one reset', await get('iconStyle') === 'glass');
+
+  for (const [width, height] of [[1024, 768], [1366, 768], [768, 1360], [1920, 1080], [2560, 1440]]) {
+    await p.setViewportSize({ width, height });
+    for (const position of ['left', 'right', 'top', 'bottom']) {
+      await set({ position, textScale: 130, dockGap: 40, dockSize: 100, theme: position === 'left' ? 'light' : 'dark', highContrast: position === 'top' });
+      await p.waitForTimeout(100);
+      for (const name of ['calendar', 'start', 'search']) {
+        const fits = await p.evaluate(async (n) => {
+          SurfUI.openPanel(n, null, { force: true });
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const panel = document.querySelector('.panel:not(.out, .warm)'), rect = panel.getBoundingClientRect();
+          return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight && panel.scrollWidth <= panel.clientWidth + 1;
+        }, name);
+        ok([width, height, position, name].join(' '), fits);
+      }
+      for (const tab of ['appearance', 'look', 'os']) {
+        await open(tab);
+        const issues = await p.evaluate(() => {
+          const panel = document.querySelector('.settings:not(.out)'), box = panel.getBoundingClientRect(), errors = [];
+          if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) errors.push(box.toJSON());
+          for (const x of panel.querySelectorAll('.tabs, .tabpane, .jump, .barScene, .srow, .srow .t, .segctl, button')) {
+            if (x.scrollWidth > x.clientWidth + 1) errors.push(x.className + ' ' + x.textContent.slice(0, 32));
+          }
+          const pane = panel.querySelector('.tabpane');
+          if (panel.querySelector('.tabs .sel').dataset.k === 'appearance') {
+            const glass = [...panel.querySelectorAll('.jump button')].find((x) => x.textContent === 'Vidrio');
+            glass.click();
+            const heading = document.activeElement.getBoundingClientRect();
+            if (document.activeElement.textContent !== 'Vidrio' || heading.top < pane.getBoundingClientRect().top || heading.bottom > pane.getBoundingClientRect().bottom) errors.push('jump at 130%');
+          }
+          pane.scrollTop = pane.scrollHeight;
+          if (pane.clientHeight < 100 || pane.lastElementChild.getBoundingClientRect().bottom > pane.getBoundingClientRect().bottom + 1) errors.push('end unreachable');
+          return errors;
+        });
+        ok([width, height, position, tab].join(' '), !issues.length, issues);
+      }
+    }
+  }
   await b.close();
   console.log(bad.length ? bad.map((x) => 'FAIL ' + x).join('\n') : 'ok', `· ${n} checks`);
   process.exit(bad.length ? 1 : 0);

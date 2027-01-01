@@ -11,7 +11,7 @@ const top = (q) => { const r = C.interpret(q, { settings: sanitize({}), apps: []
 
 test('every look names a real picture and writes settings the store accepts as they are', () => {
   assert.ok(Object.keys(O.LOOKS).length >= 10); const ids = new Set(G.LIST.map((x) => (typeof x === 'string' ? x : x.id)).map((x) => x.replace(/^art:/, '')));
-  for (const [id, l] of Object.entries(O.LOOKS)) { assert.ok(ids.has(l.pic.slice(4)), l.pic); const s0 = sanitize({}), p = O.lookPatch(id, s0), s = sanitize({ ...s0, ...p }); for (const k of Object.keys(l.s)) assert.equal(s[k], l.s[k], `${id}.${k}`); assert.equal(s.wallpaper.pic, l.pic); assert.equal(s.os.look, id); assert.equal(s.os.topbar, true); assert.equal(s.hideTaskbar, true); }
+  for (const [id, l] of Object.entries(O.LOOKS)) { assert.ok(ids.has(l.pic.slice(4)), l.pic); const s0 = sanitize({}), p = O.lookPatch(id, s0), s = sanitize({ ...s0, ...p }); for (const k of Object.keys(l.s)) assert.equal(s[k], l.s[k], `${id}.${k}`); assert.equal(s.wallpaper.pic, l.pic); assert.equal(s.os.look, id); assert.equal(s.os.topbar, s0.os.topbar); assert.equal(s.hideTaskbar, s0.hideTaskbar); }
   assert.equal(O.lookPatch('nope', sanitize({})), null);
 });
 test('undoing a look restores every key it touched', () => {
@@ -43,7 +43,7 @@ test('the top bar takes its strip from the work area', () => {
 });
 test('typed orders reach the new features and leave the old ones alone', () => {
   for (const [q, op, arg] of [['archivos', 'files', null], ['C:\\Users', 'files', 'C:\\Users'], ['lanzador', 'launcher', null], ['vista general', 'overview', null], ['pantalla de descanso', 'rest', null], ['sistema violeta', 'look', 'violeta'], ['mi aspecto', 'lookUndo', null], ['mitad izquierda', 'tile', 'left'], ['solo esta ventana', 'only', null], ['siempre encima', 'pin', null], ['transparencia ventana 80', 'fade', 80], ['guarda ventanas como Trabajo', 'sceneSave', 'Trabajo'], ['escena trabajo', 'sceneApply', 'trabajo']]) { const a = top(q); assert.ok(a, q); assert.deepEqual([a.type, a.op, a.arg], ['os', op, arg], q); }
-  assert.equal(top('ventanas').panel, 'tiles'); assert.equal(top('sistemas').section, 'os');
+  assert.equal(top('ventanas').panel, 'tiles'); assert.equal(top('sistemas').section, 'look');
   for (const q of ['descanso', '12*8', 'descargas', 'escritorio enfoque', 'fondo olas']) assert.notEqual((top(q) || {}).type, 'os', q);
 });
 test('launcher categories', () => { for (const [n, c] of [['Mozilla Firefox', 'Internet'], ['Discord', 'Hablar'], ['Spotify', 'Música y video'], ['Visual Studio Code', 'Programar'], ['Calculadora', 'Sistema y más']]) assert.equal(O.category(n), c, n); });

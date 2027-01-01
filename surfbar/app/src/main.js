@@ -10,6 +10,7 @@ const { createStore, turboController, cleanWork, cleanAlarms, DEFAULTS } = requi
 const layout = require('./layout');
 const C = require('./renderer/core.js');
 const X = require('./renderer/extras.js');
+const O = require('./renderer/os.js');
 const { createBackups } = require('./backups');
 const { createPlatform, isWin } = require('./platform');
 const { FileIndex } = require('./files');
@@ -53,7 +54,7 @@ let taskbarApplied = false;
 let hotkeyRegistered = '';
 let screenLocked = false;
 let iconDir;
-let desiredWork = null, peekUntil = 0, workCheckedAt = 0, workBackoffUntil = 0, workFixes = [];
+let space = null, spaceDisplay = null, peekUntil = 0, workCheckedAt = 0;
 const clipHistory = [];
 let lastClip = '';
 
@@ -70,61 +71,90 @@ const send = (ch, payload) => {
 };
 const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-// A bar that hides itself reserves nothing: the 2 px it used to keep showed as a strip under maximized windows.
-function barMetrics(s) {
-  const bar = Math.round(30 + 34 * s.dockSize / 100);
-  return { bar, reserve: s.autoHideDock ? 0 : bar + (s.dockStyle === 'docked' ? 0 : 7 + s.dockGap) };
+const { barMetrics } = layout;
+function barSpace() {
+  const d = targetDisplay();
+  return layout.spaces(d, d.id === spaceDisplay ? space : null, store.settings.position, osx?.barReserve() || 0);
+}
+
+function relayout() {
+  layoutWindow(); osx?.layout(); island?.sync();
 }
 
 function targetDisplay() {
   const id = store && store.settings.displayId;
-  return (id && screen.getAllDisplays().find((d) => d.id === id)) || screen.getPrimaryDisplay();
+  return layout.target(id, screen.getAllDisplays(), screen.getPrimaryDisplay());
 }
 
 function layoutWindow() {
-  if (!win) return;
+  if (!win || win.isDestroyed()) return;
   const s = store.settings;
   const d = targetDisplay();
-  const area = s.hideTaskbar && isWin ? d.bounds : d.workArea;
+  const area = isWin ? barSpace().dock : d.workArea;
   const want = layout.windowRect(s.position, area);
   const cur = win.getBounds();
-  if (['x', 'y', 'width', 'height'].some((k) => Math.abs(cur[k] - want[k]) > 1)) win.setBounds(want); // 1: rounding at 125 % and 150 %
+  const outside = cur.x < area.x || cur.y < area.y || cur.x + cur.width > area.x + area.width || cur.y + cur.height > area.y + area.height;
+  if (outside || Object.keys(want).some(k => Math.abs(cur[k] - want[k]) > 1)) win.setBounds(want);
 }
 
 // ---------------------------------------------------------------- Windows taskbar
+let taskbarGap = false, gapAnnounced = false, dockReady = false;
+function reportTaskbarGap(gap) {
+  taskbarGap = gap;
+  if (!dockReady) return;
+  send('toast', { taskbarGap, announce: gap && !gapAnnounced });
+  if (gap) gapAnnounced = true;
+}
 async function applyTaskbar() {
-  if (!isWin) return;
+  if (!isWin || quitting) return;
   const s = store.settings;
   try {
-    if (s.hideTaskbar) {
-      if (!store.data.taskbar) {
+    if (!s.hideTaskbar && store.data.taskbar) {
+      await restoreTaskbar();
+      if (quitting || store.settings.hideTaskbar || store.data.taskbar) return;
+    }
+    if (s.hideTaskbar || !s.autoHideDock) {
+      if (s.hideTaskbar && !store.data.taskbar) {
+        if (space) await platform.releaseBars();
         const st = await platform.taskbarGet();
-        store.data.taskbar = { state: st.state, work: st.work };
+        if (quitting || !store.settings.hideTaskbar || store.data.taskbar) return;
+        store.data.taskbar = { state: st.state, work: st.work, primary: st.primary };
         store.saveData(true);
       }
       const d = targetDisplay();
-      const { reserve } = barMetrics(s);
-      const phys = screen.dipToScreenRect(null, d.bounds);
-      const r = Math.round(reserve * d.scaleFactor);
-      const work = layout.workArea(s.position, phys, r, Math.round((osx ? osx.barReserve() : 0) * d.scaleFactor));
-      await platform.taskbarHide(work, store.data.taskbar); // the helper keeps the original to undo a crash
-      desiredWork = work;
-      taskbarApplied = true;
-    } else if (taskbarApplied || store.data.taskbar) {
-      await restoreTaskbar();
+      const b = d.bounds;
+      const center = screen.dipToScreenPoint({ x: b.x + Math.floor(b.width / 2), y: b.y + Math.floor(b.height / 2) });
+      const work = { ...center, edges: layout.reservations(store.settings, d.scaleFactor, osx?.barReserve() || 0) };
+      space = s.hideTaskbar ? await platform.taskbarHide(work, store.data.taskbar) : await platform.reserveBars(work);
+      spaceDisplay = d.id;
+      workCheckedAt = 0;
+      taskbarApplied = s.hideTaskbar;
+    } else if (space) {
+      await platform.releaseBars();
+      space = null;
     }
   } catch (e) { console.error('taskbar', e.message); }
   applyWinKey();
-  layoutWindow();
+  relayout();
+  if (!selfTestOut && !quitting) {
+    const state = s.hideTaskbar ? await platform.taskbarGet().catch(() => null) : null;
+    if (s.hideTaskbar === store.settings.hideTaskbar && (!s.hideTaskbar || state))
+      reportTaskbarGap(O.taskbarRefused(s.hideTaskbar, state, selfTestOut));
+  }
 }
 
 // Only real display changes (resolution, scaling, rotation) re-apply the taskbar setup. A pure work-area change is
 // what SurfBar itself causes; reacting to it made a feedback loop that flooded Windows and made everything stutter.
-let displayTimer = null;
+let displayTimer = null, displayChanged = false;
 function onDisplayChange(_e, _d, changed) {
-  const real = (changed || []).some((m) => m !== 'workArea');
+  displayChanged = layout.refreshNeeded(displayChanged, changed);
   clearTimeout(displayTimer);
-  displayTimer = setTimeout(() => { layoutWindow(); if (osx) osx.layout(); if (real && store.settings.hideTaskbar) applyTaskbar(); }, 600);
+  displayTimer = setTimeout(() => {
+    const real = displayChanged;
+    displayChanged = false;
+    if (real) { space = null; applyTaskbar(); }
+    relayout();
+  }, 600);
 }
 function watchDisplays() { screen.on('display-metrics-changed', onDisplayChange); }
 
@@ -178,12 +208,13 @@ function refreshTray() {
 async function restoreTaskbar() {
   if (!isWin) return;
   const saved = store.data.taskbar;
+  if (!saved) { await platform.releaseBars(); space = null; return; }
   // When Windows is closing it may stop our helper first. The original state is then kept, so the next start does
   // not take the hidden bar for the original one.
-  try { await platform.taskbarRestore(saved ? saved.state : 2, saved ? saved.work : null); } catch (e) { console.error('restore taskbar', e.message); if (quitting && saved) return; }
+  try { await platform.taskbarRestore(saved.state ?? 2, saved.work, saved.primary); } catch (e) { console.error('restore taskbar', e.message); return; }
   store.data.taskbar = null; store.saveData(true);
   taskbarApplied = false;
-  desiredWork = null;
+  space = null;
 }
 
 // ---------------------------------------------------------------- window
@@ -258,12 +289,19 @@ function openPanel(name, opts) {
 }
 
 // ---------------------------------------------------------------- settings
+const windowsAccent = () => { try { const c = systemPreferences.getAccentColor(); return /^[0-9a-f]{6}/i.test(c) ? '#' + c.slice(0, 6).toLowerCase() : null; } catch { return null; } };
 function updateSettings(patch, opts = {}) {
   const before = store.settings;
-  // picking a color by hand ends "colors from the wallpaper"; turning that off drops the tint
-  if ('accent' in patch && !opts.fromWall && before.wallColors && patch.wallColors !== true) patch = { ...patch, wallColors: false };
-  if (patch.wallColors === false) patch = { ...patch, wallPalette: null };
-  if (patch.wallColors === true) setTimeout(() => applyWallColors(true, true), 0);
+  if (!opts.automatic && !opts.restore) {
+    patch = O.appearancePatch(before, patch);
+    if (patch.accentFromWindows) {
+      const accent = windowsAccent();
+      if (accent) patch.accent = accent;
+      else send('toast', { text: 'Windows no informa un color de acento', error: true });
+    }
+    if (patch.dailyAccent || patch.dayTheme) Object.assign(patch, X.timely({ ...before, ...patch }, new Date()));
+    if (patch.wallColors) setTimeout(() => applyWallColors(true, true), 0);
+  }
   // the top bar lives in the room SurfBar reserves, so it goes with replacing the Windows taskbar
   if (patch.os && patch.os.topbar && !before.os.topbar && patch.hideTaskbar !== true && !before.hideTaskbar) patch = { ...patch, hideTaskbar: true };
   if (patch.hideTaskbar === false && (patch.os || before.os).topbar) patch = { ...patch, os: { ...(patch.os || before.os), topbar: false } };
@@ -285,16 +323,15 @@ function updateSettings(patch, opts = {}) {
   if ('desktopCanvas' in patch) { applyCanvas(); if (patch.desktopCanvas === false && canvasMoved) platform.canvasCenter(false).catch(() => {}); }
   if ('widgets' in patch || 'trayHost' in patch) applyTrayHost();
   if ('shortcuts' in patch) registerExtraShortcuts();
-  if ('wallpaper' in patch || ('accent' in patch && s.wallpaper.enabled)) applyWallpaper();
+  if ('wallpaper' in patch) applyWallpaper();
+  else if ('accent' in patch && s.wallpaper.enabled) wallSettings();
   if ('glass' in patch || 'displayId' in patch) sendGlass();
   if (gadgets && ('gadgetsShown' in patch || 'gadgetOpacity' in patch)) gadgets.applyVisibility();
   // move SurfBar's window together with the bar; re-reserving the work area can wait
   if ('position' in patch && before.position !== s.position) layoutWindow();
-  if ('displayId' in patch) { layoutWindow(); if (s.hideTaskbar) applyTaskbarSoon(); }
-  if ('autoHideDock' in patch || 'dockStyle' in patch) { if (s.hideTaskbar) applyTaskbarSoon(); }
+  if ('displayId' in patch) layoutWindow();
   if ('hideTaskbar' in patch) applyTaskbar();
-  else if (('position' in patch && s.hideTaskbar) || (s.hideTaskbar && (before.dockSize !== s.dockSize || before.dockGap !== s.dockGap))) applyTaskbarSoon();
-  else if ('position' in patch) layoutWindow();
+  else if (['displayId', 'autoHideDock', 'dockStyle', 'position', 'dockSize', 'dockGap'].some(k => k in patch)) applyTaskbarSoon();
   rebuildTray();
   send('settings', s);
   return s;
@@ -379,13 +416,11 @@ async function tickOnce() {
   let t = null;
   const keepHidden = store.settings.hideTaskbar && taskbarApplied && Date.now() > peekUntil;
   const now = Date.now();
-  const checkWork = keepHidden && desiredWork && now - workCheckedAt >= 2000 && now > workBackoffUntil;
-  if (checkWork) workCheckedAt = now;
-  try { t = await platform.tick({ taskbar: keepHidden, work: checkWork ? desiredWork : null, own: osx ? osx.ownWindows() : [], using: store.settings.inUse, lang: store.settings.widgets.includes('lang') }); } catch (e) { t = null; }
-  if (t && t.workFixed) {
-    workFixes = workFixes.filter((x) => now - x < 60000); workFixes.push(now);
-    if (workFixes.length >= 4) { workBackoffUntil = now + 15000; workFixes = []; console.warn('work area keeps being reset by Windows; pausing for 15 s'); }
-  }
+  const bars = !!space || taskbarApplied;
+  const check = bars && now - workCheckedAt >= 1000;
+  if (check) workCheckedAt = now;
+  try { t = await platform.tick({ bars, taskbar: keepHidden, check, own: osx ? osx.ownWindows() : [], using: store.settings.inUse, lang: store.settings.widgets.includes('lang') }); } catch (e) { t = null; }
+  if (t?.space && String(t.space) !== String(space)) { space = t.space; relayout(); }
   pollClipboard();
   const cpu = cpuUsage();
   const mem = Math.round(100 * (1 - os.freemem() / os.totalmem()));
@@ -400,9 +435,11 @@ async function tickOnce() {
   if (t) { fullSeen = t.fullscreen ? fullSeen + 1 : 0; t.fullscreen = fullSeen >= 2; }
   if (gadgets && t) gadgets.setFullscreen(!!t.fullscreen);
   if (island && t) island.setFullscreen(!!t.fullscreen);
-  if (t && store.settings.autoHideFullscreen && win) {
-    if (t.fullscreen && win.isVisible() && !win.isFocused()) win.hide();
-    else if (!t.fullscreen && !win.isVisible() && !manualHidden) win.showInactive();
+  if (t && win) {
+    const s = store.settings, area = barSpace(), depth = barMetrics(s).reserve;
+    const unreserved = depth && area.floatDock && !layout.nearEdge(screen.getCursorScreenPoint(), area.dock, s.position, win.isVisible() ? depth : 2);
+    if ((unreserved || (s.autoHideFullscreen && t.fullscreen)) && win.isVisible() && !win.isFocused()) win.hide();
+    else if (!unreserved && !t.fullscreen && !win.isVisible() && !manualHidden) win.showInactive();
   }
   // a slow or failed tick keeps the last known windows and volume, so open apps don't blink out of the dock
   const prev = lastTick || {};
@@ -812,12 +849,8 @@ function partMetrics() {
 // ---------------------------------------------------------------- IPC
 function ipc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
-  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus, work: store.data.work, alarms: store.data.alarms }, defaults: DEFAULTS, platform: { isWin, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia, liquid: player ? liquidState() : null }));
-  h('settings:set', (patch) => {
-    const s = updateSettings(X.byHand(patch || {}, store.settings));
-    if (s.dayTheme || s.dailyAccent) { const p = X.timely(s, new Date()); if (p) return updateSettings(p); }
-    return s;
-  });
+  h('state:get', async () => ({ settings: store.settings, data: { events: store.data.events, notes: store.data.notes, todos: store.data.todos, water: store.data.water, focus: store.data.focus, work: store.data.work, alarms: store.data.alarms }, defaults: DEFAULTS, platform: { isWin, taskbarGap, os: process.platform, version: app.getVersion(), hotkey: hotkeyRegistered, justUpdated, user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }, tick: lastTick, media: lastMedia, liquid: player ? liquidState() : null }));
+  h('settings:set', (patch, restore) => updateSettings(patch || {}, { restore: restore === true }));
   h('settings:reset', () => { const s = store.resetAppearance(); send('settings', s); applyTaskbar(); return s; });
   ipcMain.handle('data:set', async (e, key, value) => {
     if (key === 'events' && Array.isArray(value)) store.data.events = value.slice(0, 5000);
@@ -871,10 +904,10 @@ function ipc() {
   // wallpaper gallery: pictures arrive already decoded and re-encoded as JPEG by SurfBar's own window
   h('gallery:mine', () => gallery.mine().map((x) => { const img = nativeImage.createFromPath(x.file); return { id: x.id, thumb: img.isEmpty() ? '' : 'data:image/jpeg;base64,' + img.resize({ width: 320, quality: 'good' }).toJPEG(80).toString('base64') }; }));
   h('gallery:add', (bytes) => gallery.addMine(bytes));
-  h('gallery:art', (id, w, h2, bytes) => { gallery.saveArt(id, w, h2, bytes); applyWallpaper(); return true; });
+  h('gallery:art', (id, w, h2, bytes) => { gallery.saveArt(id, w, h2, bytes); if (store.settings.wallpaper.pic === 'art:' + id && O.background(store.settings.wallpaper) === 'gallery') applyWallpaper(); return true; });
   h('gallery:remove', (pic) => {
     const w = store.settings.wallpaper;
-    if (w.pic === pic) updateSettings({ wallpaper: { ...w, pic: '', style: w.style === 'gallery' ? 'photo' : w.style } });
+    if (w.pic === pic) updateSettings({ wallpaper: O.background(w) === 'gallery' ? O.chooseWall(w, { style: 'photo', pic: '' }) : { ...w, pic: '' } });
     return gallery.removeMine(pic);
   });
   h('files:search', (q) => files.search(q, 7));
@@ -982,7 +1015,7 @@ function ipc() {
       // audio bars on the desktop: your own wallpaper underneath, the bars along the bottom
       case 'wallViz': {
         const w = store.settings.wallpaper;
-        updateSettings({ wallpaper: { ...w, enabled: true, viz: true, style: w.enabled ? w.style : 'photo' } });
+        updateSettings({ wallpaper: O.chooseWall(w, { viz: true }) });
         return true;
       }
       case 'downloads': return osx.openPath(app.getPath('downloads'));
@@ -1139,7 +1172,7 @@ function ipc() {
   h('snippets:set', (list) => { if (!Array.isArray(list)) return false; store.data.snippets = list.filter((x) => typeof x === 'string').map((x) => x.slice(0, 5000)).slice(0, 50); store.saveData(); return true; });
   h('sys:brightness', async (v) => (v == null ? platform.brightness() : platform.setBrightness(Math.max(0, Math.min(100, Math.round(v))))));
   h('sys:displays', () => screen.getAllDisplays().map((d, i) => ({ id: d.id, label: d.label || `Pantalla ${i + 1}`, primary: d.id === screen.getPrimaryDisplay().id, size: `${d.size.width}×${d.size.height}` })));
-  h('sys:accent', () => { try { const c = systemPreferences.getAccentColor(); return /^[0-9a-f]{6}/i.test(c) ? '#' + c.slice(0, 6).toLowerCase() : null; } catch { return null; } });
+  h('sys:accent', windowsAccent);
   h('app:diagnostics', async () => {
     let mem = 0; try { for (const m of app.getAppMetrics()) mem += (m.memory && m.memory.workingSetSize) || 0; } catch { /* unsupported */ }
     const avg = tickMs.length ? Math.round(tickMs.reduce((a, b) => a + b, 0) / tickMs.length) : null;
@@ -1339,6 +1372,11 @@ async function applyWallpaper() {
     if (w.enabled && !isWin) send('toast', { text: 'El fondo animado solo funciona en Windows', error: true });
     return;
   }
+  // Wait for the final picture before showing a window or sending a fallback image.
+  if (w.style === 'gallery' && w.pic.startsWith('art:') && !galleryPath()) {
+    send('gallery:need', { id: w.pic.slice(4), ...wallSize() });
+    return;
+  }
   if (!wallWin || wallWin.isDestroyed()) {
     const d = targetDisplay();
     wallWin = new BrowserWindow({
@@ -1352,17 +1390,18 @@ async function applyWallpaper() {
     let ok = false;
     try { ok = await platform.desktopAttach({ hwnd, ...wallRect() }); } catch (e) { console.error('wallpaper attach', e.message); }
     if (!ok) { wallWin.destroy(); wallWin = null; send('toast', { text: 'Windows no permitió poner el fondo animado detrás de los iconos', error: true }); updateSettings({ wallpaper: { ...w, enabled: false } }); return; }
-    wallWin.showInactive();
+
     wallImageStamp = ''; wallSongSig = ''; // a new window has no picture yet
     wallPaused = false; pauseDesktop();
   }
   const now = store.settings.wallpaper; // it may have changed while the window was opening
   if (now.style === 'gallery' && !galleryPath()) {
     if (now.pic.startsWith('art:')) send('gallery:need', { id: now.pic.slice(4), ...wallSize() }); // drawn once per screen size, then kept
-    else { send('toast', { text: 'Esa imagen ya no está en tu galería', error: true }); updateSettings({ wallpaper: { ...now, style: 'photo', pic: '' } }); return; }
+    else { send('toast', { text: 'Esa imagen ya no está en tu galería', error: true }); updateSettings({ wallpaper: O.chooseWall(now, { style: 'photo', pic: '' }) }); return; }
   }
   wallSettings(); wallSong();
   if (now.style === 'photo' || now.style === 'gallery') sendWallImage();
+  if (!wallWin.isVisible()) wallWin.showInactive();
   watchWallpaper();
 }
 
@@ -1397,7 +1436,7 @@ function applyWallColors(force, announce, cached) {
   try { const img = cached || nativeImage.createFromPath(p); if (!img.isEmpty()) pal = C.paletteFromPixels(img.resize({ width: 120, quality: 'good' }).toBitmap()); } catch (e) { console.warn('wallpaper colors', e.message); }
   if (!pal || !pal.accent) { if (announce) send('toast', { text: 'Tu fondo casi no tiene color: dejé el acento como estaba' }); return null; }
   const next = { accent: pal.accent, surface: pal.surface, panel: pal.panel };
-  if (JSON.stringify(next) !== JSON.stringify(s.wallPalette) || s.accent !== pal.accent) updateSettings({ accent: pal.accent, wallPalette: next }, { fromWall: true });
+  if (JSON.stringify(next) !== JSON.stringify(s.wallPalette) || s.accent !== pal.accent) updateSettings({ accent: pal.accent, wallPalette: next }, { automatic: true });
   return next;
 }
 let wallSeen = 0, watchedPath = '';
@@ -1648,22 +1687,48 @@ async function selfTest(outFile) {
   await step('nothing.cut', async () => {
     if (!isWin) return 'n/a';
     if (!(await platform.taskbarGet()).visible) return 'no Windows taskbar in this session';
-    const nap = (ms) => new Promise((r) => setTimeout(r, ms)), top = targetDisplay().bounds.y, seen = [], pushed = [];
-    // a window of another program with its title where the bar goes; it writes where it ends up
-    const probe = require('child_process').execFile('powershell.exe', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.StartPosition = 'Manual'; $f.SetBounds(200, 0, 500, 300); $t = New-Object Windows.Forms.Timer; $t.Interval = 300; $t.Add_Tick({ [Console]::WriteLine($f.Top) }); $f.Add_Shown({ $t.Start() }); [void]$f.ShowDialog()"], { windowsHide: false }); // hidden, the window itself would open invisible
-    let top2 = ''; probe.stdout.on('data', (d) => { top2 = String(d).trim().split(/\s+/).pop(); }); for (let i = 0; i < 60 && !top2; i++) await nap(250);
-    const was = store.settings.os; store.setSettings({ hideTaskbar: true, os: { ...was, topbar: true } });
+    const nap = ms => new Promise(r => setTimeout(r, ms)), seen = [], frames = [];
+    const start = fs.statSync(logFile).size;
+    const script = `
+      Add-Type -AssemblyName System.Windows.Forms
+      $f = New-Object Windows.Forms.Form
+      $f.StartPosition = 'Manual'
+      $f.SetBounds(200, 0, 500, 300)
+      $m = New-Object Windows.Forms.Form
+      $m.StartPosition = 'Manual'
+      $m.SetBounds(100, 50, 600, 400)
+      $m.WindowState = 'Maximized'
+      $t = New-Object Windows.Forms.Timer
+      $t.Interval = 300
+      $t.Add_Tick({ [Console]::WriteLine(('{0},{1}' -f $f.Top,$m.Handle.ToInt64())) })
+      $f.Add_Shown({ $m.Show(); $t.Start() })
+      [void]$f.ShowDialog()`;
+    const probe = require('child_process').execFile('powershell.exe', ['-NoProfile', '-Command', script], { windowsHide: false });
+    let title, hwnd;
+    require('readline').createInterface({ input: probe.stdout }).on('line', line => {
+      if (/^-?\d+,\d+$/.test(line)) [title, hwnd] = line.split(',').map(Number);
+    });
+    const was = store.settings.os;
     try {
-      await applyTaskbar(); osx.layout(); const strip = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'SurfBar · barra superior'); strip.on('move', () => pushed.push(strip.getBounds().y));
+      for (let i = 0; i < 60 && !hwnd; i++) await nap(250);
+      if (!hwnd) throw new Error('missing maximized probe');
+      store.setSettings({ hideTaskbar: true, os: { ...was, topbar: true } });
+      await applyTaskbar();
       for (let i = 0; i < 6; i++) {
-        // what Windows does by itself: give the whole screen back, loudly
-        if (i === 2) await platform.taskbarHide(layout.workArea('bottom', screen.dipToScreenRect(null, targetDisplay().bounds), 0, 0), store.data.taskbar);
-        workCheckedAt = 0; await tick(); await nap(900); seen.push(osx.barBounds().y);
+        if (i === 3) await platform.taskbarRecompute();
+        workCheckedAt = 0; await tick(); await nap(900);
+        const bar = osx.barBounds(), area = barSpace();
+        seen.push(bar.y);
+        if (bar.y !== area.outer.y || bar.y + BAR_H > area.work.y) throw new Error('bar overlaps work area ' + seen);
+        if (i === 2 || i === 5) {
+          const frame = await platform.taskbarProbe(hwnd);
+          if (frame?.length !== 8 || frame.slice(0,4).some((v,j) => v !== frame[j+4]) || String(frame.slice(4)) !== String(space.slice(4,8))) throw new Error('frame / work mismatch ' + frame);
+          frames.push(frame);
+        }
       }
-      if (seen.some((y) => y !== top)) throw new Error('the bar moved: ' + seen);
-      const work = (await platform.taskbarGet()).work; if (String(work) !== String(desiredWork)) throw new Error(`work area ${work}, wanted ${desiredWork}`);
-      if (top2 !== '' && Number(top2) < work[1]) throw new Error(`a title stayed under the bar: ${top2}`);
-      return { bar: seen, pushed, work, other: top2 };
+      if (title < barSpace().work.y) throw new Error('title under bar ' + title);
+      if (/work area keeps being reset/i.test(fs.readFileSync(logFile).subarray(start).toString())) throw new Error('work area reset loop');
+      return { bar: seen, frames, title };
     } finally { probe.kill(); await restoreTaskbar(); store.setSettings({ hideTaskbar: false, os: was }); osx.layout(); }
   });
   await step('tray', async () => {
@@ -1824,7 +1889,10 @@ function onClock() {
   const now = new Date(), at = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   if (at === clockAt) return;
   clockAt = at;
-  const p = X.timely(store.settings, now); if (p) updateSettings(p);
+  const p = X.timely(store.settings, now) || {};
+  const accent = store.settings.accentFromWindows && windowsAccent();
+  if (accent && accent !== store.settings.accent) p.accent = accent;
+  if (Object.keys(p).length) updateSettings(p, { automatic: true });
   runRoutines({ kind: 'time', at, day: now.getDay() || 7 });
   if (store.settings.autoBackup && !backups.has(todayKey())) { try { backups.save(todayKey(), backupText()); } catch (e) { console.error('backup', e.message); } }
 }
@@ -1871,12 +1939,12 @@ async function boot() {
   }
 
   osx = createOs({
-    electron, store, platform, isWin, assets: ASSETS, send, updateSettings, openPanel, listApps, targetDisplay, wallpaperPath, gallery: () => gallery, openWeb, browser, findFiles: (q, n) => files.search(q, n),
+    electron, store, platform, isWin, assets: ASSETS, send, updateSettings, openPanel, listApps, targetDisplay, barSpace, wallpaperPath, gallery: () => gallery, openWeb, browser, findFiles: (q, n) => files.search(q, n),
     isAwake: () => awakeId !== null, isLocked: () => screenLocked, lock: () => spawn('rundll32.exe', ['user32.dll,LockWorkStation'], { detached: true, stdio: 'ignore' }).unref(),
   });
   ipc();
   createWindow();
-  island = createIsland({ BrowserWindow, ipcMain, screen, store, isWin, targetDisplay, topRoom: () => (store.settings.position === 'top' ? barMetrics(store.settings).bar + 7 + store.settings.dockGap : store.settings.os.topbar && store.settings.hideTaskbar ? BAR_H : 0) });
+  island = createIsland({ BrowserWindow, ipcMain, screen, store, isWin, targetDisplay: () => ({ bounds: barSpace().dock }), topRoom: () => store.settings.position === 'top' ? barMetrics(store.settings).bar + 7 + store.settings.dockGap : 0 });
   gadgets = createGadgets({ BrowserWindow, screen, Menu, dialog, nativeImage, store, isWin, onChange: () => rebuildTray(), toBottom: (hwnds) => platform.toBottom(hwnds).catch(() => {}) });
   gadgets.setSettingsHandler((patch) => updateSettings(patch));
   if (selfTestOut) { selfTest(selfTestOut); return; }
@@ -1898,8 +1966,9 @@ async function boot() {
       send('canvas', m);
       if (wallWin && !wallWin.isDestroyed()) wallWin.webContents.send('wall:pan', m);
     }
-    else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); applyCanvas(); applyAttention(); applyHand(); if (store.settings.hideTaskbar) applyTaskbar(); }
+    else if (ev === 'helper:restart') { console.warn('helper restarted: setting up the Windows key and the tray again'); trayOn = false; applyWinKey(); applyTrayHost(); applyCanvas(); applyAttention(); applyHand(); applyTaskbar(); }
   });
+  win.webContents.once('did-finish-load', () => { dockReady = true; if (taskbarGap) reportTaskbarGap(true); });
   win.webContents.on('did-finish-load', () => setTimeout(sendGlass, 300));
   win.webContents.once('did-finish-load', () => setTimeout(announceUpdate, 3000));
   { const t = C.cliRunText(argv); if (t) win.webContents.once('did-finish-load', () => setTimeout(() => send('cli:run', t), 2500)); }
@@ -1930,14 +1999,13 @@ async function boot() {
   powerMonitor.on('lock-screen', () => { screenLocked = true; pauseDesktop(); });
   powerMonitor.on('unlock-screen', () => { screenLocked = false; moved(); pauseDesktop(); runRoutines({ kind: 'unlock' }); });
   powerMonitor.on('suspend', () => { suspended = true; pauseDesktop(); });
-  powerMonitor.on('resume', () => { suspended = false; moved(); pauseDesktop(); applyTaskbar(); });
+  powerMonitor.on('resume', () => { suspended = false; moved(); pauseDesktop(); onDisplayChange(); });
   // log off / shut down: give the Windows taskbar back before Windows closes us
   win.on('query-session-end', () => { turbo.set(false); if (taskbarApplied) restoreTaskbar(); });
   win.on('session-end', () => { if (taskbarApplied) restoreTaskbar(); store.flush(); });
   watchDisplays();
-  const relayout = () => { layoutWindow(); osx.layout(); };
-  screen.on('display-added', relayout);
-  screen.on('display-removed', relayout);
+  screen.on('display-added', onDisplayChange);
+  screen.on('display-removed', onDisplayChange);
 }
 
 if (!restoreOnly && !selfTestOut && !app.requestSingleInstanceLock()) {
@@ -1955,7 +2023,7 @@ if (!restoreOnly && !selfTestOut && !app.requestSingleInstanceLock()) {
     careJob?.abort();
     if (turbo) await turbo.set(false).catch(() => false);
     try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
-    try { if (store && store.settings.hideTaskbar) await Promise.race([restoreTaskbar(), new Promise((r) => setTimeout(r, 3000))]); } catch { /* ignore */ }
+    try { if (store?.data.taskbar || space) await Promise.race([restoreTaskbar(), new Promise((r) => setTimeout(r, 3000))]); } catch { /* ignore */ }
     try { if (trayOn) await Promise.race([platform.trayStop(), new Promise((r) => setTimeout(r, 2500))]); } catch { /* ignore */ }
     // borders, transparency and windows kept on top go back to how each app had them
     try { if (osx) await Promise.race([osx.stop(), new Promise((r) => setTimeout(r, 2500))]); } catch { /* ignore */ }

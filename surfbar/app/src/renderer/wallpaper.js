@@ -167,5 +167,5 @@
     wake();
     return api;
   }
-  window.SurfWall = { create, STYLES: [['photo', 'Tu fondo'], ['waves', 'Olas'], ['aurora', 'Aurora'], ['particles', 'Partículas'], ['gradient', 'Degradado'], ['mountains', 'Montañas'], ['snow', 'Nieve'], ['stars', 'Estrellas']] };
+  window.SurfWall = { create, STYLES: [['photo', 'El de Windows'], ['waves', 'Olas'], ['aurora', 'Aurora'], ['particles', 'Partículas'], ['gradient', 'Degradado'], ['mountains', 'Montañas'], ['snow', 'Nieve'], ['stars', 'Estrellas']] };
 })();

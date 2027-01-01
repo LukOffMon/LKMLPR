@@ -19,17 +19,106 @@
     niebla: { name: 'Niebla', desc: 'Gris azulado, suave y silencioso', pic: 'art:cumbres-niebla', s: { accent: '#7f9cc0', theme: 'light', radius: 60, opacity: 80, dockSize: 78, dockStyle: 'floating' }, os: { bar: 'glass', borders: false, corners: 'round', gap: 10 } },
     bauhaus: { name: 'Bauhaus', desc: 'Formas, pastel y descaro', pic: 'art:arcos-pastel', s: { accent: '#e0567a', theme: 'light', radius: 12, opacity: 96, dockSize: 80, dockStyle: 'floating' }, os: { bar: 'solid', borders: true, corners: 'square', gap: 10 } },
   };
-  const LOOK_KEYS = ['accent', 'theme', 'radius', 'opacity', 'dockSize', 'dockStyle', 'wallpaper', 'wallColors', 'hideTaskbar'];
-  // the settings a look writes, over what the user has now
-  function lookPatch(id, S) {
-    const l = has(LOOKS, id) && LOOKS[id]; if (!l) return null;
-    return { ...l.s, wallColors: false, hideTaskbar: true, wallpaper: { ...(S.wallpaper || {}), enabled: true, style: 'gallery', pic: l.pic }, os: { ...(S.os || {}), ...l.os, topbar: true, look: id } };
-  }
-  // everything a look touches, as it was
-  function lookSnapshot(S) { const o = {}; for (const k of LOOK_KEYS) o[k] = S[k]; o.os = { ...S.os }; return o; }
 
-  // back to that snapshot. What a look never touches (Win+E, corners, rest…) stays as it is now
-  function lookRestore(snap, S) { const os = { ...S.os, look: '' }; for (const k of ['topbar', 'bar', 'borders', 'corners', 'gap']) os[k] = (snap.os || {})[k]; return { ...snap, os }; }
+  const COLOR_KEYS = ['accent', 'colorSource', 'wallColors', 'wallPalette', 'accentFromWindows', 'dailyAccent'];
+  const LOOK_KEYS = [...COLOR_KEYS, 'theme', 'dayTheme', 'radius', 'opacity', 'dockSize', 'dockStyle', 'wallpaper'];
+  const matches = (s, values) => Object.entries(values).every(([k, v]) => s[k] === v);
+  const background = w => !w.enabled ? 'photo' : w.style;
+  function chooseWall(w, change) {
+    // Disabled legacy wallpapers remember dormant layers. Don't wake them when selecting a picture.
+    const next = { ...w, ...(!w.enabled && { style: 'photo', clock: false, viz: false }), ...change };
+    next.enabled = next.style !== 'photo' || next.clock || next.viz;
+    return next;
+  }
+  function deriveLook(s) {
+    const exact = Object.keys(LOOKS).find(id => {
+      const l = LOOKS[id];
+      return matches(s, l.s) && matches(s.os, l.os) && background(s.wallpaper) === 'gallery' &&
+        s.wallpaper.pic === l.pic && !s.dayTheme && !s.dailyAccent && !s.wallColors && !s.accentFromWindows;
+    });
+    return { exact: exact || '', last: exact || (has(LOOKS, s.os.look) ? s.os.look : '') };
+  }
+  const themeColor = s => LOOKS[deriveLook(s).last]?.s.accent || '#3d8bff';
+  function sourcePatch(source) {
+    return { colorSource: source, wallColors: source === 'wall', accentFromWindows: source === 'windows', dailyAccent: source === 'daily',
+      ...(source !== 'wall' && { wallPalette: null }) };
+  }
+  function migrateLook(s) {
+    // Keep the displayed accent and wallpaper. Old look IDs only tell us which theme to return to.
+    const source = s.wallColors ? 'wall' : s.dailyAccent ? 'daily' : s.accentFromWindows ? 'windows' :
+      ['theme', 'own'].includes(s.colorSource) ? s.colorSource : s.accent === themeColor(s) ? 'theme' : 'own';
+    return { ...s, ...sourcePatch(source), wallPalette: s.wallPalette };
+  }
+  function appearancePatch(s, p) {
+    const out = { ...p };
+    if ('theme' in p && !('dayTheme' in p)) out.dayTheme = false;
+    const source = p.colorSource || (p.wallColors ? 'wall' : p.dailyAccent ? 'daily' : p.accentFromWindows ? 'windows' :
+      'accent' in p || p.dailyAccent === false && s.dailyAccent || p.wallColors === false && s.wallColors ||
+      p.accentFromWindows === false && s.accentFromWindows ? 'own' : '');
+    if (source) {
+      Object.assign(out, sourcePatch(source));
+      if (source === 'theme' && !('accent' in p)) out.accent = themeColor(s);
+    }
+    return out;
+  }
+  function lookPatch(id, s) {
+    const l = has(LOOKS, id) && LOOKS[id]; if (!l) return null;
+    // Visibility has its own controls. Even false can be an explicit choice.
+    return { ...l.s, ...sourcePatch('theme'), dayTheme: false,
+      wallpaper: chooseWall(s.wallpaper, { style: 'gallery', pic: l.pic }),
+      os: { ...s.os, ...l.os, look: id } };
+  }
+  function lookSnapshot(s) {
+    return Object.fromEntries([...LOOK_KEYS, 'os'].map(k => [k, s[k]]));
+  }
+  function lookRestore(snap, s, applied = lookPatch(s.os.look, snap), step = false) {
+    if (!applied) return {};
+    if (!snap.colorSource) snap = { dayTheme: false, wallPalette: null, ...migrateLook(snap) };
+    const patch = {}, os = { ...s.os }, wallpaper = { ...s.wallpaper };
+    // A source and its output, and a picture and its mode, must each travel together.
+    const restore = (keys, now = s, was = snap, left = applied, dest = patch) => {
+      if (keys.every(k => JSON.stringify(now[k]) === JSON.stringify(left[k])))
+        for (const k of keys) if (has(was, k)) dest[k] = was[k];
+    };
+    restore(COLOR_KEYS);
+    restore(['theme', 'dayTheme']);
+    for (const k of ['radius', 'opacity', 'dockSize', 'dockStyle']) restore([k]);
+    for (const k of ['bar', 'borders', 'corners', 'gap']) restore([k], s.os, snap.os, applied.os, os);
+    os.look = step ? snap.os.look : '';
+    restore(['style', 'pic'], s.wallpaper, snap.wallpaper, applied.wallpaper, wallpaper);
+    for (const k of ['clock', 'viz']) restore([k], s.wallpaper, snap.wallpaper, applied.wallpaper, wallpaper);
+    wallpaper.enabled = wallpaper.style === snap.wallpaper.style && wallpaper.pic === snap.wallpaper.pic &&
+      wallpaper.clock === snap.wallpaper.clock && wallpaper.viz === snap.wallpaper.viz ? snap.wallpaper.enabled :
+      wallpaper.style !== 'photo' || wallpaper.clock || wallpaper.viz;
+    return { ...patch, os, wallpaper };
+  }
+  function lookHistory(get, data, save, update) {
+    const steps = new Map();
+    let token = 0;
+    function change(id) {
+      const s = get(), prior = data.lookBefore, before = lookSnapshot(s);
+      if (!id && !prior) throw new Error('Ya tienes tu propio aspecto');
+      const patch = id ? lookPatch(id, s) : lookRestore(prior, s);
+      if (!patch) throw new Error('Ese tema no existe');
+      // Carry edits made between themes into the personal baseline.
+      data.lookBefore = id ? (prior ? lookSnapshot({ ...s, ...lookRestore(prior, s) }) : before) : null;
+      save();
+      const settings = update(patch);
+      steps.set(++token, { before, prior, after: lookSnapshot(settings) });
+      if (steps.size > 30) steps.delete(steps.keys().next().value);
+      return { settings, token };
+    }
+    function undo(key) {
+      const entry = steps.get(key);
+      if (!entry || key !== [...steps.keys()].pop()) return null;
+      steps.delete(key);
+      data.lookBefore = entry.prior; save();
+      return update(lookRestore(entry.before, get(), entry.after, true));
+    }
+    return { change, undo };
+  }
+
+  const taskbarRefused = (replace, state, testing) => !!replace && !testing && Number.isInteger(state?.state) && !(state.state & 1);
 
   // ---------------------------------------------------------------- settings
   const CORNER_ACTIONS = { '': 'Nada', overview: 'Vista general', launcher: 'Lanzador', files: 'Archivos', desktop: 'Mostrar el escritorio', rest: 'Pantalla de descanso', lock: 'Bloquear' };
@@ -137,9 +226,10 @@
     if (/^(lanzador|todas las apps|todas mis apps|launchpad|launcher|cajon de apps)$/.test(q)) act('launcher', null, 'icons', 'Lanzador', 'Todas tus apps a pantalla completa', 'Abrir');
     if (/^(vista general|mis ventanas|ver ventanas|ventanas abiertas|overview|expose|mission control)$/.test(q)) act('overview', null, 'desktop', 'Vista general', 'Todas tus ventanas a la vista', 'Abrir');
     if (/^(pantalla de descanso|protector de pantalla|salvapantallas|descansar pantalla|modo reposo visual|screensaver)$/.test(q)) act('rest', null, 'moon', 'Pantalla de descanso', 'La hora y un fondo de tu galería', 'Empezar');
-    if (/^(sistemas|sistema nuevo|estilos de sistema|cambiar de sistema|look|looks|aspecto|aspecto del sistema|estilos)$/.test(q)) push({ key: 'os:tab', type: 'openSettings', section: 'os', icon: 'spark', title: 'Sistema nuevo', sub: 'Aspectos completos, barra superior, ventanas y esquinas', primary: 'Abrir', direct: true });
-    if ((m = q.match(/^(?:sistema|aspecto|look|estilo)\s+(.{3,})$/))) for (const [id, l] of Object.entries(LOOKS)) if (norm(l.name).startsWith(m[1])) act('look', id, 'spark', `Sistema «${l.name}»`, l.desc, 'Poner', { done: `Sistema «${l.name}»` });
-    if (/^(volver a mi aspecto|mi aspecto|aspecto anterior|quitar sistema|deshacer sistema|como estaba)$/.test(q)) act('lookUndo', null, 'undo', 'Volver a mi aspecto', 'Como estaba antes de elegir un sistema', 'Volver');
+    if (/^(sistema y ventanas|ajustes de ventanas)$/.test(q)) push({ key: 'os:windows', type: 'openSettings', section: 'os', icon: 'brush', title: 'Ventanas', sub: 'Barra superior, Archivos y esquinas', primary: 'Abrir', direct: true });
+    if (/^(tema y fondo|fondo y color|temas completos|sistemas|sistema nuevo|estilos de sistema|cambiar de sistema|look|looks|aspecto|aspecto del sistema|estilos)$/.test(q)) push({ key: 'os:tab', type: 'openSettings', section: 'look', icon: 'spark', title: 'Tema y fondo', sub: 'Temas, fondo y color', primary: 'Abrir', direct: true });
+    if ((m = q.match(/^(?:tema|sistema|aspecto|look|estilo)\s+(.{3,})$/))) for (const [id, l] of Object.entries(LOOKS)) if (norm(l.name).startsWith(m[1])) act('look', id, 'spark', `Tema «${l.name}»`, l.desc, 'Poner', { done: `Tema «${l.name}»` });
+    if (/^(volver a mi aspecto|mi aspecto|aspecto anterior|quitar sistema|deshacer sistema|como estaba)$/.test(q)) act('lookUndo', null, 'undo', 'Volver a mi aspecto', 'Conserva tus cambios posteriores', 'Volver');
     if ((m = q.match(/^(?:(mostrar|poner|pon|activa|activar|quitar|quita|ocultar|oculta|desactiva) (?:la )?)?barra superior$/))) { const on = m[1] ? !/^(quit|ocult|desact)/.test(m[1]) : !((ctx.settings || {}).os || {}).topbar; act('set', { topbar: on }, 'up', on ? 'Poner la barra superior' : 'Quitar la barra superior', 'App activa, hora y estado arriba de la pantalla', on ? 'Poner' : 'Quitar'); }
     for (const [re, id] of TILE_WORDS) if (re.test(q)) act('tile', id, 'widget', TILES[id][0], 'Acomoda la ventana activa', 'Acomodar');
     if (/^(acomodar ventanas|acomoda (?:mis |las )?ventanas|mosaico|organizar ventanas|organiza (?:mis |las )?ventanas|cuadricula de ventanas)$/.test(q)) for (const k of Object.keys(ARRANGE)) act('arrange', k, 'widget', `Acomodar todas: ${ARRANGE[k].toLowerCase()}`, 'Las ventanas de esta pantalla', 'Acomodar');
@@ -193,6 +283,6 @@
     return !(o.min && i.size < o.min) && !(o.max && i.size > o.max) && !(o.days && now - i.mtime > o.days * 864e5);
   }
 
-  const API = { parseSearch, matchesSearch, familyOf, compareFolders, LOOKS, LOOK_KEYS, lookPatch, lookSnapshot, lookRestore, OS_DEFAULTS, CORNER_ACTIONS, sanitizeOs, TILES, tileRect, rectOf, ARRANGE, arrange, moveToWork, matchScene, colorRef, ink, windowStyle, CORNER_ID, category, CATS: [...CATS.map((c) => c[0]), 'Sistema y más'], commands };
+  const API = { parseSearch, matchesSearch, familyOf, compareFolders, LOOKS, LOOK_KEYS, background, chooseWall, deriveLook, migrateLook, appearancePatch, lookHistory, taskbarRefused, lookPatch, lookSnapshot, lookRestore, OS_DEFAULTS, CORNER_ACTIONS, sanitizeOs, TILES, tileRect, rectOf, ARRANGE, arrange, moveToWork, matchScene, colorRef, ink, windowStyle, CORNER_ID, category, CATS: [...CATS.map((c) => c[0]), 'Sistema y más'], commands };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.SurfOS = API;
 })(this);

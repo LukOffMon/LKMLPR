@@ -37,6 +37,14 @@ Se compararon tres con capturas: **A, Pizarra** (grises neutros), **B, Marea** y
 - **Otros programas:** SurfBar usa solo funciones públicas de Windows. No inyecta código, y lo que cambia en otras ventanas vuelve a la normalidad al cerrar.
 - **Ajustes:** cada fila tiene una sección y un grupo del menú. Un ajuste nuevo se declara una vez en `extras.js`: de ahí salen su fila, su búsqueda, su valor de fábrica y su prueba.
 
+## Aspecto y lectura
+- En **Barra**, la muestra queda a la vista al recorrer los ajustes. Usa el tamaño, las esquinas, el color, la textura, el vidrio y los estilos de icono del dock. La escena es ilustrativa, queda fuera del recorrido del teclado y del lector de pantalla y no se anima.
+- **Bahía, Arena y Abisal** combinan ajustes existentes. Cada estilo se deshace con un solo «Deshacer» o Ctrl+Z. Una flecha devuelve solo su ajuste al valor de fábrica. Solo se agrupan los cambios seguidos de un mismo deslizador o selector de color.
+- Cada muestra visual lleva nombre y estado. Usa las flechas para moverte entre opciones y Enter o Espacio para elegir. Los enlaces de sección llevan el foco al título. Ctrl+K encuentra los ajustes aunque estén fuera de la vista.
+- Las filas usan `--panel-row`, los controles `--target`, los espacios `--space` y los márgenes `--inset`. Archivos calcula por separado la altura de sus filas según la vista y el tamaño de icono.
+- Busca un contraste mínimo de 4.5 a 1 para texto y etiquetas. Usa `--mark` para texto destacado y `--primary` con texto blanco. Reserva las líneas para el alto contraste y el foco.
+- Con poco espacio, las opciones pasan debajo del nombre. El índice, los enlaces y el contenido se desplazan por separado. Prueba con texto al 130 %, en horizontal y vertical, con la barra en cada borde. Al ubicar menús, convierte las coordenadas de pantalla a la escala del menú una sola vez.
+
 ## Movimiento
 - Solo `transform` y `opacity`. Siempre se puede interrumpir.
 - Dos resortes en `tokens.css`: `--soft` para superficies (paneles, dock, menús) y `--spring` para piezas pequeñas (interruptores, iconos). Lo que se va, se va más rápido de lo que llegó.

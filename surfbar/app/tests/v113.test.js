@@ -69,7 +69,7 @@ test('stored profiles are validated like live settings', () => {
 test('renderer runs the profile actions and Settings lists them', () => {
   const a = src('renderer/app.js');
   for (const t of ['profileSave', 'profileApply', 'profileDelete']) assert.ok(a.includes(`case '${t}'`), t);
-  assert.ok(a.includes('<div class="sect">Perfiles</div>'));
+  assert.ok(a.includes("sect('Mis temas')"));
 });
 
 test('wheel on the bar: volume, Ctrl for brightness, never over app icons or widgets that use the wheel', () => {
@@ -86,7 +86,7 @@ test('wheel on the bar: volume, Ctrl for brightness, never over app icons or wid
 test('crash guard: the helper remembers the original taskbar and restores it when stdin closes', () => {
   const ps = src('platform/helper.ps1');
   assert.ok(/'taskbar\.hide' \{\s*if \(\$a\.saved\) \{ \$script:guard = \$a\.saved \}/.test(ps));
-  assert.ok(/'taskbar\.restore' \{\s*\$script:guard = \$null/.test(ps));
+  assert.ok(/'taskbar\.restore' \{\s*\[SurfNative.Win\]::Release\(\)[^}]*\$script:guard = \$null/.test(ps));
   const tail = ps.slice(ps.lastIndexOf('[Console]::In.ReadLine()'));
   assert.ok(tail.includes('if ($script:guard)'));
   assert.ok(tail.includes('[SurfNative.Win]::ShowTaskbar($true)'));

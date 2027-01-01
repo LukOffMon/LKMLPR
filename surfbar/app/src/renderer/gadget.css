@@ -7,7 +7,7 @@ body { font: calc(13px * var(--k) * var(--ts, 1))/1.35 var(--font); font-variant
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; border-radius: 6px; }
 input, textarea { font: inherit; color: inherit; }
-.ic { width: calc(16px * var(--k)); height: calc(16px * var(--k)); flex: none; display: block; }
+.ic { width: calc(var(--glyph) * var(--k)); height: calc(var(--glyph) * var(--k)); flex: none; display: block; }
 .tab { font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }
 
@@ -25,21 +25,22 @@ body:is(.still, .reduce-motion) * { animation: none !important; transition: none
 button, input, textarea, .nodrag, .row, .list, a { -webkit-app-region: no-drag; }
 
 .hd { display: flex; align-items: center; gap: 8px; font-size: .92em; color: var(--muted); font-weight: 600; }
-.hd .ic { color: var(--mark); }
+.hd .ic { color: var(--muted); }
 .hd .sp { flex: 1; }
 .big { font: 600 calc(40px * var(--k))/1.08 var(--display); letter-spacing: -.02em; }
 .huge { font: 500 calc(60px * var(--k))/1 var(--display); letter-spacing: -.03em; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 10px; border-radius: 8px; background: var(--raise); border: 1px solid var(--rule); font-size: .92em; font-weight: 600; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 10px; border-radius: var(--rc); background: var(--raise); border: 1px solid var(--rule); font-size: .92em; font-weight: 600; }
 .btn:hover { background: var(--raise2); }
 .btn.pri { background: var(--primary); border-color: transparent; color: #fff; }
 .ibtn { width: calc(28px * var(--k)); height: calc(28px * var(--k)); border-radius: 50%; display: grid; place-items: center; }
 .ibtn:hover { background: var(--hover); }
+:is(.btn, .ibtn):enabled:active { transform: scale(.96); }
 .bar { height: 4px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .bar.warn > i { background: var(--warn); } .bar.bad > i { background: var(--bad); }
 .grow { flex: 1; min-height: 0; }
 .center { display: grid; place-items: center; text-align: center; }
-.empty { color: var(--muted); text-align: center; font-size: .92em; padding: 8px; }
+.empty { color: var(--muted); text-align: center; font-size: max(var(--caption), .92em); padding: var(--space); text-wrap: balance; overflow-wrap: anywhere; }
 
 /* analog clock */
 .clockface { width: 100%; flex: 1; min-height: 0; }
@@ -61,7 +62,7 @@ button, input, textarea, .nodrag, .row, .list, a { -webkit-app-region: no-drag; 
 .list { display: flex; flex-direction: column; gap: 2px; overflow: auto; scrollbar-width: thin; }
 .row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; }
 .row:hover { background: var(--hover); }
-.row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .chk { width: calc(18px * var(--k)); height: calc(18px * var(--k)); border-radius: 6px; border: 1.6px solid var(--muted); display: grid; place-items: center; flex: none; }
 .chk.on { background: var(--primary); border-color: var(--mark); color: #fff; }
 .chk .ic { width: 12px; height: 12px; }

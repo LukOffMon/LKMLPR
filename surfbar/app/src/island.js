@@ -1,13 +1,14 @@
 // The island: a small window at the top of the screen that exists only while it is on and shows only while it has something to say.
 'use strict';
 const path = require('path');
+const { inside } = require('./layout');
 const W = 440, H = 96;
 
 function createIsland({ BrowserWindow, ipcMain, screen, store, isWin, targetDisplay, topRoom }) {
   let win = null, full = false, pill = null, timer = null, poll = 0, over = false;
   const alive = () => win && !win.isDestroyed();
   const mine = (e) => alive() && e.sender === win.webContents;
-  function place() { const b = targetDisplay().bounds; win.setBounds({ x: Math.round(b.x + (b.width - W) / 2), y: b.y + topRoom(), width: W, height: H }); }
+  function place() { const b = targetDisplay().bounds; win.setBounds(inside({ x: Math.round(b.x + (b.width - W) / 2), y: b.y + topRoom(), width: W, height: H }, b)); }
   // Clicks beside the pill belong to the window underneath. The pointer is looked at only while the pill is up:
   // Electron's own way of forwarding movement hooks the mouse of the whole PC.
   function look() {

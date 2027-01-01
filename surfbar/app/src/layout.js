@@ -35,4 +35,59 @@ function cleanView(v) {
   return o;
 }
 
-module.exports = { SIDES, VIEW_SIZES, windowRect, workArea, cleanView };
+function barMetrics(s) {
+  const bar = Math.round(30 + 34 * s.dockSize / 100);
+  return { bar, reserve: s.autoHideDock ? 0 : bar + (s.dockStyle === 'docked' ? 0 : 7 + s.dockGap) };
+}
+
+function target(id, displays, primary) {
+  return (id && displays.find(d => d.id === id)) || primary;
+}
+
+function refreshNeeded(pending, changed) {
+  return pending || !changed || changed.some(metric => metric !== 'workArea');
+}
+
+const edges = ['left', 'top', 'right', 'bottom'];
+function reservations(s, scale, top) {
+  return edges.map(side => Math.ceil(scale * ((side === s.position ? barMetrics(s).reserve : 0) + (side === 'top' ? top : 0))));
+}
+
+function inside(r, b) {
+  const width = Math.max(1, Math.min(r.width, b.width)), height = Math.max(1, Math.min(r.height, b.height));
+  return { x: Math.max(b.x, Math.min(r.x, b.x + b.width - width)), y: Math.max(b.y, Math.min(r.y, b.y + b.height - height)), width, height };
+}
+
+// Native rectangles are physical. Convert insets relative to this display, never scale its desktop origin.
+function spaces(d, snapshot, position, top) {
+  const b = d.bounds;
+  if (!snapshot || snapshot.length !== 12) {
+    const area = inside(d.workArea, b);
+    return { outer: area, dock: area, work: area };
+  }
+  const rect = i => {
+    const [l,t,r,bottom] = snapshot.slice(i, i+4).map((v,j) => Math.round(Math.abs(v - snapshot[j]) / d.scaleFactor));
+    return inside({ x: b.x+l, y: b.y+t, width: b.width-l-r, height: b.height-t-bottom }, b);
+  };
+  const work = rect(4), outer = rect(8);
+  const dock = inside({ ...outer, y: outer.y + top, height: outer.height - top }, outer);
+  const missing = side => {
+    const i = edges.indexOf(side);
+    return snapshot[4+i] === snapshot[8+i];
+  };
+  return { outer, dock, work, floatTop: !!top && missing('top'), floatDock: missing(position) };
+}
+
+function nearEdge(p, b, side, depth) {
+  const dist = [p.x-b.x, p.y-b.y, b.x+b.width-1-p.x, b.y+b.height-1-p.y];
+  return dist.every(v => v >= 0) && dist[edges.indexOf(side)] < depth;
+}
+
+function filesRect(area, count) {
+  const width = Math.max(Math.min(620, area.width), Math.min(1240, area.width-60));
+  const height = Math.max(Math.min(420, area.height), Math.min(780, area.height-50));
+  const n = count * 28;
+  return inside({ x: area.x + Math.round((area.width-width)/2) + n, y: area.y + Math.round((area.height-height)/2) + n, width, height }, area);
+}
+
+module.exports = { target, refreshNeeded, barMetrics, reservations, inside, spaces, nearEdge, filesRect, SIDES, VIEW_SIZES, windowRect, workArea, cleanView };
