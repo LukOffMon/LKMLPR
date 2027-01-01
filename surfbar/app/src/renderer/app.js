@@ -228,7 +228,7 @@
     document.body.classList.toggle('pos-right', S.position === 'right');
     document.body.classList.toggle('vert', S.position === 'left' || S.position === 'right');
     // the bar moved to another side: measure it again there and bring the open panel along
-    const place = [S.position, S.dockStyle, S.dockSize, S.dockGap, S.iconSpace, S.dockFont, S.clearText].join();
+    const place = [S.position, S.dockStyle, S.dockSize, S.dockGap, S.iconSpace, S.dockFont, S.clearText, S.textScale].join();
     if (place !== lastPlace) { const again = () => { fitDock(true); positionPanel(); }; if (lastPlace) { requestAnimationFrame(again); setTimeout(again, 700); } lastPlace = place; } // and once more when its animation ends
     const structure = JSON.stringify([S.widgets, S.dockToggles, S.showRunning]), pins = JSON.stringify(S.pinned);
     if (structure !== lastStructure) { lastStructure = structure; buildDock(); }
@@ -242,10 +242,10 @@
   // one change arrives three times (ours, the answer and the notice to every window): only what is new is painted
   const newSettings = (s) => { if (JSON.stringify(s) !== JSON.stringify(S)) applySettings(s); };
   const undoList = [], NO_UNDO = new Set(['recent', 'firstRun', 'taskbarAsked', 'snoozeUntil', 'presenting', 'vars']);
-  function rememberSetting(patch) {
+  function rememberSetting(patch, merge) {
     const keys = Object.keys(patch).filter((k) => !NO_UNDO.has(k) && JSON.stringify(patch[k]) !== JSON.stringify(S[k])); if (!keys.length) return;
-    const last = undoList[undoList.length - 1], sig = keys.join(), now = Date.now();
-    if (last && keys.length === 1 && last.sig === sig && now - last.at < 1500) { last.at = now; return; } // one drag of a slider is one change
+    const last = undoList[undoList.length - 1], sig = merge && keys.length === 1 ? merge : '', now = Date.now();
+    if (last && sig && last.sig === sig && now - last.at < 1500) { last.at = now; return; } // one drag of a slider is one change
     const u = { sig, at: now, all: S, was: Object.fromEntries(keys.map((k) => [k, S[k]])) };
     undoList.push(u); if (undoList.length > 30) undoList.shift();
     return u;
@@ -254,8 +254,9 @@
     const u = undoList.pop(); if (!u) { toast('No hay ajustes que deshacer', { icon: 'undo' }); return false; }
     await setSettings(u.was, false); return true;
   }
-  async function setSettings(patch, keep = true) {
-    patch = X.byHand(patch, S); const u = keep && rememberSetting(patch);
+  async function setSettings(patch, keep = true, merge = '') {
+    if (keep) patch = X.byHand(patch, S);
+    const u = keep && rememberSetting(patch, merge);
     applySettings({ ...S, ...patch }); // optimistic
     try {
       const next = await api.setSettings(patch);
@@ -346,7 +347,7 @@
   const W_search = () => {
     const e = el('button', 'click', `${I('search')}<span class="txt"></span><span class="kbd"></span>`);
     e.onclick = () => openPanel('search', e);
-    return { el: e, update() { $('.txt', e).textContent = 'Busca o dile algo al dock'; $('.kbd', e).textContent = (P.hotkey || S.hotkey || '').replace('Control', 'Ctrl').replace('Space', 'Espacio').replace(/\+/g, ' '); } };
+    return { el: e, update() { $('.txt', e).textContent = 'Buscar'; $('.kbd', e).textContent = (P.hotkey || S.hotkey || '').replace('Control', 'Ctrl').replace('Space', 'Espacio').replace(/\+/g, ' '); } };
   };
 
   // ---------- quick toggles
@@ -1485,13 +1486,13 @@
     return { el: e, cleanup: () => { if (!S.taskbarAsked) setSettings({ taskbarAsked: true }); } };
   }
 
-  // Wallpaper style cards (.wcard2): live previews; «Tu fondo» shows your own wallpaper picture.
+  // Wallpaper style cards (.wcard2): still previews; «Tu fondo» shows your own wallpaper picture.
   const wallCardsHtml = (w) => `<div class="wgrid">${SurfWall.STYLES.map(([k, l]) => `<button class="wcard2${w.enabled && w.style === k ? ' sel' : ''}" data-s="${k}" aria-pressed="${w.enabled && w.style === k}"><canvas></canvas><span>${l}</span></button>`).join('')}</div>`;
   function wireWallCards(box, previews, redraw) {
     $$('.wcard2', box).forEach((b) => {
       const cv = $('canvas', b);
       if (b.dataset.s === 'photo') { const own = GLASS && (GLASS.own || (S.wallpaper.style !== 'gallery' && GLASS.url)); if (own) cv.style.background = `center/cover no-repeat url("${own}")`; else cv.classList.add('nophoto'); }
-      else previews.push(SurfWall.create(cv, { style: b.dataset.s, accent: S.accent, scale: 1, clock: false }));
+      else previews.push(SurfWall.create(cv, { style: b.dataset.s, accent: S.accent, scale: 1, clock: false, still: true }));
       b.onclick = () => setSettings({ wallpaper: { ...S.wallpaper, style: b.dataset.s, enabled: true } }).then(redraw);
     });
   }
@@ -2064,7 +2065,7 @@
     draw(); return { el: e };
   }
   function WhatsNewPanel() {
-    const e = el('section', 'data', head(`Novedades de SurfBar ${C.versionName(P.version)}`, 'Lo que cambió en esta versión') + '<div class="pbody"><div class="empty">Cargando…</div></div>');
+    const e = el('section', 'data', head(`Novedades de SurfBar ${C.versionName(P.version)}`, 'Lo que cambió en esta versión') + '<div class="pbody"><div class="empty" role="status">Cargando…</div></div>');
     wireClose(e);
     api.changelog().then((c) => {
       const sub = $('.phead .sub', e); if (sub && c.since) sub.textContent = `Todo lo nuevo desde la ${C.versionName(c.since)}, la versión que tenías`;
@@ -2342,7 +2343,7 @@
     const setGlassAt = (x, y) => { e.style.setProperty('--px', Math.round(x) + 'px'); e.style.setProperty('--py', Math.round(y) + 'px'); }; // which part of the wallpaper is behind
     // the panel is zoomed by the text size: its own lengths are in unzoomed px, the screen's are not
     const z = (S.textScale || 100) / 100, own = (px) => `${px / z}px`;
-    e.style.maxWidth = side ? own(Math.round(window.innerWidth - dr.width - 27)) : '';
+    e.style.maxWidth = side ? own(Math.round(window.innerWidth - (S.position === 'left' ? dr.right : window.innerWidth - dr.left) - 21)) : '';
     const cs = getComputedStyle(e), w = parseFloat(cs.width) * z;
     if (side) {
       // next to the bar, centred on what opened it, inside the screen
@@ -3217,6 +3218,12 @@
   }
 
   // ---------- settings
+  const BAR_LOOKS = [
+    ['Bahía', { accent: '#3d8bff', theme: 'dark', dockSize: 80, radius: 85, opacity: 74, glass: true, iconStyle: 'glass', dockMaterial: 'none' }],
+    ['Arena', { accent: '#b85a32', theme: 'light', dockSize: 72, radius: 40, opacity: 96, glass: false, iconStyle: 'normal', dockMaterial: 'grain' }],
+    ['Abisal', { accent: '#28c7bd', theme: 'dark', dockSize: 58, radius: 18, opacity: 98, glass: false, iconStyle: 'tint', dockMaterial: 'metal' }]
+  ];
+  const ACCENT_NAMES = ['Azul', 'Rosa', 'Rojo', 'Naranja', 'Amarillo', 'Verde', 'Turquesa', 'Cielo', 'Violeta', 'Perla'];
   const ACCENTS = ['#3d8bff', '#ff3d7f', '#ff3b3b', '#ff8a1f', '#ffcc1f', '#22c55e', '#14b8a6', '#22d3ee', '#8b5cf6', '#e8edf5'];
   const SITE_WHY = { 'open-meteo.com': 'Clima, calidad del aire y ciudades', 'er-api.com': 'Tipo de cambio', 'coinbase.com': 'Precio de bitcoin', 'gstatic.com': 'Medir la conexión', 'github.com': 'Actualizaciones', 'githubusercontent.com': 'Actualizaciones', 'github.io': 'Liquid, tu música' };
   const lastTab = { k: 'home', at: {} }; // where you were in Settings, until SurfBar closes
@@ -3246,10 +3253,10 @@
     ];
     const tabs = GROUPS.flatMap((g) => g[1]), known = (k) => tabs.some((t) => t[0] === k);
     let tab = known(opts.tab) ? opts.tab : lastTab.k;
-    const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${C.versionName(P.version)}`, `<button class="iconbtn back" title="Atrás (Alt+←)" aria-label="Atrás" hidden>${I('chevronL')}</button><button class="iconbtn undo" title="Deshacer el último ajuste (Ctrl+Z)" aria-label="Deshacer el último ajuste">${I('undo')}</button>`) + `<div class="body"><nav class="tabs" aria-label="Secciones de ajustes"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabside"><div class="jump" role="group" aria-label="En esta sección" hidden></div><div class="tabpane"></div></div></div>`);
+    const e = el('section', 'settings', head('Ajustes de SurfBar', `Versión ${C.versionName(P.version)}`, `<button class="iconbtn back" title="Atrás (Alt+←)" aria-label="Atrás" hidden>${I('chevronL')}</button><button class="iconbtn undo" title="Deshacer el último ajuste (Ctrl+Z)" aria-label="Deshacer el último ajuste">${I('undo')}<span>Deshacer</span></button>`) + `<div class="body"><nav class="tabs" aria-label="Secciones de ajustes"><input class="field ssq" placeholder="Buscar ajuste…" aria-label="Buscar en Ajustes (Ctrl+K)" title="Ctrl+K"></nav><div class="tabside"><div class="jump" role="group" aria-label="En esta sección" hidden></div><div class="barScene" aria-hidden="true" hidden inert><div class="barSample"><div class="plate"><i class="mat"></i></div>${I('search')}<span class="app"><img src="logo.svg" alt=""></span><span class="app"><span class="ph" style="--h:155">${I('music')}</span></span><span class="app"><span class="ph" style="--h:32">${I('folder')}</span></span>${I('wifi')}<b>10:24</b></div></div><div class="tabpane"></div></div></div>`);
     wireClose(e);
     const previews = [];
-    const nav = $('.tabs', e), jump = $('.jump', e), backB = $('.back', e), undoB = $('.undo', e), trail = [];
+    const scene = $('.barScene', e), nav = $('.tabs', e), jump = $('.jump', e), backB = $('.back', e), undoB = $('.undo', e), trail = [];
     let pane = $('.tabpane', e); const main = pane;
     for (const [g, list] of GROUPS) {
       if (g) nav.append(el('div', 'tgroup', g));
@@ -3272,10 +3279,24 @@
       if (j < 0 || (i < 0 && sq.value)) return;
       ev.preventDefault(); ev.stopPropagation(); go(bs[j].dataset.k); bs[j].focus();
     });
+    main.addEventListener('keydown', (ev) => {
+      const group = ev.target.closest('.segctl, .swatches, .barLooks');
+      if (!group || !ev.target.matches('button')) return;
+      const buttons = $$('button', group), i = buttons.indexOf(ev.target);
+      const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: buttons.length - 1 }[ev.key];
+      if (next == null) return;
+      ev.preventDefault(); ev.stopPropagation();
+      buttons[(next + buttons.length) % buttons.length].focus();
+    });
     const row = (t, s, ctl, id) => `<div class="srow"${id ? ` data-id="${id}"` : ''}><div class="tx"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>${ctl.replace('data-k=', () => `aria-label="${esc(t)}" data-k=`)}</div>`;
     const sw = (k, v) => `<button class="sw2${v ? ' on' : ''}" data-k="${k}"></button>`;
     const slider = (k, min, max, step, v, fmt) => `<div class="slider"><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${((v - min) / (max - min)) * 100}%"><span class="v">${fmt(v)}</span></div>`;
-    const segc = (k, opts2, v) => `<div class="segctl" data-k="${k}">${opts2.map(([val, l]) => `<button data-v="${val}" class="${String(v) === String(val) ? 'sel' : ''}">${l}</button>`).join('')}</div>`;
+    const sample = (key, value) => {
+      if (key === 'iconStyle') return '<i aria-hidden="true" class="iconSample icons-' + value + '"><span class="app"><img src="logo.svg" alt=""></span></i>';
+      if (key === 'dockMaterial') return '<i aria-hidden="true" data-mat="' + value + '"><i class="mat"></i></i>';
+      return ['theme', 'position', 'dockStyle', 'bar', 'corners'].includes(key) ? '<i class="screenSample" aria-hidden="true"></i>' : '';
+    };
+    const segc = (k, opts2, v) => `<div class="segctl" data-k="${k}">${opts2.map(([val, l]) => `<button data-v="${val}" class="${String(v) === String(val) ? 'sel' : ''}">${sample(k, val)}${l}</button>`).join('')}</div>`;
     const FMT = { radius: (v) => `${v}%`, dockSize: (v) => `${v}%`, magnification: (v) => `${(+v).toFixed(1)}×`, opacity: (v) => `${v}%`, glassBlur: (v) => `${v}%`, glassShine: (v) => `${v}%`, gadgetOpacity: (v) => `${v}%`, textScale: (v) => `${v}%`, ...Object.fromEntries(X.OPTIONS.filter((x) => x.r).map((x) => [x.k, (v) => v + x.r[3]])) };
 
     // Ctrl+K: find a setting in any tab. Each tab is drawn once into a hidden pane to read its rows.
@@ -3302,7 +3323,7 @@
     const openHit = (r) => {
       go(r.tab); if (r.base === 2) return;
       const node = [...pane.querySelectorAll(r.sect ? '.sect' : '.srow .t')].find((x) => (r.sect ? title(x) : x.textContent.trim()) === r.title), target = node && (r.sect ? node : node.closest('.srow'));
-      if (target) { target.scrollIntoView({ block: 'center' }); target.classList.add('sflash'); setTimeout(() => target.classList.remove('sflash'), 1600); const c = $('input, button, select', target); if (c) c.focus({ preventScroll: true }); }
+      if (target) { target.scrollIntoView({ block: 'center' }); target.classList.add('sflash'); setTimeout(() => target.classList.remove('sflash'), 1600); const c = $('input, button:not(.rdef), select, textarea', target); if (c) c.focus({ preventScroll: true }); else { target.tabIndex = -1; target.focus({ preventScroll: true }); } }
     };
     const showResults = () => {
       const ws = C.norm(sq.value).split(' ').filter(Boolean);
@@ -3310,7 +3331,7 @@
       if (!sIndex) sIndex = buildIndex();
       const score = (r) => { let n = r.base / 10; const t = C.norm(r.title), s2 = C.norm(r.sub || ''), x = C.norm(r.text), p = C.norm(r.where); for (const w of ws) { const v = t.startsWith(w) ? 5 : t.includes(' ' + w) ? 4 : t.includes(w) ? 3 : x.includes(w) ? 2 : s2.includes(w) ? 1 : p.includes(w) ? 0.5 : 0; if (!v) return 0; n += v; } return n; };
       hits = sIndex.map((r) => ({ r, s: score(r) })).filter((x) => x.s > 0).sort((p, q) => q.s - p.s).slice(0, 30).map((x) => x.r); hot = 0;
-      previews.splice(0).forEach((x) => x.destroy()); jump.hidden = true; drawn = ''; markNav();
+      previews.splice(0).forEach((x) => x.destroy()); scene.hidden = jump.hidden = true; drawn = ''; markNav();
       pane.innerHTML = `<div class="sect" role="status">${hits.length ? `${hits.length} ${hits.length === 1 ? 'resultado' : 'resultados'}` : `Nada coincide con «${esc(sq.value.trim())}»`}</div>` +
         hits.map((r, i) => `<button class="sres${i ? '' : ' sel'}" data-i="${i}" tabindex="-1"><b>${mark(r.title, ws)}</b><span>${esc(r.where)}${r.sub ? ' · ' + esc(r.sub.slice(0, 90)) : ''}</span></button>`).join('');
       pane.scrollTop = 0;
@@ -3331,41 +3352,82 @@
       else if (ev.ctrlKey && k === 'tab') { ev.preventDefault(); const i = tabs.findIndex((t) => t[0] === tab); go(tabs[(i + (ev.shiftKey ? tabs.length - 1 : 1)) % tabs.length][0]); }
     });
     // the rows of the shared list (extras.js) that belong to a section of this tab
-    const auto = (sect) => X.OPTIONS.filter((x) => x.tab === tab && x.sect === sect).map((x) => row(x.t, x.s || '', x.r ? slider(x.k, x.r[0], x.r[1], x.r[2], S[x.k], FMT[x.k]) : x.o ? segc(x.k, x.o, S[x.k]) : sw(x.k, S[x.k]), x.k)).join('');
+    const auto = (sect, include = () => true) => X.OPTIONS.filter((x) => x.tab === tab && x.sect === sect && include(x.k)).map((x) => row(x.t, x.s || '', x.r ? slider(x.k, x.r[0], x.r[1], x.r[2], S[x.k], FMT[x.k]) : x.o ? segc(x.k, x.o, S[x.k]) : sw(x.k, S[x.k]), x.k)).join('');
     const sect = (t) => `<div class="sect">${t}</div>`;
     // links to the sections of a long tab; the one you are reading stays marked
     let spy = null;
     function drawJump() {
       const l = $$('.sect', main); jump.hidden = l.length < 3; jump.innerHTML = ''; if (jump.hidden) return;
-      const bs = l.map((x) => { const b = el('button', '', esc(title(x))); b.onclick = () => { main.scrollTo({ top: main.scrollTop + x.getBoundingClientRect().top - main.getBoundingClientRect().top - 8, behavior: still() ? 'auto' : 'smooth' }); }; jump.append(b); return b; });
-      spy = () => { const top = main.getBoundingClientRect().top + 40; let i = 0; l.forEach((x, j) => { if (x.getBoundingClientRect().top <= top) i = j; }); if (main.scrollTop + main.clientHeight >= main.scrollHeight - 2 && main.scrollTop > 0) i = l.length - 1; bs.forEach((b, j) => { if (b.classList.contains('sel') !== (j === i)) { b.classList.toggle('sel', j === i); if (j === i) jump.scrollTo({ left: b.offsetLeft - 60 }); } }); };
+      const bs = l.map((x) => { x.setAttribute('role', 'heading'); x.setAttribute('aria-level', '3'); const b = el('button', '', esc(title(x))); b.onclick = () => { x.tabIndex = -1; x.focus({ preventScroll: true }); x.scrollIntoView({ block: 'start', behavior: still() ? 'instant' : 'smooth' }); }; jump.append(b); return b; });
+      spy = () => { const top = main.getBoundingClientRect().top + 40; let i = 0; l.forEach((x, j) => { if (x.getBoundingClientRect().top <= top) i = j; }); if (main.scrollTop + main.clientHeight >= main.scrollHeight - 2 && main.scrollTop > 0) i = l.length - 1; bs.forEach((b, j) => { if (b.classList.contains('sel') !== (j === i)) { b.classList.toggle('sel', j === i); b.setAttribute('aria-current', j === i ? 'location' : 'false'); if (j === i) jump.scrollTop = b.offsetTop - 8; } }); };
       spy();
     }
     main.addEventListener('scroll', () => { if (drawn) { lastTab.at[drawn] = main.scrollTop; if (spy && !jump.hidden) spy(); } }, { passive: true });
     // a small arrow on each row that is not as it came from the factory
     function markChanged() {
+      if (drawn === 'appearance') {
+        $$('[data-look]', main).forEach((b) => b.setAttribute('aria-pressed', S.dockPlate && Object.entries(BAR_LOOKS[b.dataset.look][1]).every(([k, v]) => S[k] === v)));
+        $$('.segctl[data-k] button', main).forEach((b) => b.classList.toggle('sel', b.dataset.v === String(S[b.parentElement.dataset.k])));
+        $$('.sw2[data-k]', main).forEach((b) => b.classList.toggle('on', !!S[b.dataset.k]));
+        $$('.swatches button', main).forEach((b) => b.classList.toggle('sel', b.dataset.c === S.accent));
+        const picker = $('.swatches input', main);
+        picker.value = S.accent;
+        const custom = !$('.swatches button.sel', main);
+        picker.classList.toggle('sel', custom);
+        picker.style.background = custom ? S.accent : '';
+        picker.setAttribute('aria-label', 'Otro color, ' + S.accent);
+      }
       // for screen readers: each control says its row's name and its state
       $$('.srow', main).forEach((r) => {
         const t = $('.t', r); if (!t) return;
         $$('.sw2', r).forEach((x) => { x.setAttribute('role', 'switch'); x.setAttribute('aria-label', t.textContent.trim()); });
         $$('input, select, .segctl', r).forEach((x) => { if (!x.getAttribute('aria-label') && !(x.labels && x.labels.length)) x.setAttribute('aria-label', x.title || x.placeholder || t.textContent.trim()); if (x.matches('.segctl')) x.setAttribute('role', 'group'); });
-        $$('.swatches button', r).forEach((x) => x.setAttribute('aria-label', `Color ${x.dataset.c}`));
+        $$('.swatches button', r).forEach((x) => x.setAttribute('aria-label', ACCENT_NAMES[ACCENTS.indexOf(x.dataset.c)] || x.dataset.c));
       });
       $$('.sw2', main).forEach((x) => x.setAttribute('aria-checked', String(x.classList.contains('on'))));
       $$('.segctl button, .swatches button', main).forEach((x) => x.setAttribute('aria-pressed', String(x.classList.contains('sel'))));
       $$('.srow', main).forEach((r) => {
-        const c = $('[data-k]', r), k = c && c.dataset.k; if (!k || !(k in DEF) || JSON.stringify(DEF[k]) === JSON.stringify(S[k])) { const old = $('.rdef', r); if (old) old.remove(); return; }
-        if ($('.rdef', r)) return;
-        const b = el('button', 'rdef', I('undo')); b.title = 'Volver al valor de fábrica'; b.setAttribute('aria-label', `Volver «${$('.t', r).textContent}» al valor de fábrica`); b.onclick = () => setSettings({ [k]: DEF[k] }).then(draw); $('.tx', r).after(b);
+        const c = $('[data-k], [data-o], [data-wall]', r);
+        const part = c && (c.dataset.o || c.dataset.wall);
+        const k = c && (c.dataset.k || (c.dataset.o ? 'os' : 'wallpaper'));
+        if (!k || !(k in DEF) || !$('.t', r)) return;
+        const value = part ? DEF[k]?.[part] : DEF[k];
+        const changed = value !== undefined && JSON.stringify(value) !== JSON.stringify(part ? S[k][part] : S[k]);
+        resetArrow(r, $('.t', r).textContent, changed, () => ({ [k]: part ? { ...S[k], [part]: value } : value }));
       });
+      $$('.oscorner select', main).forEach((s) => {
+        const k = s.dataset.c, value = DEF.os?.corner?.[k];
+        resetArrow(s.closest('.oscorner'), s.closest('label').firstChild.textContent, value !== undefined && S.os.corner[k] !== value,
+          () => ({ os: { ...S.os, corner: { ...S.os.corner, [k]: value } } }));
+      });
+    }
+
+    function resetArrow(r, name, changed, patch) {
+      const old = $('.rdef', r);
+      if (!changed) { if (old) old.remove(); return; }
+      if (old) return;
+      const b = el('button', 'rdef', I('undo'));
+      b.title = 'Volver al valor de fábrica';
+      b.setAttribute('aria-label', 'Volver «' + name + '» al valor de fábrica');
+      b.onclick = () => {
+        const control = $('input, select, .segctl .sel, .sw2, .swatches button', r);
+        if (control) control.focus({ preventScroll: true });
+        setSettings(patch()).then(draw);
+      };
+      r.firstElementChild.after(b);
     }
 
     let drawn = '';
     function draw() { // choosing something redraws the tab: stay where you were, also when you come back to it
-      const at = lastTab.at[tab] || 0, other = drawn && drawn !== tab, f = document.activeElement, held = main.contains(f) && f.closest('[data-k]'), key = held && `[data-k="${held.dataset.k}"]${f.dataset.v ? ` [data-v="${f.dataset.v}"]` : ''}`; drawn = tab;
-      drawTab(); markChanged(); drawJump(); undoB.disabled = !undoList.length;
+      const at = lastTab.at[tab] || 0, other = drawn && drawn !== tab, f = document.activeElement;
+      const held = main.contains(f) && f.closest('[data-k], [data-o], [data-wall], [data-look]');
+      const attr = held && ['data-k', 'data-o', 'data-wall', 'data-look'].find((name) => held.hasAttribute(name));
+      const key = held && '[' + attr + '="' + held.getAttribute(attr) + '"]' + (f.dataset.v ? ' [data-v="' + f.dataset.v + '"]' : f.dataset.c ? ' [data-c="' + f.dataset.c + '"]' : '');
+      drawn = tab;
+      scene.hidden = tab !== 'appearance'; drawTab(); markChanged(); drawJump(); undoB.disabled = !undoList.length;
       main.scrollTop = at; if (other) swap(main);
       if (key && $(key, main)) $(key, main).focus({ preventScroll: true });
+      else if (f.matches('.oscorner select')) $(`.oscorner [data-c="${f.dataset.c}"]`, main)?.focus({ preventScroll: true });
     }
     function drawTab() {
       previews.splice(0).forEach((p) => p.destroy());
@@ -3389,15 +3451,15 @@
       } else if (tab === 'look') {
         const w = S.wallpaper, pal = S.wallColors && S.wallPalette;
         pane.innerHTML =
-          row('Colores de tu fondo', pal ? `Tomados de tu fondo <span class="palx"><i style="background:${pal.accent}"></i><i style="background:rgb(${pal.panel.join(',')})"></i><i style="background:rgb(${pal.surface.join(',')})"></i></span>` : 'El acento y el tono de la barra, los paneles y los gadgets salen de tu fondo de pantalla', sw('wallColors', S.wallColors), 'wallColors') +
+          sect('Color') + row('Colores de tu fondo', pal ? `Tomados de tu fondo <span class="palx"><i style="background:${pal.accent}"></i><i style="background:rgb(${pal.panel.join(',')})"></i><i style="background:rgb(${pal.surface.join(',')})"></i></span>` : 'El acento y el tono de la barra, los paneles y los gadgets salen de tu fondo de pantalla', sw('wallColors', S.wallColors), 'wallColors') +
           `<div class="sect">Fondo del escritorio</div>` +
-          row('Fondo animado', P.isWin ? 'Se dibuja detrás de los iconos y se pausa cuando una ventana lo tapa' : 'Solo en Windows', `<button class="sw2 lwp${w.enabled ? ' on' : ''}"></button>`) +
+          row('Fondo animado', P.isWin ? 'Se dibuja detrás de los iconos y se pausa cuando una ventana lo tapa' : 'Solo en Windows', `<button data-wall="enabled" class="sw2 lwp${w.enabled ? ' on' : ''}"></button>`) +
           wallCardsHtml(w) +
           row('Galería', 'Fondos minimalistas hechos para SurfBar y tus propias imágenes. Tu fondo de Windows no cambia', `<button class="btn sm grand">${I('spark')}Sorpréndeme</button>`, 'gallery') +
           galleryHtml(w) +
-          row('Visualizador de audio', 'Barras abajo de la pantalla que bailan con lo que suena', `<button class="sw2 lviz${w.viz ? ' on' : ''}"></button>`, 'viz') +
-          row('Estilo de las barras', '', `<div class="segctl lvs">${SurfViz.STYLES.map(([k, l]) => `<button data-v="${k}" class="${w.vizStyle === k ? 'sel' : ''}">${l}</button>`).join('')}</div>`) +
-          row('Reloj grande en el escritorio', '', `<button class="sw2 lclk${w.clock ? ' on' : ''}"></button>`) +
+          row('Visualizador de audio', 'Barras abajo de la pantalla que bailan con lo que suena', `<button data-wall="viz" class="sw2 lviz${w.viz ? ' on' : ''}"></button>`, 'viz') +
+          row('Estilo de las barras', '', `<div data-wall="vizStyle" class="segctl lvs">${SurfViz.STYLES.map(([k, l]) => `<button data-v="${k}" class="${w.vizStyle === k ? 'sel' : ''}">${l}</button>`).join('')}</div>`) +
+          row('Reloj grande en el escritorio', '', `<button data-wall="clock" class="sw2 lclk${w.clock ? ' on' : ''}"></button>`) +
           `<div class="sect">Escritorio infinito</div>` +
           row('Moverte con la rueda', 'La rueda del ratón sobre el escritorio desliza tus ventanas a los lados; con Mayús, arriba y abajo', sw('desktopCanvas', S.desktopCanvas !== false)) +
           row('Mapa del escritorio', 'Mira dónde quedó cada ventana y vuelve al centro', `<button class="btn sm lmap">${I('map')}Abrir</button>`) +
@@ -3436,11 +3498,11 @@
         $('.lmap', pane).onclick = () => openPanel('map', null, { force: true });
       } else if (tab === 'os') {
         const o = S.os, act = SurfOS.CORNER_ACTIONS, osw = (k) => `<button class="sw2 osw${o[k] ? ' on' : ''}" data-o="${k}" aria-label="${k}"></button>`;
-        const osg = (k, l) => `<div class="segctl osg" data-o="${k}">${l.map(([v, t]) => `<button data-v="${v}" class="${String(o[k]) === String(v) ? 'sel' : ''}">${t}</button>`).join('')}</div>`;
+        const osg = (k, l) => `<div class="segctl osg" data-o="${k}">${l.map(([v, t]) => `<button data-v="${v}" class="${String(o[k]) === String(v) ? 'sel' : ''}">${sample(k, v)}${t}</button>`).join('')}</div>`;
         const oss = (k, min, max, step, u) => `<div class="slider"><input type="range" data-o="${k}" data-u="${u}" min="${min}" max="${max}" step="${step}" value="${o[k]}" style="--p:${((o[k] - min) / (max - min)) * 100}%"><span class="v">${o[k]}${u}</span></div>`;
-        const corner = (k, t) => `<label class="oscorner">${t}<select class="field" data-c="${k}">${Object.entries(act).map(([v, l]) => `<option value="${v}"${o.corner[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+        const corner = (k, t) => `<div class="oscorner"><label>${t}<select class="field" data-c="${k}">${Object.entries(act).map(([v, l]) => `<option value="${v}"${o.corner[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
         const ext = [['ext', 'Mostrar las extensiones', 'portada.png en vez de portada'], ['hidden', 'Mostrar archivos ocultos', ''], ['thispc', 'Abrir en «Este equipo»', 'En vez de Inicio'], ['compact', 'Vista compacta', 'Menos espacio entre renglones'], ['checks', 'Casillas para elegir', ''], ['fullpath', 'Ruta completa en el título', ''], ['recent', 'Archivos recientes en Inicio', ''], ['frequent', 'Carpetas frecuentes en Inicio', ''], ['classicmenu', 'Menú de clic derecho completo', 'Sin «Mostrar más opciones». Se aplica al reiniciar el Explorador'], ['faststart', 'Apps de inicio sin espera', 'Windows las retrasa unos segundos al entrar. Se nota al reiniciar']];
-        pane.innerHTML = `<div class="sect">Elige un sistema · cambia fondo, colores, barra y ventanas de una vez</div><div class="oslooks">${Object.entries(SurfOS.LOOKS).map(([id, l]) => `<button class="osl${o.look === id ? ' sel' : ''}" data-l="${id}"><canvas data-pic="${l.pic.slice(4)}"></canvas><i style="background:${l.s.accent}"></i><b>${esc(l.name)}</b><span>${esc(l.desc)}</span></button>`).join('')}</div>
+        pane.innerHTML = `<div class="sect">Elige un sistema</div><p class="lead">Cambia el fondo, los colores, la barra y las ventanas a la vez.</p><div class="oslooks">${Object.entries(SurfOS.LOOKS).map(([id, l]) => `<button class="osl${o.look === id ? ' sel' : ''}" data-l="${id}" aria-pressed="${o.look === id}"><canvas data-pic="${l.pic.slice(4)}"></canvas><i style="background:${l.s.accent}"></i><b>${esc(l.name)}</b><span>${esc(l.desc)}</span></button>`).join('')}</div>
           ${osState && osState.canUndoLook ? row('Volver a mi aspecto', 'Como estaba antes de elegir un sistema', `<button class="btn sm osundo">${I('undo')}Volver</button>`) : ''}
           <div class="sect">Barra superior</div>
           ${row('Barra superior', S.position === 'top' ? 'No se muestra mientras SurfBar esté arriba' : S.hideTaskbar ? 'App activa, hora, música y volumen, arriba de la pantalla' : 'También oculta la barra de Windows', osw('topbar'))}
@@ -3465,7 +3527,7 @@
           ${row('Descanso automático', 'Sin tocar el equipo. No aparece con juegos o videos a pantalla completa', osg('rest', [[0, 'Nunca'], [3, '3 min'], [10, '10 min'], [30, '30 min']]))}${row('Mostrar la música en el descanso', '', osw('restMusic'))}
           ${row('Bienvenida al encender', 'Una animación corta cuando inicia SurfBar', osw('splash'))}${row('Sonido de bienvenida', 'Tres notas suaves', osw('chime'))}
           <div class="sect">Esquinas activas · lleva el ratón a una esquina</div><div class="oscorners">${corner('tl', 'Arriba a la izquierda')}${corner('tr', 'Arriba a la derecha')}${corner('bl', 'Abajo a la izquierda')}${corner('br', 'Abajo a la derecha')}</div>`;
-        const here = () => tab === 'os' && pane.isConnected, set = (p) => setSettings({ os: { ...S.os, ...p } }), op = (n, a1, a2) => api.os(n, a1, a2).catch((x) => toast(osErr(x), { error: true }));
+        const here = () => tab === 'os' && pane.isConnected, set = (p, merge) => setSettings({ os: { ...S.os, ...p } }, true, merge), op = (n, a1, a2) => api.os(n, a1, a2).catch((x) => toast(osErr(x), { error: true }));
         const cvs = $$('.osl canvas', pane), paint = () => { if (!pane.isConnected) return; const c = cvs.shift(); if (c) { SurfGallery.draw(c, c.dataset.pic, 260, 150); requestAnimationFrame(paint); } }; requestAnimationFrame(paint);
         const again = () => api.os('state').then((s) => { osState = s; if (here()) draw(); }).catch(() => {});
         $$('.osl', pane).forEach((b) => { b.onclick = async () => { if ((await op('look', b.dataset.l)) === true) toast(`Sistema «${SurfOS.LOOKS[b.dataset.l].name}»`); again(); }; });
@@ -3473,7 +3535,7 @@
         $$('.osw, .osx', pane).forEach((b) => { b.setAttribute('aria-label', $('.t', b.closest('.srow')).textContent); b.setAttribute('aria-pressed', b.classList.contains('on')); });
         $$('.osw', pane).forEach((b) => { b.onclick = () => set({ [b.dataset.o]: !S.os[b.dataset.o] }).then(draw); });
         $$('.osg', pane).forEach((g) => $$('button', g).forEach((b) => { b.onclick = () => set({ [g.dataset.o]: g.dataset.o === 'rest' ? +b.dataset.v : b.dataset.v }).then(draw); }));
-        $$('input[data-o]', pane).forEach((r) => { const send = debounce((v) => set({ [r.dataset.o]: v }), 60); r.oninput = () => { r.style.setProperty('--p', `${((r.value - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = r.value + r.dataset.u; send(+r.value); }; });
+        $$('input[data-o]', pane).forEach((r) => { holdDrag(r); const send = debounce((v) => set({ [r.dataset.o]: v }, 'os.' + r.dataset.o), 60); r.oninput = () => { r.style.setProperty('--p', `${((r.value - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = r.value + r.dataset.u; send(+r.value); }; });
         $$('select[data-c]', pane).forEach((s) => { s.onchange = () => set({ corner: { ...S.os.corner, [s.dataset.c]: s.value } }); });
         $$('.osx', pane).forEach((b) => { b.onclick = async () => { const v = !exTw[b.dataset.x]; await op('exTweak', b.dataset.x, v); exTw = await api.os('exTweaks').catch(() => exTw); if (here()) draw(); }; });
         $$('[data-op]', pane).forEach((b) => { b.onclick = () => { closePanel(); op(b.dataset.op); }; });
@@ -3482,17 +3544,18 @@
       } else if (tab === 'appearance') {
         pane.innerHTML =
           sect('Color y forma') +
-          row('Color de acento', 'O dilo: «ponlo rosa» · <a href="#" class="wacc">usar el de Windows</a>', `<div class="swatches">${ACCENTS.map((c) => `<button data-c="${c}" class="${c === S.accent ? 'sel' : ''}" style="background:${c};color:${c}"></button>`).join('')}<input type="color" value="${S.accent}" title="Otro color"></div>`, 'accent') +
+          '<div class="barLooks" role="group" aria-label="Estilos de barra">' + BAR_LOOKS.map(([name, look], i) =>
+            `<button data-look="${i}"><i aria-hidden="true" style="--ink:${look.accent};--paper:${look.theme === 'dark' ? '#222936' : '#fff5e9'};border-radius:${look.radius / 2}px"></i>${name}</button>`).join('') + '</div>' +
+          row('Color de acento', '<a href="#" class="wacc">Usar el de Windows</a>', `<div class="swatches" data-k="accent" role="group">${ACCENTS.map((c) => `<button data-c="${c}" class="${c === S.accent ? 'sel' : ''}" style="background:${c}"></button>`).join('')}<input type="color" value="${S.accent}" title="Otro color"></div>`, 'accent') +
           row('Tema', 'Automático sigue el modo de Windows', segc('theme', [['auto', 'Auto'], ['dark', 'Oscuro'], ['light', 'Claro']], S.theme)) +
-          row('Opacidad', 'Qué tanto se ve el fondo a través del dock', slider('opacity', 30, 100, 1, S.opacity, FMT.opacity), 'opacity') +
           row('Radio de esquinas', 'De recto a píldora', slider('radius', 0, 100, 1, S.radius, FMT.radius), 'radius') +
-          auto('Color y forma') +
-          row('Widgets compactos', 'Oculta los textos secundarios', sw('compact', S.compact)) +
+          auto('Color y forma', (k) => k === 'dockFont') +
           sect('Tamaño y lugar') +
           row('Tamaño del dock', 'Altura de la barra y sus iconos', slider('dockSize', 40, 100, 1, S.dockSize, FMT.dockSize), 'dockSize') +
           row('Posición', '', segc('position', [['bottom', 'Abajo'], ['top', 'Arriba'], ['left', 'Izquierda'], ['right', 'Derecha']], S.position)) +
           row('Estilo del dock', 'Flotante o pegado al borde como una barra clásica', segc('dockStyle', [['floating', 'Flotante'], ['docked', 'Pegado']], S.dockStyle)) +
           row('Ocultar el dock automáticamente', 'Aparece al llevar el ratón al borde', sw('autoHideDock', S.autoHideDock)) +
+          row('Widgets compactos', 'Oculta los textos secundarios', sw('compact', S.compact)) +
           auto('Tamaño y lugar') +
           sect('Iconos') +
           row('Estilo de los iconos', 'Cómo se ven tus apps en el dock', segc('iconStyle', [['normal', 'Normal'], ['glass', 'Vidrio'], ['tint', 'Teñido'], ['dark', 'Oscuro']], S.iconStyle)) +
@@ -3500,21 +3563,26 @@
           auto('Iconos') +
           row('Vista previa de las ventanas', 'Al dejar el ratón sobre una app abierta', sw('windowPreviews', S.windowPreviews)) +
           sect('Vidrio') +
-          row('Efecto vidrio', 'Tu fondo de pantalla detrás de la barra', sw('glass', S.glass)) +
+          auto('Color y forma', (k) => k !== 'dockFont') +
+          row('Opacidad', 'Qué tanto se ve el fondo a través del dock', slider('opacity', 30, 100, 1, S.opacity, FMT.opacity), 'opacity') +
+          row('Efecto vidrio', 'Usa tu fondo de pantalla en la barra', sw('glass', S.glass)) +
           row('Desenfoque del vidrio', 'Menos deja ver mejor el fondo', slider('glassBlur', 0, 100, 1, S.glassBlur, FMT.glassBlur)) +
           row('Brillo del vidrio', 'La luz en el borde de la barra', slider('glassShine', 0, 100, 1, S.glassShine, FMT.glassShine)) +
           auto('Vidrio') +
           sect('Estilo propio') +
-          `<div class="own"><p class="muted">Cambia la barra y los paneles con CSS. Se prueba 15 segundos y, si no lo conservas, vuelve solo.</p><div class="ownp">${OWN.map(([n], i) => `<button class="btn sm" data-i="${i}">${n}</button>`).join('')}</div><textarea class="field" rows="7" spellcheck="false" aria-label="Estilo propio en CSS" placeholder="#dock > .plate { border: 2px solid var(--accent); }"></textarea><div class="ownb"><button class="btn sm pri try">Probar</button><button class="btn sm off"${S.ownCss ? '' : ' disabled'}>Quitar</button></div></div>` +
+          `<div class="own"><p class="muted">Cambia la barra y los paneles con CSS. Se prueba 15 segundos y, si no lo conservas, vuelve solo.</p><div class="ownp">${OWN.map(([n], i) => `<button class="btn sm" data-i="${i}">${n}</button>`).join('')}</div><textarea class="field" rows="7" spellcheck="false" aria-label="Estilo propio en CSS" placeholder="#dock > .plate { border: 2px solid var(--accent); }"></textarea><div class="ownb"><button class="btn sm pri try">Probar</button><button class="btn sm off"${S.ownCss ? '' : ' disabled'}>${I('undo')}Quitar</button></div></div>` +
           sect('Empezar de nuevo') +
           row('Restablecer aspecto', 'Vuelve a los valores de fábrica', `<button class="btn sm rst">${I('undo')}Restablecer</button>`);
-        $$('.swatches button', pane).forEach((b) => { b.onclick = () => setSettings({ accent: b.dataset.c }).then(draw); });
-        $('.swatches input', pane).addEventListener('input', debounce((ev) => setSettings({ accent: ev.target.value }), 60));
+        $$('[data-look]', pane).forEach((b) => {
+          b.onclick = () => setSettings({ ...BAR_LOOKS[b.dataset.look][1], dockPlate: true });
+        });
+        $$('.swatches button', pane).forEach((b) => { b.onclick = () => setSettings({ accent: b.dataset.c }); });
+        $('.swatches input', pane).addEventListener('input', debounce((ev) => setSettings({ accent: ev.target.value }, true, 'accent'), 60));
         const ta = $('.own textarea', pane); ta.value = S.ownCss;
         $$('.ownp button', pane).forEach((b) => { b.onclick = () => { ta.value = OWN[+b.dataset.i][1]; tryStyle(ta.value, draw); }; });
         $('.own .try', pane).onclick = () => tryStyle(ta.value, draw);
         $('.own .off', pane).onclick = () => { const was = S.ownCss; setSettings({ ownCss: '' }).then(draw); toast('Estilo quitado', { icon: 'undo', ms: 8000, actions: [['Deshacer', () => setSettings({ ownCss: was }).then(draw)]] }); };
-        $('.wacc', pane).onclick = async (ev) => { ev.preventDefault(); const c = await api.sys.accent(); if (c) { await setSettings({ accent: c }); draw(); toast('Color de Windows aplicado'); } else toast('Windows no informa un color de acento', { error: true }); };
+        $('.wacc', pane).onclick = async (ev) => { ev.preventDefault(); const c = await api.sys.accent(); if (c) { await setSettings({ accent: c }); toast('Color de Windows aplicado'); } else toast('Windows no informa un color de acento', { error: true }); };
         $('.rst', pane).onclick = async () => { const was = S; applySettings(await api.resetSettings()); draw(); toast('Aspecto restablecido', { icon: 'undo', ms: 8000, actions: [['Deshacer', () => setSettings(Object.fromEntries(Object.keys(S).filter((k) => JSON.stringify(S[k]) !== JSON.stringify(was[k])).map((k) => [k, was[k]])), false).then(draw)]] }); };
       } else if (tab === 'widgets') {
         const off = Object.keys(WIDGET_IMPL).filter((w) => !S.widgets.includes(w));
@@ -3572,7 +3640,7 @@
           `<div class="tip-line">${I('spark')} SurfBar respeta «Reducir movimiento» y el modo de contraste de Windows. Los avisos se leen en voz alta con Narrador.</div>`;
         $('.keys', pane).onclick = () => openPanel('keys', null, { force: true });
       } else if (tab === 'apps') {
-        pane.innerHTML = `<div class="sect">Ancladas · arrastra para ordenar</div><div class="wlist"></div><div style="display:flex;gap:8px;padding:10px 0"><button class="btn sm pk">${I('plus')}Anclar una app o archivo…</button><button class="btn sm sr">${I('search')}Buscar una app</button><button class="btn sm imp2">${I('pin')}Importar de la barra de Windows</button></div>` +
+        pane.innerHTML = `<div class="sect">Ancladas · arrastra para ordenar</div><div class="wlist"></div><div class="btns" style="padding:10px 0"><button class="btn sm pk">${I('plus')}Anclar una app o archivo…</button><button class="btn sm sr">${I('search')}Buscar una app</button><button class="btn sm imp2">${I('pin')}Importar de la barra de Windows</button></div>` +
           row('Mostrar apps abiertas', 'Las apps sin anclar aparecen tras un separador', sw('showRunning', S.showRunning)) +
           `<div class="tip-line">${I('spark')} También puedes arrastrar un .exe o acceso directo al dock.</div>`;
         const wl = $('.wlist', pane);
@@ -3765,11 +3833,10 @@
         $('.up', pane).onclick = () => openPanel('update', null, { force: true });
       }
       // generic controls
-      $$('input[type=range]', pane).forEach((r) => {
+      $$('input[type=range][data-k]', pane).forEach((r) => {
         const k = r.dataset.k;
-        const send = debounce((v) => setSettings({ [k]: v }), 40);
-        r.addEventListener('pointerdown', () => { dragLock = true; });
-        r.addEventListener('pointerup', () => { dragLock = false; });
+        const send = debounce((v) => setSettings({ [k]: v }, true, k), 40);
+        holdDrag(r);
         r.addEventListener('input', () => { const v = +r.value; r.style.setProperty('--p', `${((v - r.min) / (r.max - r.min)) * 100}%`); r.nextElementSibling.textContent = FMT[k](v); send(v); });
       });
       $$('.sw2[data-k]', pane).forEach((b) => { if (b.disabled) return; b.onclick = () => { const k = b.dataset.k; const v = !S[k]; b.classList.toggle('on', v); setSettings({ [k]: v }); }; });

@@ -166,7 +166,10 @@ const page = path.resolve(__dirname, '../src/renderer/index.html');
     window.shellApi = { call: async (c, ...a) => (H[c] ? H[c](...a) : true), on: (c, f) => (on[c] = on[c] || []).push(f), error() {} };
   };
   const view = async (file) => { const v = await b.newPage({ viewport: { width: 1000, height: 640 } }); v.on('pageerror', (e) => errs.push(file + ': ' + e.message)); await v.addInitScript(shell); await v.goto('file://' + path.resolve(__dirname, '../src/renderer', file)); await v.waitForTimeout(400); return v; };
-  const bar = await view('topbar.html'); for (const m of ['logo', 'app', 'song', 'vol']) { await bar.evaluate((n) => __bar.pop(n), m); await bar.waitForTimeout(150); } await bar.screenshot({ path: path.join(OUT, '49-barra.png') });
+  const bar = await view('topbar.html'); for (const m of ['logo', 'app', 'song', 'vol']) { await bar.evaluate((n) => __bar.pop(n), m); await bar.waitForTimeout(400);
+    const box = await bar.locator('.menu').boundingBox();
+    if (!box || box.x < 0 || box.x + box.width > 1000 || box.y + box.height > 640) errs.push('top menu outside window ' + m + ' ' + JSON.stringify(box));
+  } await bar.screenshot({ path: path.join(OUT, '49-barra.png') });
   const stage = await view('stage.html');
   for (const m of ['launcher', 'overview', 'rest', 'boot']) { await stage.evaluate((mode) => __emit('x:stage', { mode, settings: __settings, glass: null }), m); await stage.waitForTimeout(500); await stage.screenshot({ path: path.join(OUT, `50-${m}.png`) }); if (m === 'launcher' && !(await stage.evaluate(() => document.body.innerText.includes('Chrome')))) errs.push('the launcher has no apps'); }
   const gad = await b.newPage({ viewport: { width: 420, height: 420 } }); let type = ''; gad.on('pageerror', (e) => errs.push(`gadget ${type}: ${e.message}`));

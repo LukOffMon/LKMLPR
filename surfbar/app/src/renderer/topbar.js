@@ -27,7 +27,7 @@
     if (document.hidden) return;
     if (!S) return; const w = (T.windows || []).find((v) => v.active && !v.minimized) || ((open || document.hasFocus()) && last ? (T.windows || []).find((v) => v.hwnd === last.hwnd) : null); last = w || null;
     const n = appName(w), t = w && w.title !== n ? w.title.replace(new RegExp(`\\s[-–—]\\s${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), '') : '';
-    put(app, n); put(ttl, S.os.barTitle ? t : '');
+    put(app, n); put(ttl, S.os.barTitle ? t : ''); ttl.title = ttl.textContent;
     for (const x of [w1, w2, w3, sep]) show(x, !!w && !!S.os.barButtons);
     const m = now(); show(song, !!m && !!S.os.barMusic);
     if (m && S.os.barMusic) html(song, I(m.playing ? 'music' : 'pause') + '<span>' + esc(m.title) + '</span>');
@@ -54,7 +54,8 @@
     const g = el('div', 'g'); g.append(item(T.muted ? 'Con sonido' : 'Silenciar', T.muted ? 'vol' : 'mute', () => call('sys:mute', !T.muted)), item('Salida', 'music', () => call('x:panel', 'sound')), item('Red', 'wifi', () => call('x:panel', 'network')), item('Interruptores', 'toggle', () => call('x:panel', 'toggles'))); d.append(g); return ['ctl', [d]];
   }
   async function pop(b, [cls, nodes]) {
-    if (open && open.b === b) return close(); close(true); await call('x:baropen', true); const m = el('div', 'menu ' + cls); nodes.forEach((n) => m.append(n)); $('#pop').replaceChildren(m); const r = b.getBoundingClientRect(), w = m.offsetWidth; m.style.left = Math.max(6, Math.min(r.left, innerWidth - w - 6)) + 'px'; b.classList.add('on'); open = { b, m }; const f = $('button', m); if (f) f.focus({ focusVisible: false });
+    if (open && open.b === b) return close(); close(true); await call('x:baropen', true); const m = el('div', 'menu ' + cls); nodes.forEach((n) => m.append(n)); $('#pop').replaceChildren(m); const r = b.getBoundingClientRect(), zoom = (S.textScale || 100) / 100;
+    m.style.left = Math.max(6 / zoom, Math.min(r.left / zoom, (innerWidth - 6) / zoom - m.offsetWidth)) + 'px'; b.classList.add('on'); open = { b, m }; const f = $('button', m); if (f) f.focus({ focusVisible: false });
   }
   function close(keep) { if (!open) return; open.b.classList.remove('on'); $('#pop').replaceChildren(); open = null; if (!keep) call('x:baropen', false); }
   api.on('x:barclose', () => close()); addEventListener('pointerdown', (e) => { if (open && !e.target.closest('.menu, #bar button')) close(); });

@@ -12,17 +12,19 @@
   /* real springs, sampled: soft barely passes its mark (panels, the dock), lively does it a little more (icons, switches) */
   --soft: linear(0, .039, .132, .251, .379, .502, .614, .71, .791, .855, .906, .943, .971, .99, 1.002, 1.01, 1.014, 1.015, 1.015, 1.014, 1.012, 1.01, 1.008, 1.006, 1.005, 1.004, 1);
   --spring: linear(0, .035, .123, .239, .366, .492, .61, .714, .801, .873, .928, .97, 1, 1.02, 1.031, 1.037, 1.038, 1.037, 1.033, 1.029, 1.024, 1.019, 1.014, 1.011, 1.007, 1.005, 1);
+  --caption: 12px; --body-size: 13px; --section-size: 16px; --glyph: 16px;
+  --space: 8px; --inset: 20px; --target: 32px; --panel-row: 48px;
   --fast: .14s; --move: .42s;
 }
 body {
   color-scheme: dark;
   --sf: var(--surface);
-  --text: #eef2f8; --muted: #b6c0d0;
+  --text: #eef2f8; --muted: #c3cddd;
   --sheet: color-mix(in oklab, rgb(var(--panel)), var(--accent) 6%);
   --well: rgb(0 0 0 / .2); --faint: rgb(255 255 255 / .045); --raise: rgb(255 255 255 / .085); --raise2: rgb(255 255 255 / .15); --hover: rgb(255 255 255 / .08);
   --line: rgb(255 255 255 / .1); --track: rgb(255 255 255 / .16);
-  --active: color-mix(in oklab, var(--accent) 30%, transparent);
-  --mark: color-mix(in oklab, var(--accent) 45%, var(--text));
+  --active: color-mix(in oklab, var(--accent) 22%, transparent);
+  --mark: color-mix(in oklab, var(--accent) 28%, var(--text));
   --primary: oklch(from var(--accent) min(l, .51) c h); --danger: #b42332; --bad: #ff7f85; --warn: #ffb020; --good: #45d08a;
   --rule: transparent;
   --shade: 0 0 0 / .34;
@@ -31,7 +33,7 @@ body {
 body:is(.theme-light, .light) {
   color-scheme: light;
   --surface: 246, 247, 250; --panel: 250, 251, 253;
-  --text: #121620; --muted: #465064;
+  --text: #121620; --muted: #394459;
   --tint: color-mix(in srgb, var(--accent) 40%, #43516d);
   --sheet: color-mix(in oklab, rgb(var(--panel)), var(--accent) 3%);
   --well: color-mix(in srgb, var(--tint) 10%, transparent); --faint: color-mix(in srgb, var(--tint) 6%, transparent); --raise: color-mix(in srgb, var(--tint) 13%, transparent); --raise2: color-mix(in srgb, var(--tint) 22%, transparent); --hover: color-mix(in srgb, var(--tint) 11%, transparent);
@@ -42,10 +44,19 @@ body:is(.theme-light, .light) {
   --shadow: 0 18px 46px rgb(var(--shade)), 0 2px 8px rgb(24 40 76 / .1);
 }
 /* high contrast: brighter text and visible edges on the same surfaces. Turning them black took the glass and your color away */
-body.contrast { --rule: rgb(255 255 255 / .24); --line: rgb(255 255 255 / .42); --track: rgb(255 255 255 / .38); --text: #fff; --muted: #d6dcea; --well: rgb(0 0 0 / .3); --raise: rgb(255 255 255 / .13); --raise2: rgb(255 255 255 / .22); --active: color-mix(in oklab, var(--accent) 42%, transparent); }
+body.contrast { --rule: rgb(255 255 255 / .24); --line: rgb(255 255 255 / .42); --track: rgb(255 255 255 / .38); --text: #fff; --muted: #d6dcea; --well: rgb(0 0 0 / .3); --raise: rgb(255 255 255 / .13); --raise2: rgb(255 255 255 / .22); --active: color-mix(in oklab, var(--accent) 24%, transparent); }
 body.contrast:is(.theme-light, .light) { --rule: rgb(0 0 0 / .3); --line: rgb(0 0 0 / .7); --track: rgb(0 0 0 / .45); --text: #000; --muted: #20262f; --well: #fff; --raise: rgb(0 0 0 / .1); --sheet: #fff; }
 /* sliders: the one Windows draws picks its own track color, white on dark. --p is how full it is */
 input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 24px; margin: 0; background: transparent; }
 input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: var(--rc); background: linear-gradient(90deg, var(--accent) var(--p, 50%), var(--track) var(--p, 50%)); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--primary); border: 3px solid white; outline: 1px solid var(--line); transition: transform .16s var(--ease); }
 input[type=range]:active::-webkit-slider-thumb { transform: scale(1.1); }
+
+::placeholder { color: var(--muted); opacity: 1; }
+button:disabled { cursor: default; color: var(--muted); }
+body.contrast { --mark: var(--text); }
+body.contrast button:enabled { box-shadow: inset 0 0 0 1px var(--rule); }
+body.contrast button:is([aria-pressed=true], .sel) { outline: 2px solid currentColor; outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

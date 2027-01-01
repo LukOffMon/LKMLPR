@@ -94,7 +94,8 @@ put('Descargas/Lista.txt', 'otra lista'); fs.mkdirSync(path.join(home, 'Escritor
 
   // ---- small window, big text
   await p.setViewportSize({ width: 620, height: 420 }); await shot('f14-chica'); check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out at 620 px');
-  await p.evaluate(() => window.__emit('settings', { accent: '#e0567a', radius: 65, theme: 'dark', textScale: 130 })); await p.setViewportSize({ width: 1240, height: 780 }); await shot('f15-texto-130'); await p.evaluate(([s]) => window.__emit('settings', s), [settings]);
+  await p.evaluate(() => window.__emit('settings', { accent: '#e0567a', radius: 65, theme: 'dark', textScale: 130 })); await p.setViewportSize({ width: 1240, height: 780 }); await shot('f15-texto-130');
+  check(await p.$$eval('.grid .it', (items) => items.length && items.every((item) => item.scrollHeight <= item.clientHeight + 1)), 'grid labels fit below their icons at 130%'); await p.evaluate(([s]) => window.__emit('settings', s), [settings]);
 
   // ---- 10,000 files
   const many = path.join(home, 'Miles'); fs.mkdirSync(many); for (let i = 0; i < 10000; i++) fs.writeFileSync(path.join(many, `archivo ${i}.txt`), '');
