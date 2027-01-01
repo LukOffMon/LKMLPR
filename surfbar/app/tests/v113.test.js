@@ -86,7 +86,7 @@ test('wheel on the bar: volume, Ctrl for brightness, never over app icons or wid
 test('crash guard: the helper remembers the original taskbar and restores it when stdin closes', () => {
   const ps = src('platform/helper.ps1');
   assert.ok(/'taskbar\.hide' \{\s*if \(\$a\.saved\) \{ \$script:guard = \$a\.saved \}/.test(ps));
-  assert.ok(/'taskbar\.restore' \{\s*\$script:guard = \$null/.test(ps));
+  assert.ok(/'taskbar\.restore' \{\s*\[SurfNative.Win\]::Release\(\)[^}]*\$script:guard = \$null/.test(ps));
   const tail = ps.slice(ps.lastIndexOf('[Console]::In.ReadLine()'));
   assert.ok(tail.includes('if ($script:guard)'));
   assert.ok(tail.includes('[SurfNative.Win]::ShowTaskbar($true)'));

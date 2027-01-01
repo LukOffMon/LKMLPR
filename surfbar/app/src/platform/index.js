@@ -79,7 +79,7 @@ class WinHelper {
     });
   }
 
-  stop() { try { this.proc && this.proc.kill(); } catch { /* already gone */ } }
+  stop() { try { this.proc && this.proc.stdin.end(); } catch { /* already gone */ } }
 }
 
 // The helper answers one command at a time. Slow scans (installed apps, Wi-Fi, devices…) and the flood of
@@ -256,7 +256,11 @@ function createPlatform() {
     async fileProps(p) { return helper ? call('file.props', { path: p }) : false; },
     async taskbarGet() { return helper ? call('taskbar.get') : null; },
     async taskbarHide(work, saved) { return helper ? call('taskbar.hide', { work, saved: saved || null }) : false; },
-    async taskbarRestore(state, work) { return helper ? call('taskbar.restore', { state, work }) : false; },
+    async reserveBars(work) { return call('bars.reserve', { work }); },
+    async releaseBars() { return call('bars.release'); },
+    async taskbarProbe(hwnd) { return call('taskbar.probe', { hwnd }); },
+    async taskbarRecompute() { return call('taskbar.recompute'); },
+    async taskbarRestore(state, work, primary) { return helper ? call('taskbar.restore', { state, work, primary }) : false; },
     lastNet,
   };
 }

@@ -47,7 +47,7 @@ test('Alt+Tab and Win+Tab are not a full-screen app', () => {
 
 test('a bar that hides itself reserves no screen space, and its window moves at once', () => {
   const main = src('main.js');
-  assert.match(main, /reserve: s\.autoHideDock \? 0 :/);
+  assert.match(src('layout.js'), /reserve: s\.autoHideDock \? 0 :/);
   assert.match(main, /if \('position' in patch && before\.position !== s\.position\) layoutWindow\(\);/);
 });
 

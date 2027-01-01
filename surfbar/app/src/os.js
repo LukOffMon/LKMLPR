@@ -3,6 +3,7 @@
 // welcome), window tiling, complete looks and hot corners. What it changes in other apps is undone on quit.
 const path = require('path');
 const fs = require('fs');
+const layout = require('./layout');
 const O = require('./renderer/os.js');
 const { createExplorer, LABELS } = require('./explorer');
 const { PARTIAL, HIDDEN } = require('./downloads');
@@ -37,9 +38,8 @@ function createOs(d) {
     const cur = [...files].filter(alive).pop();
     if (cur && !fresh && (target || cur.isMinimized() || !cur.isFocused())) { if (cur.isMinimized()) cur.restore(); cur.show(); cur.focus(); if (target) { const go = () => cur.webContents.send('x:goto', { path: target, select: select || '' }); if (cur.webContents.isLoading()) cur.webContents.once('did-finish-load', go); else go(); } return cur; }
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-    const width = Math.min(1240, area.width - 60), height = Math.min(780, area.height - 50), n = files.size * 28;
     const w = new BrowserWindow({
-      x: area.x + Math.round((area.width - width) / 2) + n, y: area.y + Math.round((area.height - height) / 2) + n, width, height, minWidth: 620, minHeight: 420, show: false, frame: false, backgroundColor: S().theme === 'light' ? '#eef0f4' : '#0d1017', title: 'Archivos',
+      ...layout.filesRect(area, files.size), minWidth: Math.min(620, area.width), minHeight: Math.min(420, area.height), show: false, frame: false, backgroundColor: S().theme === 'light' ? '#eef0f4' : '#0d1017', title: 'Archivos',
       icon: path.join(d.assets, 'icon.png'), webPreferences: { ...prefs(), plugins: true },
     });
     guard(w); files.add(w);
@@ -67,7 +67,7 @@ function createOs(d) {
   let bar = null, barOpen = false, fullscreen = false, lastGlass = null;
   const barOn = () => isWin && OS().topbar && S().hideTaskbar && S().position !== 'top';
   const barReserve = () => (barOn() ? BAR_H : 0);
-  function barBounds() { const b = d.targetDisplay().bounds; return { x: b.x, y: b.y, width: b.width, height: barOpen ? Math.min(560, b.height) : BAR_H }; }
+  function barBounds() { const b = d.barSpace().outer; return { ...b, height: Math.min(barOpen ? 560 : BAR_H, b.height) }; }
   // Windows makes a transparent window at least 64 px tall, so the bar's lower half was invisible and still took
   // the clicks meant for the app below. Cutting the window to its shape gives that strip back.
   // Chromium pushes its windows inside the work area whenever that area changes, and SurfBar's own reserve changes it:
@@ -381,11 +381,21 @@ function createOs(d) {
     broadcast(ch, v) { for (const w of [bar, stage, ...files]) if (alive(w)) w.webContents.send(ch, v); },
     onTick(t) {
       fullscreen = !!t.fullscreen; const a = (t.windows || []).find((w) => w.active); if (a) lastActive = a.hwnd;
-      if (alive(bar)) { if (fullscreen && bar.isVisible() && !barOpen) bar.hide(); else if (!fullscreen && !bar.isVisible()) bar.showInactive(); holdBar(); }
+      if (alive(bar)) { const space = d.barSpace(), hide = fullscreen || (space.floatTop && !barOpen && !layout.nearEdge(screen.getCursorScreenPoint(), space.outer, 'top', bar.isVisible() ? BAR_H : 2)); if (hide && bar.isVisible()) bar.hide(); else if (!hide && !bar.isVisible()) bar.showInactive(); holdBar(); }
       restyle(t.windows || []);
     },
     settingsChanged(patch) { if ('os' in patch || 'hideTaskbar' in patch || 'position' in patch || 'displayId' in patch) { applyBar(); } if ('os' in patch) { watchCorners(); watchRest(); } },
-    layout: applyBar,
+    layout() {
+      applyBar();
+      if (alive(stage) && stageMode) stage.setBounds((stageMode === 'boot' ? d.targetDisplay() : screen.getDisplayMatching(stage.getBounds())).bounds);
+      for (const w of files) {
+        if (!alive(w) || w.isMinimized()) continue;
+        const b = w.getBounds(), area = screen.getDisplayMatching(b).workArea;
+        w.setMinimumSize(Math.min(620, area.width), Math.min(420, area.height));
+        const fit = layout.inside(b, area);
+        if (!w.isFullScreen() && !w.isMaximized() && Object.keys(fit).some(k => fit[k] !== b[k])) w.setBounds(fit);
+      }
+    },
     start() { applyBar(); watchCorners(); watchRest(); },
     async stop() { clearInterval(cornerTimer); clearInterval(restTimer); consoles.closeAll(); x.flush(); if (isWin && (styledAny || faded.size || pinned.size)) await platform.winRestore(); },
     cornerAt, get stageMode() { return stageMode; },

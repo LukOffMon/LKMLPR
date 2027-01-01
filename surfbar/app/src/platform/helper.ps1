@@ -431,23 +431,35 @@ namespace SurfNative {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
     static readonly WndProcD proc = WndProc; // keep the delegate alive
     static System.Threading.Thread thread;
-    static uint shell;
+    static uint shell, taskbarCreated;
+    static readonly IntPtr[] owners = new IntPtr[2];
+    static readonly System.Threading.ManualResetEvent ready = new System.Threading.ManualResetEvent(false);
+    public static IntPtr Owner(int index) {
+      Start();
+      return ready.WaitOne(1500) ? owners[index] : IntPtr.Zero;
+    }
     static readonly Dictionary<long, DateTime> told = new Dictionary<long, DateTime>();
     public static volatile bool Attention;
     public static void Start() {
       if (thread != null) return;
       thread = new System.Threading.Thread(delegate () {
+        Win.Physical();
+        taskbarCreated = RegisterWindowMessage("TaskbarCreated");
         shell = RegisterWindowMessage("SHELLHOOK");
         var wc = new WNDCLASSEX { cbSize = Marshal.SizeOf(typeof(WNDCLASSEX)), lpfnWndProc = proc, hInstance = GetModuleHandle(null), lpszClassName = "SurfBarSense" };
         RegisterClassEx(ref wc);
         IntPtr h = CreateWindowEx(0x80 | 0x08000000, "SurfBarSense", "", unchecked((int)0x80000000), 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
-        if (h == IntPtr.Zero || !RegisterShellHookWindow(h)) return;
+        for (int i=0; i<owners.Length; i++)
+          owners[i] = CreateWindowEx(0x08000080, "SurfBarSense", "", unchecked((int)0x80000000), 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+        ready.Set();
+        if (h != IntPtr.Zero) RegisterShellHookWindow(h);
         MSG m;
         while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) DispatchMessage(ref m);
       });
       thread.IsBackground = true; thread.Start();
     }
     static IntPtr WndProc(IntPtr h, uint msg, IntPtr w, IntPtr l) {
+      Win.Notify(msg, w, l, taskbarCreated);
       if (msg == shell && shell != 0) {
         if (w.ToInt64() == 1 && Hand.Center) Hand.NewWindow(l); // HSHELL_WINDOWCREATED
         if (Attention && w.ToInt64() == 0x8006 && l != IntPtr.Zero && l != GetForegroundWindow()) { // HSHELL_FLASH, sent again on every blink
@@ -772,11 +784,12 @@ namespace SurfNative {
       if (c == "XamlExplorerHostIslandWindow" || c == "MultitaskingViewFrame" || c == "TaskSwitcherWnd" || c == "ForegroundStaging" || c == "Windows.UI.Core.CoreWindow") return false; // the last one: Start, search, notifications
       // A maximized window is never "fullscreen": it only reaches past the screen by its invisible resize border,
       // which made SurfBar hide behind every maximized app. The visible frame (DWM) is what counts.
-      return Fills(h);
+      return Fills(h) || (ShellFull && !Maximized(h) && (GetLong(h, -16).ToInt64() & 0xC40000) == 0);
     }
     // A browser that was maximized before going full screen is still "maximized" for Windows, but it drops its
     // title and borders; a maximized window keeps at least one of them.
-    static bool Maximized(IntPtr h) { return Zoomed(h) && (GetLong(h, -16).ToInt64() & 0xC40000) != 0; }
+    public static bool FramedMax(bool zoomed, long style) { return zoomed && (style & 0xC40000) != 0; }
+    static bool Maximized(IntPtr h) { return FramedMax(Zoomed(h), GetLong(h, -16).ToInt64()); }
     static bool Fills(IntPtr h) {
       if (Maximized(h)) return false;
       RECT r;
@@ -804,33 +817,155 @@ namespace SurfNative {
       SHAppBarMessage(10, ref d);
     }
     public static bool TaskbarVisible() { IntPtr p = Tray.Explorer(); return p != IntPtr.Zero && IsWindowVisible(p); }
-    public static void ShowTaskbar(bool show) { foreach (var t in Trays()) ShowWindow(t, show ? 5 : 0); }
-    public static void SetWorkArea(int left, int top, int right, int bottom) {
-      var r = new RECT { Left = left, Top = top, Right = right, Bottom = bottom };
-      SystemParametersInfo(0x002F, 0, ref r, 0x02);
+    public static void ShowTaskbar(bool show) {
+      foreach (var t in Trays()) if (IsWindowVisible(t) != show) ShowWindow(t, show ? 5 : 0);
     }
-    // Re-applies SurfBar's work area only if Windows changed it. Quiet: no system-wide broadcast,
-    // so other apps (and SurfBar itself) don't get a settings-change storm. Returns true if it had to fix it.
-    public static bool EnsureWorkArea(int[] w) {
-      if (w == null || w.Length != 4) return false;
-      int[] c = GetWorkArea();
-      if (c[0] == w[0] && c[1] == w[1] && c[2] == w[2] && c[3] == w[3]) return false;
-      var r = new RECT { Left = w[0], Top = w[1], Right = w[2], Bottom = w[3] };
-      SystemParametersInfo(0x002F, 0, ref r, 0);
-      Refit(c, w);
-      return true;
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromRect(ref RECT r, uint flags);
+    public static void Physical() { try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { } }
+    static MONITORINFO Info(RECT r) {
+      var mi = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+      GetMonitorInfo(MonitorFromRect(ref r, 0), ref mi);
+      return mi;
     }
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
-    // Windows only moves maximized windows on the loud change, so the ones that filled the wrong area `c` stayed
-    // under SurfBar's bar. Each keeps the frame it hides past the edges (usually 8 px).
-    static void Refit(int[] c, int[] w) {
-      EnumWindows(delegate (IntPtr h, IntPtr l) {
-        RECT q; if (!IsWindowVisible(h) || !Maximized(h) || !GetWindowRect(h, out q)) return true;
-        int f = c[0] - q.Left;
-        if (f < 0 || f > 24 || q.Top != c[1] - f || q.Right != c[2] + f || q.Bottom != c[3] + f) return true;
-        SetWindowPos(h, IntPtr.Zero, w[0] - f, w[1] - f, w[2] - w[0] + 2 * f, w[3] - w[1] + 2 * f, 0x0004 | 0x0010 | 0x0200 | 0x4000); // nozorder noactivate noownerzorder async
-        return true;
-      }, IntPtr.Zero);
+    static RECT Rect(int[] a) { return new RECT { Left=a[0], Top=a[1], Right=a[2], Bottom=a[3] }; }
+    static bool Valid(RECT r) { return r.Left < r.Right && r.Top < r.Bottom; }
+    public static int[] Primary() { return Box(Info(new RECT { Right=1, Bottom=1 }).rcMonitor); }
+    public static bool SameDisplay(int[] current, int[] original, int[] work) {
+      if (original != null && original.Length == 4) return Rect(original).Equals(Rect(current));
+      // Older saves only recorded the work rectangle, including a possible bottom or right taskbar.
+      return work[2] == current[2] || work[3] == current[3];
+    }
+    public static void RestoreWork(int[] work, int[] original) {
+      if (work == null || work.Length != 4) return;
+      var r = Rect(work); var mi = Info(r);
+      if ((mi.dwFlags & 1) == 0 || !Valid(r) || r.Left < 0 || r.Top < 0 || r.Right > mi.rcMonitor.Right || r.Bottom > mi.rcMonitor.Bottom) return;
+      if (!SameDisplay(Box(mi.rcMonitor), original, work)) return;
+      if (!r.Equals(mi.rcWork)) SystemParametersInfo(0x002F, 0, ref r, 2);
+    }
+
+    // The message thread only signals. Shell calls can synchronously deliver more callbacks.
+    const uint Callback = 0x8051;
+    static volatile bool dirty, created, moved;
+    public static volatile bool ShellFull;
+    public static void Notify(uint msg, IntPtr w, IntPtr l, uint taskbarCreated) {
+      if (msg == 0x47) moved = true; // WM_WINDOWPOSCHANGED
+      if (msg == Callback && w.ToInt32() == 1) dirty = true; // ABN_POSCHANGED
+      if (msg == Callback && w.ToInt32() == 2) ShellFull = l != IntPtr.Zero;
+      if (msg == taskbarCreated && msg != 0) created = true;
+    }
+    class Strip {
+      public APPBARDATA data;
+      public RECT proposed;
+      public int size;
+    }
+    static readonly List<Strip> strips = new List<Strip>();
+    static RECT monitor, before, fallback;
+    static int[] sizes;
+    static IntPtr explorer;
+    static int explorerPid;
+    public static int[] Edge(int[] area, int side, int size) {
+      var r = (int[])area.Clone();
+      r[side ^ 2] = r[side] + (side < 2 ? size : -size);
+      return r;
+    }
+    static bool Position(Strip bar, bool force) {
+      var d = bar.data; int side = (int)d.uEdge;
+      // A thin proposal may be completely inside the shell's own strip.
+      d.rc = monitor;
+      if (SHAppBarMessage(2, ref d) == IntPtr.Zero || !Valid(d.rc)) return false; // ABM_QUERYPOS
+      d.rc = Rect(Edge(Box(d.rc), side, bar.size));
+      if (!force && bar.proposed.Equals(d.rc)) return true;
+      bar.proposed = d.rc;
+      if (SHAppBarMessage(3, ref d) == IntPtr.Zero || !Valid(d.rc)) return false; // ABM_SETPOS
+      bar.data = d;
+      return SetPos(d.hWnd, IntPtr.Zero, d.rc.Left, d.rc.Top, d.rc.Right-d.rc.Left, d.rc.Bottom-d.rc.Top, 0x214);
+    }
+    static void RemoveBars() {
+      foreach (var bar in strips) SHAppBarMessage(1, ref bar.data); // ABM_REMOVE
+      strips.Clear();
+      if (Valid(fallback)) {
+        var mi = Info(monitor);
+        if (monitor.Equals(mi.rcMonitor) && fallback.Equals(mi.rcWork)) SystemParametersInfo(0x002F, 0, ref before, 2);
+        fallback = new RECT();
+      }
+    }
+    public static void Release() {
+      RemoveBars(); sizes = null; explorer = IntPtr.Zero; ShellFull = false; tried.Clear();
+    }
+    static void Fallback() {
+      RemoveBars();
+      // Only the primary has a persisted backup if the helper itself is killed.
+      var mi = Info(monitor);
+      if ((mi.dwFlags & 1) == 0 || !hideTray) return;
+      before = mi.rcWork;
+      int[] a = Box(before);
+      for (int i=0; i<4; i++) a[i] += i < 2 ? sizes[i] : -sizes[i];
+      var r = Rect(a);
+      if (Valid(r) && SystemParametersInfo(0x002F, 0, ref r, 2)) fallback = r;
+    }
+    static void RegisterBars() {
+      for (int i=0; i<4; i++) {
+        int side = (i + 1) % 4; // top first
+        if (sizes[side] <= 0) continue;
+        var d = new APPBARDATA { cbSize=Marshal.SizeOf(typeof(APPBARDATA)), hWnd=Sense.Owner(strips.Count), uCallbackMessage=Callback, uEdge=(uint)side };
+        if (d.hWnd == IntPtr.Zero || SHAppBarMessage(0, ref d) == IntPtr.Zero) { Fallback(); return; } // ABM_NEW
+        var bar = new Strip { data=d, size=sizes[side] };
+        strips.Add(bar);
+        if (!Position(bar, true)) { Fallback(); return; }
+      }
+    }
+    static bool hideTray;
+    public static bool RetryAutoHide(int state, int attempts) { return (state & 1) == 0 && attempts < 2; }
+    static void PrepareTray() {
+      explorer = Tray.Explorer(); GetWindowThreadProcessId(explorer, out explorerPid);
+      if (!hideTray) return;
+      for (int i=0; RetryAutoHide(GetTaskbarState(), i); i++) {
+        SetTaskbarState(1);
+        System.Threading.Thread.Sleep(100);
+      }
+      // Explorer may keep a side taskbar's reservation. Query around it even when hidden.
+      ShowTaskbar(false);
+    }
+    public static int[] Configure(int x, int y, int[] edges, bool hide) {
+      var mi = Info(new RECT { Left=x, Top=y, Right=x+1, Bottom=y+1 });
+      if (!Valid(mi.rcMonitor) || edges == null || edges.Length != 4) return null;
+      RemoveBars(); tried.Clear();
+      monitor = mi.rcMonitor; sizes = edges; hideTray = hide;
+      Sense.Start(); // TaskbarCreated also matters with both strips disabled.
+      PrepareTray(); RegisterBars();
+      return Snapshot(false);
+    }
+    public static int[] Snapshot(bool force) {
+      if (sizes == null || !monitor.Equals(Info(monitor).rcMonitor)) return null;
+      if (created) {
+        created = false;
+        int pid; IntPtr h = Tray.Explorer(); GetWindowThreadProcessId(h, out pid);
+        // Our notification host also broadcasts TaskbarCreated.
+        if (h == IntPtr.Zero) created = true;
+        else if (h != explorer || pid != explorerPid) {
+          RemoveBars(); ShellFull = false; PrepareTray(); RegisterBars();
+        }
+      }
+      if (dirty || force) {
+        dirty = false;
+        foreach (var bar in strips) if (!Position(bar, force)) { Fallback(); break; }
+      }
+      if (moved) {
+        moved = false;
+        foreach (var bar in strips) SHAppBarMessage(9, ref bar.data); // ABM_WINDOWPOSCHANGED
+      }
+      var work = Info(monitor).rcWork;
+      if (!Valid(work)) return null;
+      var outer = Box(work);
+      if (Valid(fallback) && fallback.Equals(work)) outer = Box(before);
+      foreach (var bar in strips) {
+        int i = (int)bar.data.uEdge;
+        int[] r = Box(bar.data.rc);
+        if (i < 2 ? r[i+2] <= outer[i] : r[i-2] >= outer[i]) outer[i] = r[i];
+      }
+      var result = new List<int>(Box(monitor)); result.AddRange(Box(work)); result.AddRange(outer);
+      return result.ToArray();
     }
     // Where a window must go so SurfBar's bar does not cover it, or null when it is fine. Rectangles are left, top,
     // right, bottom: `win` as Windows places it and `vis` what is seen (without the invisible resize border).
@@ -838,22 +973,30 @@ namespace SurfNative {
       if (w[0] < mon[0] || w[1] < mon[1] || w[2] > mon[2] || w[3] > mon[3]) return null; // the bar is on another screen
       int[] n;
       if (max) {
-        if (vis[0] >= w[0] - 1 && vis[1] >= w[1] - 1 && vis[2] <= w[2] + 1 && vis[3] <= w[3] + 1) return null;
+        bool same = true; for (int i = 0; i < 4; i++) same &= Math.Abs(vis[i] - w[i]) <= 2; // some apps draw a thin border of their own
+        if (same) return null;
         n = w;
       } else {
         // only a title under the top bar: that window can no longer be moved or closed with the mouse
         if (vis[1] >= w[1] || vis[1] < mon[1] - 8) return null;
         int bottom = vis[3] + w[1] - vis[1];
-        if (sizable && bottom > w[3]) bottom = Math.Max(Math.Min(vis[3], w[3]), w[1] + 200);
+        if (sizable && bottom > w[3]) bottom = Math.Min(w[3], Math.Max(vis[3], w[1] + 200));
         n = new int[] { vis[0], w[1], vis[2], bottom };
       }
       return new int[] { n[0] + win[0] - vis[0], n[1] + win[1] - vis[1], n[2] + win[2] - vis[2], n[3] + win[3] - vis[3] };
     }
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
-    static readonly Dictionary<long, string> tried = new Dictionary<long, string>();
+    class Attempt { public RECT work; public int pid, count; }
+    static readonly Dictionary<long, Attempt> tried = new Dictionary<long, Attempt>();
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
+    static void Refit(IntPtr h, int[] n, bool max) {
+      if (IsHungAppWindow(h) || (max && !Maximized(h)) || Fills(h)) return;
+      // SWP_NOSENDCHANGING avoids a second min/max negotiation. Never queue a stale move.
+      SetPos(h, IntPtr.Zero, n[0], n[1], n[2]-n[0], n[3]-n[1], 0x214 | (max ? 0x400u : 0u));
+    }
     // Windows already covered by the bar: opened before it, restored to an old place, or missed by a work-area change.
-    public static int KeepClear(int[] w, int selfPid) {
-      if (w == null || w.Length != 4 || GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0) return 0; // being dragged
+    public static int KeepClear(int selfPid) {
+      if (sizes == null || GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0) return 0; // being dragged
       if (Canvas.X != 0 || Canvas.Y != 0) return 0; // the desktop is slid: windows are off the screen on purpose
       int count = 0; var seen = new HashSet<long>();
       EnumWindows(delegate (IntPtr h, IntPtr l) {
@@ -864,18 +1007,29 @@ namespace SurfNative {
         if (DwmInt(h, 14, out cloak, 4) == 0 && cloak != 0) return true;
         if (!GetWindowRect(h, out q) || DwmGetRect(h, 9, out v, Marshal.SizeOf(typeof(RECT))) != 0 || (!max && Fills(h))) return true;
         var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO)); if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return true;
-        int[] n = Fit(Box(q), Box(v), max, (st & 0x40000) != 0, Box(mi.rcMonitor), w); if (n == null) return true;
-        // once per place: an app that insists on its own position is left alone
-        long id = h.ToInt64(); string key = string.Join(",", Box(q)), was; seen.Add(id);
-        if (tried.TryGetValue(id, out was) && was == key) return true;
-        tried[id] = key; count++;
-        SetWindowPos(h, IntPtr.Zero, n[0], n[1], n[2] - n[0], n[3] - n[1], 0x0004 | 0x0010 | 0x0200 | 0x4000);
+        if (!Valid(mi.rcWork) || (!max && (!monitor.Equals(mi.rcMonitor) || sizes[1] == 0))) return true;
+        int[] n = Fit(Box(q), Box(v), max, (st & 0x40000) != 0, Box(mi.rcMonitor), Box(mi.rcWork));
+        if (n == null) return true;
+        // Verify on subsequent samples, including a rejected resize or a new monitor work area.
+        long id = h.ToInt64(); Attempt a; seen.Add(id);
+        if (!tried.TryGetValue(id, out a) || a.pid != pid || !a.work.Equals(mi.rcWork))
+          tried[id] = a = new Attempt { pid=pid, work=mi.rcWork };
+        if (a.count >= (max ? 3 : 1)) return true;
+        a.count++; count++;
+        Refit(h, n, max);
         return true;
       }, IntPtr.Zero);
       foreach (long id in new List<long>(tried.Keys)) if (!seen.Contains(id)) tried.Remove(id);
       return count;
     }
     static int[] Box(RECT r) { return new int[] { r.Left, r.Top, r.Right, r.Bottom }; }
+    public static int[] Probe(long hwnd) {
+      IntPtr h = new IntPtr(hwnd); RECT v;
+      if (!Maximized(h) || DwmGetRect(h, 9, out v, Marshal.SizeOf(typeof(RECT))) != 0) return null;
+      var mi = new MONITORINFO { cbSize=Marshal.SizeOf(typeof(MONITORINFO)) };
+      if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return null;
+      var result = new List<int>(Box(v)); result.AddRange(Box(mi.rcWork)); return result.ToArray();
+    }
     public static int[] GetWorkArea() { var r = new RECT(); SystemParametersInfo(0x0030, 0, ref r, 0); return new int[] { r.Left, r.Top, r.Right, r.Bottom }; }
 
     // ----- Desktop icons (same command Explorer uses for View > Show desktop icons) -----
@@ -1977,6 +2131,7 @@ function Get-RadioStates {
 
 # ---------- command dispatch ----------
 $selfPid = [int]$env:SURFBAR_PID
+[SurfNative.Win]::Physical()
 # What Windows looked like before SurfBar hid its taskbar ({ state, work }). Set while the taskbar is hidden, so
 # that if SurfBar dies without quitting (crash, Task Manager) the helper can give the taskbar back (see the end).
 $script:guard = $null
@@ -2022,9 +2177,10 @@ function Invoke-Cmd($cmd, $a) {
       try { $o.volume = [math]::Round([SurfNative.Audio]::GetVolume() * 100); $o.muted = [SurfNative.Audio]::GetMute(0) } catch { $o.volume = $null }
       if ($a.using) { $o.using = [SurfNative.Sense]::Using() }
       if ($a.lang) { $o.lang = [SurfNative.Sense]::Lang() }
-      if ($a.taskbar) {
-        if ([SurfNative.Win]::TaskbarVisible()) { [SurfNative.Win]::ShowTaskbar($false) }
-        if ($a.work) { $o.workFixed = [SurfNative.Win]::EnsureWorkArea([int[]]@($a.work)); $o.cleared = [SurfNative.Win]::KeepClear([int[]]@($a.work), $selfPid) }
+      if ($a.bars) {
+        if ($a.taskbar -and $script:peeking) { [SurfNative.Win]::ShowTaskbar($false); $script:peeking = $false }
+        $o.space = [SurfNative.Win]::Snapshot($false)
+        if ($a.check -and $o.space) { $o.cleared = [SurfNative.Win]::KeepClear($selfPid) }
       }
       return $o
     }
@@ -2146,7 +2302,7 @@ function Invoke-Cmd($cmd, $a) {
     'wifi.list' { return (Get-WifiNetworks) }
     'wifi.connect' { return (Connect-Wifi ([string]$a.ssid) ([string]$a.password)) }
     'wifi.disconnect' { (Get-WifiAdapter).Disconnect(); return $true }
-    'taskbar.peek' { [SurfNative.Win]::ShowTaskbar([bool]$a.show); return $true }
+    'taskbar.peek' { $script:peeking = [bool]$a.show; [SurfNative.Win]::ShowTaskbar([bool]$a.show); return $true }
     'taskbar.pins' { return (Get-TaskbarPins) }
     'desktop.attach' { return [SurfNative.Desk]::Attach([long]$a.hwnd, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h) }
     'desktop.detach' { [SurfNative.Desk]::Detach([long]$a.hwnd); return $true }
@@ -2276,19 +2432,21 @@ function Invoke-Cmd($cmd, $a) {
       $drive.VolumeLabel = $a.label; return $true
     }
     'file.props' { $i = Get-Item -LiteralPath $a.path -Force; $sh = New-Object -ComObject Shell.Application; $sh.Namespace([IO.Path]::GetDirectoryName($i.FullName)).ParseName($i.Name).InvokeVerb('properties'); return $true }
-    'taskbar.get' { return @{ state = [SurfNative.Win]::GetTaskbarState(); visible = [SurfNative.Win]::TaskbarVisible(); work = [SurfNative.Win]::GetWorkArea() } }
+    'bars.reserve' { return [SurfNative.Win]::Configure([int]$a.work.x, [int]$a.work.y, [int[]]$a.work.edges, $false) }
+    'bars.release' { [SurfNative.Win]::Release(); return $true }
+    'taskbar.probe' { return [SurfNative.Win]::Probe([long]$a.hwnd) }
+    'taskbar.recompute' { return [SurfNative.Win]::Snapshot($true) }
+    'taskbar.get' { return @{ primary = [SurfNative.Win]::Primary(); state = [SurfNative.Win]::GetTaskbarState(); visible = [SurfNative.Win]::TaskbarVisible(); work = [SurfNative.Win]::GetWorkArea() } }
     'taskbar.hide' {
       if ($a.saved) { $script:guard = $a.saved }
-      [SurfNative.Win]::SetTaskbarState(1)
-      [SurfNative.Win]::ShowTaskbar($false)
-      if ($a.work) { [SurfNative.Win]::SetWorkArea([int]$a.work[0], [int]$a.work[1], [int]$a.work[2], [int]$a.work[3]) }
-      return $true
+      return [SurfNative.Win]::Configure([int]$a.work.x, [int]$a.work.y, [int[]]$a.work.edges, [bool]$a.saved)
     }
     'taskbar.restore' {
-      $script:guard = $null
+      [SurfNative.Win]::Release()
       [SurfNative.Win]::ShowTaskbar($true)
       [SurfNative.Win]::SetTaskbarState([int]$a.state)
-      if ($a.work) { [SurfNative.Win]::SetWorkArea([int]$a.work[0], [int]$a.work[1], [int]$a.work[2], [int]$a.work[3]) }
+      [SurfNative.Win]::RestoreWork([int[]]$a.work, [int[]]$a.primary)
+      $script:guard = $null
       return $true
     }
     default { throw "unknown command $cmd" }
@@ -2298,7 +2456,7 @@ function Invoke-Cmd($cmd, $a) {
 [Console]::Out.WriteLine('{"ready":true}')
 [Console]::Out.Flush()
 while ($true) {
-  $line = [Console]::In.ReadLine()
+  try { $line = [Console]::In.ReadLine() } catch { break }
   if ($null -eq $line) { break }
   if (-not $line.Trim()) { continue }
   $id = 0
@@ -2310,13 +2468,11 @@ while ($true) {
   } catch {
     $out = @{ id = $id; ok = $false; error = [string]$_.Exception.Message } | ConvertTo-Json -Compress
   }
-  [Console]::Out.WriteLine($out)
-  [Console]::Out.Flush()
+  try { [Console]::Out.WriteLine($out); [Console]::Out.Flush() } catch { break }
 }
 
-# stdin closed. A normal quit gives everything back first and then kills this process, so it never gets here.
-# Reaching this line means SurfBar ended without quitting (crash, Task Manager, killed): undo what it leaves
-# behind, or the user is stuck without a taskbar and with windows slid off the screen.
+# The parent may have died before it could release its reservations.
+try { [SurfNative.Win]::Release() } catch { }
 try { [SurfNative.WinX]::RestoreAll(); [SurfNative.Hand]::Small() } catch { }
 try { [SurfNative.Canvas]::CenterNow() } catch { }
 try { if ([SurfNative.Tray]::Running) { [SurfNative.Tray]::Stop() } } catch { }
@@ -2325,7 +2481,6 @@ if ($script:guard) {
     [SurfNative.Win]::ShowTaskbar($true)
     $st = 2; if ($null -ne $script:guard.state) { $st = [int]$script:guard.state }
     [SurfNative.Win]::SetTaskbarState($st)
-    $w = @($script:guard.work)
-    if ($w.Count -eq 4) { [SurfNative.Win]::SetWorkArea([int]$w[0], [int]$w[1], [int]$w[2], [int]$w[3]) }
+    [SurfNative.Win]::RestoreWork([int[]]$script:guard.work, [int[]]$script:guard.primary)
   } catch { }
 }
